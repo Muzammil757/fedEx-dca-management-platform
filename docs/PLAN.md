@@ -183,12 +183,12 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [x] Remove `ignoreBuildErrors` and fix type errors
 - [x] Remove duplicate hooks and seed script, `schema.sql` and outdated docs
 
-### Phase 1: Foundations — `v0.3.0`
+### Phase 1: Foundations — `v0.3.0` (done)
 
-- [ ] Folder layout: `app/api` (routes) → `server/services` → `server/repositories` → `server/engine`
-- [ ] zod schemas for every request body and query; one typed error class mapped to HTTP codes
-- [ ] `middleware.ts` for page guards; a `withAuth(role)` wrapper for API routes
-- [ ] First Drizzle migration with enums
+- [x] Folder layout: `app/api` (routes) → `server/services` → `server/repositories` → `server/engine` (`server/engine` is created with its first code in Phase 4)
+- [x] zod schemas for every request body and query; one typed error class mapped to HTTP codes
+- [x] `middleware.ts` for page guards; a `withAuth(role)` wrapper for API routes
+- [x] First Drizzle migration with enums
 
 ### Phase 2: Tenancy and roles — `v0.4.0`
 
