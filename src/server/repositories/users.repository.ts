@@ -9,6 +9,12 @@ export async function findUserByEmail(email: string) {
   });
 }
 
+export async function findUserById(id: string) {
+  return db.query.users.findFirst({
+    where: eq(users.id, id),
+  });
+}
+
 export async function updateLastLogin(
   userId: string,
   at: Date,
