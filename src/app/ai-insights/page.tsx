@@ -266,7 +266,7 @@ export default function IntelligencePage() {
         nextAction: c.aiNextAction || "Follow up with customer",
         estResolution: c.aiEstResolution || `${Math.floor(Math.random() * 20 + 10)} days`,
         timeLeft: c.slaStatus === "on-track" ? "On track" : c.slaStatus === "at-risk" ? "⚠ At risk" : "⚠ Breached",
-        status: c.status.toLowerCase().replace("_", "-"),
+        status: c.status,
         reviewed: false,
         bookmarked: false,
         notes: c.notes || "",
@@ -346,7 +346,7 @@ export default function IntelligencePage() {
   // Legal action
   const handleLegalAction = (caseItem: InsightCase) => {
     const updated: InsightCase[] = cases.map(c => 
-      c.id === caseItem.id ? { ...c, status: "legal", importance: "critical" as InsightCase["importance"] } : c
+      c.id === caseItem.id ? { ...c, status: "legal_review", importance: "critical" as InsightCase["importance"] } : c
     );
     saveToStorage(updated);
     addActivity(caseItem.id, "Sent to Legal", "critical");
@@ -420,7 +420,7 @@ export default function IntelligencePage() {
   };
 
   // Count badges
-  const criticalCount = cases.filter(c => c.importance === "critical" && c.status === "active").length;
+  const criticalCount = cases.filter(c => c.importance === "critical" && c.status === "allocated").length;
   const bookmarkedCount = cases.filter(c => c.bookmarked).length;
 
   return (

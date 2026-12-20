@@ -215,7 +215,7 @@ function computeRadarData(data: ReturnType<typeof useAppData>["data"]) {
   
   const totalCases = data.dashboardMetrics.totalCases || 1;
   const slaBreaches = data.slaMetrics?.breached || 0;
-  const legalCases = data.casesByStatus?.legal || 0;
+  const legalCases = data.casesByStatus?.legal_review || 0;
   const negotiatingCases = data.casesByStatus?.negotiating || 0;
   const highRiskCases = (data.casesByPriority?.high || 0) + (data.casesByPriority?.critical || 0);
   
@@ -240,7 +240,7 @@ function computeInsightState(data: ReturnType<typeof useAppData>["data"]) {
   const breachedCount = data.slaMetrics?.breached || 0;
   const atRiskCount = data.slaMetrics?.atRisk || 0;
   const legalAmount = data.cases
-    ?.filter(c => c.status === "legal" || c.isEscalated)
+    ?.filter(c => c.status === "legal_review" || c.isEscalated)
     .reduce((sum, c) => sum + parseFloat(c.overdueAmount || "0"), 0) || 0;
   
   if (breachedCount > 0) {
@@ -292,10 +292,10 @@ function computeKpiBreakdowns(data: ReturnType<typeof useAppData>["data"]): Reco
   
   // Active cases breakdown by status
   const activeCasesBreakdown = [
-    { label: "In Progress", value: `${data.casesByStatus?.active || 0} cases` },
+    { label: "In Progress", value: `${data.casesByStatus?.allocated || 0} cases` },
     { label: "Negotiating", value: `${data.casesByStatus?.negotiating || 0} cases` },
-    { label: "Payment Plan", value: `${data.casesByStatus?.["payment-plan"] || 0} cases` },
-    { label: "Legal", value: `${data.casesByStatus?.legal || 0} cases` },
+    { label: "Payment Plan", value: `${data.casesByStatus?.payment_plan || 0} cases` },
+    { label: "Legal", value: `${data.casesByStatus?.legal_review || 0} cases` },
   ].filter(d => d.value !== "0 cases");
   
   // Total overdue breakdown by amount range

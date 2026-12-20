@@ -245,7 +245,7 @@ export async function GET() {
     const totalOverdue = casesData.reduce((sum, c) => sum + parseFloat(c.overdueAmount || "0"), 0);
     const totalRecovered = casesData.reduce((sum, c) => sum + parseFloat(c.paidAmount || "0"), 0);
     const resolvedCases = casesData.filter(c => c.status === "resolved" || c.status === "closed");
-    const activeCases = casesData.filter(c => !["resolved", "closed", "written-off"].includes(c.status));
+    const activeCases = casesData.filter(c => !["resolved", "closed", "written_off"].includes(c.status));
     
     const dashboardMetrics: DashboardMetrics = {
       totalCases: casesData.length,
@@ -274,13 +274,13 @@ export async function GET() {
     // Cases by status
     const casesByStatus: CasesByStatus = {
       unassigned: casesData.filter(c => c.status === "unassigned").length,
-      active: casesData.filter(c => c.status === "active").length,
+      allocated: casesData.filter(c => c.status === "allocated").length,
       negotiating: casesData.filter(c => c.status === "negotiating").length,
-      "payment-plan": casesData.filter(c => c.status === "payment-plan").length,
-      legal: casesData.filter(c => c.status === "legal").length,
+      payment_plan: casesData.filter(c => c.status === "payment_plan").length,
+      legal_review: casesData.filter(c => c.status === "legal_review").length,
       resolved: casesData.filter(c => c.status === "resolved").length,
       closed: casesData.filter(c => c.status === "closed").length,
-      "written-off": casesData.filter(c => c.status === "written-off").length,
+      written_off: casesData.filter(c => c.status === "written_off").length,
     };
 
     // Cases by priority
@@ -295,7 +295,7 @@ export async function GET() {
     const dcaPerformance: DcaPerformanceData[] = dcaAgenciesData.map((agency, index) => {
       const agencyCases = casesData.filter(c => c.dcaAgencyId === agency.id);
       const agencyResolved = agencyCases.filter(c => c.status === "resolved" || c.status === "closed");
-      const agencyActive = agencyCases.filter(c => !["resolved", "closed", "written-off"].includes(c.status));
+      const agencyActive = agencyCases.filter(c => !["resolved", "closed", "written_off"].includes(c.status));
       const agencyRecovered = agencyCases.reduce((sum, c) => sum + parseFloat(c.paidAmount || "0"), 0);
       const slaCompliant = agencyCases.filter(c => c.slaStatus === "on-track").length;
       

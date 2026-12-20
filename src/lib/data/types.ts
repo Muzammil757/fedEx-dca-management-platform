@@ -30,7 +30,7 @@ export interface DcaAgency {
   agencyName: string;
   contactEmail: string | null;
   contactPhone: string | null;
-  status: "active" | "inactive" | "suspended";
+  status: "active" | "paused" | "flagged" | "terminated";
   specialization: string | null;
   performanceTarget: string;
   commissionRate: string;
@@ -110,26 +110,28 @@ export interface CaseNote {
 // ============================================
 
 export type CaseStatus = 
-  | "unassigned" 
-  | "active" 
-  | "negotiating" 
-  | "payment-plan" 
-  | "legal" 
-  | "resolved" 
-  | "closed" 
-  | "written-off";
+  | "unassigned"
+  | "allocated"
+  | "contacted"
+  | "negotiating"
+  | "payment_plan"
+  | "escalated"
+  | "legal_review"
+  | "resolved"
+  | "closed"
+  | "written_off";
 
 export type CasePriority = "low" | "medium" | "high" | "critical";
 
 export type SlaStatus = "on-track" | "at-risk" | "breached";
 
 export type CaseStage = 
-  | "initial-contact" 
-  | "follow-up" 
-  | "negotiation" 
-  | "payment-arrangement" 
-  | "legal-review" 
-  | "resolution";
+  | "initial_contact"
+  | "follow_up"
+  | "negotiation"
+  | "payment_plan"
+  | "legal_review"
+  | "escalated";
 
 // ============================================
 // COMPUTED / AGGREGATED DATA
@@ -169,13 +171,13 @@ export interface DcaPerformanceData {
 
 export interface CasesByStatus {
   unassigned: number;
-  active: number;
+  allocated: number;
   negotiating: number;
-  "payment-plan": number;
-  legal: number;
+  payment_plan: number;
+  legal_review: number;
   resolved: number;
   closed: number;
-  "written-off": number;
+  written_off: number;
 }
 
 export interface CasesByPriority {

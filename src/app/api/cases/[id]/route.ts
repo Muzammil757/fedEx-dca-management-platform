@@ -172,7 +172,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (body.dcaAgencyId) {
         updateData.assignedBy = user.id;
         updateData.assignedAt = new Date();
-        updateData.status = existingCase.status === "unassigned" ? "active" : existingCase.status;
+        updateData.status = existingCase.status === "unassigned" ? "allocated" : existingCase.status;
       } else {
         updateData.assignedBy = null;
         updateData.assignedAt = null;

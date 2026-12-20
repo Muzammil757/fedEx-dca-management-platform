@@ -28,7 +28,7 @@ export async function GET() {
         db
           .select({ count: count() })
           .from(cases)
-          .where(eq(cases.status, "active")),
+          .where(eq(cases.status, "allocated")),
 
         // Resolved cases
         db
@@ -145,7 +145,7 @@ export async function GET() {
             .select({ count: count() })
             .from(cases)
             .where(
-              sql`${cases.dcaAgencyId} = ${dcaAgency.id} AND ${cases.status} = 'active'`
+              sql`${cases.dcaAgencyId} = ${dcaAgency.id} AND ${cases.status} = 'allocated'`
             ),
 
           db

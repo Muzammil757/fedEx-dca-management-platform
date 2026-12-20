@@ -84,13 +84,13 @@ import { useAppData } from "@/lib/data/app-data-context";
 // Helper to map backend stage to UI stage
 const mapStage = (stage: string): SLACase["stage"] => {
   const stageMap: Record<string, SLACase["stage"]> = {
-    INITIAL_CONTACT: "initial-contact",
-    NEGOTIATION: "negotiation",
-    PAYMENT_PLAN: "payment-plan",
-    LEGAL_REVIEW: "legal-review",
-    ESCALATED: "escalated",
+    initial_contact: "initial_contact",
+    negotiation: "negotiation",
+    payment_plan: "payment_plan",
+    legal_review: "legal_review",
+    escalated: "escalated",
   };
-  return stageMap[stage] || "initial-contact";
+  return stageMap[stage] || "initial_contact";
 };
 
 // Types
@@ -106,7 +106,7 @@ interface SLACase {
   timeRemaining: number; // in hours
   status: "on-track" | "at-risk" | "breached" | "resolved";
   priority: "critical" | "high" | "medium" | "low";
-  stage: "initial-contact" | "negotiation" | "payment-plan" | "legal-review" | "escalated";
+  stage: "initial_contact" | "negotiation" | "payment_plan" | "legal_review" | "escalated";
   assignedTo: string;
   lastContact: string;
   attempts: number;
@@ -227,10 +227,10 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
     if (cases.length === 0) return initialWorkflowStages;
     
     const stageMap: Record<string, { count: number; totalDays: number }> = {
-      "initial-contact": { count: 0, totalDays: 0 },
+      "initial_contact": { count: 0, totalDays: 0 },
       "negotiation": { count: 0, totalDays: 0 },
-      "payment-plan": { count: 0, totalDays: 0 },
-      "legal-review": { count: 0, totalDays: 0 },
+      "payment_plan": { count: 0, totalDays: 0 },
+      "legal_review": { count: 0, totalDays: 0 },
       "escalated": { count: 0, totalDays: 0 },
     };
     
@@ -243,10 +243,10 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
     });
     
     const stageNames: Record<string, string> = {
-      "initial-contact": "Initial Contact",
+      "initial_contact": "Initial Contact",
       "negotiation": "Negotiation",
-      "payment-plan": "Payment Plan",
-      "legal-review": "Legal Review",
+      "payment_plan": "Payment Plan",
+      "legal_review": "Legal Review",
       "escalated": "Escalated",
     };
     
@@ -330,7 +330,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
           timeRemaining,
           status: (c.slaStatus?.toLowerCase().replace("_", "-") || "on-track") as SLACase["status"],
           priority: c.priority.toLowerCase() as SLACase["priority"],
-          stage: mapStage(c.stage || "INITIAL_CONTACT"),
+          stage: mapStage(c.stage || "initial_contact"),
           assignedTo: c.dcaAgency?.contactPhone ? `Agent (${c.dcaAgency.contactPhone})` : "Unassigned",
           lastContact: c.lastContact ? new Date(c.lastContact).toISOString().split("T")[0] : new Date().toISOString().split("T")[0],
           attempts: c.contactAttempts || 0,
@@ -532,7 +532,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
     setCases((prev) =>
       prev.map((c) =>
         c.id === selectedCase.id
-          ? { ...c, stage: "legal-review" as const, notes: c.notes + `\nLegal action initiated: ${legalNotes}` }
+          ? { ...c, stage: "legal_review" as const, notes: c.notes + `\nLegal action initiated: ${legalNotes}` }
           : c
       )
     );
@@ -1021,10 +1021,10 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Stages</SelectItem>
-                    <SelectItem value="initial-contact">Initial Contact</SelectItem>
+                    <SelectItem value="initial_contact">Initial Contact</SelectItem>
                     <SelectItem value="negotiation">Negotiation</SelectItem>
-                    <SelectItem value="payment-plan">Payment Plan</SelectItem>
-                    <SelectItem value="legal-review">Legal Review</SelectItem>
+                    <SelectItem value="payment_plan">Payment Plan</SelectItem>
+                    <SelectItem value="legal_review">Legal Review</SelectItem>
                     <SelectItem value="escalated">Escalated</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1471,7 +1471,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                 <div className="border-t pt-4">
                   <h4 className="font-semibold mb-3">Case Information</h4>
                   <div className="space-y-2">
-                    <p><span className="text-muted-foreground">Stage:</span> {selectedCase.stage.replace("-", " ")}</p>
+                    <p><span className="text-muted-foreground">Stage:</span> {selectedCase.stage.replace("_", " ")}</p>
                     <p><span className="text-muted-foreground">Assigned To:</span> {selectedCase.assignedTo}</p>
                     <p><span className="text-muted-foreground">DCA:</span> {selectedCase.dcaName}</p>
                     <p><span className="text-muted-foreground">Due Date:</span> {selectedCase.dueDate}</p>

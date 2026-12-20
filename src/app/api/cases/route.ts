@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
     const caseNumber = `DCA-${new Date().getFullYear()}-${timestamp}-${random}`;
 
     // Determine initial status based on assignment
-    const initialStatus = body.dcaAgencyId ? "active" : "unassigned";
+    const initialStatus = body.dcaAgencyId ? "allocated" : "unassigned";
 
     // Insert case
     const [newCase] = await db
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
         dueDate: body.dueDate || null,
         slaDeadline: body.slaDeadline ? new Date(body.slaDeadline) : null,
         slaStatus: "on-track",
-        stage: "initial-contact",
+        stage: "initial_contact",
         notes: body.notes || null,
         tags: body.tags || [],
       })
