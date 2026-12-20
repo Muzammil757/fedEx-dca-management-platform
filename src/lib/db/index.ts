@@ -10,6 +10,7 @@ const client = postgres(connectionString, {
   max: 10, // Maximum connections in pool
   idle_timeout: 20, // Close idle connections after 20 seconds
   connect_timeout: 10, // Connection timeout
+  prepare: false, // Supabase transaction pooler does not support prepared statements
 });
 
 // Create drizzle instance with schema
