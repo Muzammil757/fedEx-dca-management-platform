@@ -4,6 +4,19 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-20
+
+Security patch release before Phase 2. No behaviour changes in the app.
+
+### Security
+- Upgraded `drizzle-orm` from 0.44.7 to 0.45.4, which fixes the `sql.identifier()` / `sql.as()` escaping advisory (SQL injection, fixed in 0.45.2). The 0.45 release notes needed no code changes here.
+- `npm audit` goes from 7 findings to 6 (1 high, 5 moderate). For runtime dependencies (`--omit=dev`) 2 remain: `next` 15.x bundles `postcss` 8.4.31, and npm offers a fix only through Next 16. The other 4 are old `esbuild` that `drizzle-kit` pulls in through `@esbuild-kit/*`, and only local tooling uses it.
+
+### Changed
+- `drizzle-kit` (0.31.11) moved to `devDependencies`; it is only used for migrations. `db:generate` reports no schema changes.
+- `npm run check` (`scripts/check.mjs`): typecheck, lint and build from a clean `.next`, stopping at the first failure.
+- `npm run smoke` (`scripts/smoke.mjs`): HTTP smoke test of both portals against a running server (`npm run smoke -- <baseUrl>`, default `http://localhost:3000`). Credentials come from `.env.local`; it deletes the case it creates.
+
 ## [0.3.1] - 2026-12-20
 
 Security patch release. No behaviour changes.
@@ -71,6 +84,7 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
+[0.3.2]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.1.0...v0.2.0
