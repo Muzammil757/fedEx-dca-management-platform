@@ -1,8 +1,14 @@
 /**
  * Database Seed Script
  * Run with: npm run db:seed
- * 
- * This script creates the initial Admin and DCA users.
+ *
+ * Creates the organizations and users, and only what is missing, so it is
+ * safe to run again:
+ *   - FedEx (enterprise): the admin from ADMIN_EMAIL / ADMIN_PASSWORD
+ *   - first DCA (DCA_AGENCY_NAME): manager DCA_EMAIL / DCA_PASSWORD, two agents
+ *   - second DCA: a manager and an agent
+ * The extra demo users are listed in demo-accounts.json; their password is
+ * DEMO_PASSWORD. Existing users are left unchanged.
  */
 
 // Load environment variables FIRST before any other imports
@@ -10,121 +16,161 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
 import postgres from "postgres";
-import * as schema from "./schema";
 import bcrypt from "bcryptjs";
+import * as schema from "./schema";
+import demo from "./demo-accounts.json";
+
+type Db = ReturnType<typeof drizzle<typeof schema>>;
+
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    console.error(`❌ ${name} is not set in .env.local`);
+    process.exit(1);
+  }
+  return value;
+}
+
+async function ensureOrg(db: Db, name: string, type: schema.OrgType) {
+  const existing = await db.query.organizations.findFirst({
+    where: eq(schema.organizations.name, name),
+  });
+  if (existing) {
+    if (existing.type !== type) {
+      throw new Error(`Organization "${name}" exists with type ${existing.type}, expected ${type}`);
+    }
+    return existing;
+  }
+  const [created] = await db
+    .insert(schema.organizations)
+    .values({ name, type })
+    .returning();
+  console.log(`✅ Organization created: ${name} (${type})`);
+  return created;
+}
+
+async function ensureUser(
+  db: Db,
+  user: { email: string; name: string; role: schema.UserRole; orgId: string; password: string }
+) {
+  const email = user.email.toLowerCase();
+  const existing = await db.query.users.findFirst({
+    where: eq(schema.users.email, email),
+  });
+  if (existing) {
+    if (existing.orgId !== user.orgId || existing.role !== user.role) {
+      console.warn(`⚠️  ${email} exists with a different role or organization; left unchanged`);
+    }
+    return existing;
+  }
+  const [created] = await db
+    .insert(schema.users)
+    .values({
+      email,
+      name: user.name,
+      role: user.role,
+      orgId: user.orgId,
+      passwordHash: await bcrypt.hash(user.password, 12),
+    })
+    .returning();
+  console.log(`✅ User created: ${email} (${user.role})`);
+  return created;
+}
+
+async function ensureAgency(
+  db: Db,
+  values: { orgId: string; agencyName: string; manager: schema.User; specialization: string }
+) {
+  const existing = await db.query.dcaAgencies.findFirst({
+    where: eq(schema.dcaAgencies.orgId, values.orgId),
+  });
+  if (existing) return existing;
+  const [created] = await db
+    .insert(schema.dcaAgencies)
+    .values({
+      orgId: values.orgId,
+      userId: values.manager.id,
+      agencyName: values.agencyName,
+      contactEmail: values.manager.email,
+      status: "active",
+      specialization: values.specialization,
+      performanceTarget: "75.00",
+      commissionRate: "10.00",
+    })
+    .returning();
+  console.log(`✅ DCA agency created: ${values.agencyName}`);
+  return created;
+}
 
 async function seed() {
   console.log("🌱 Starting database seed...\n");
 
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    console.error("❌ DATABASE_URL not found in environment!");
-    process.exit(1);
-  }
+  const connectionString = requireEnv("DATABASE_URL");
+  const adminEmail = requireEnv("ADMIN_EMAIL");
+  const adminPassword = requireEnv("ADMIN_PASSWORD");
+  const dcaEmail = requireEnv("DCA_EMAIL");
+  const dcaPassword = requireEnv("DCA_PASSWORD");
+  const demoPassword = requireEnv("DEMO_PASSWORD");
+  const firstAgencyName = process.env.DCA_AGENCY_NAME || "Partner Collection Agency";
 
-  console.log("🔗 Connecting to database...");
-  const client = postgres(connectionString, { max: 1 });
+  const client = postgres(connectionString, { max: 1, prepare: false });
   const db = drizzle(client, { schema });
 
   try {
-    // Check if users already exist
-    const existingUsers = await db.query.users.findMany();
-    
-    if (existingUsers.length > 0) {
-      console.log("⚠️  Users already exist. Skipping seed.");
-      console.log("   Existing users:", existingUsers.map(u => u.email).join(", "));
-      process.exit(0);
-    }
-
-    // Organizations: the enterprise org comes from migration 0001.
-    let enterpriseOrg = await db.query.organizations.findFirst({
-      where: (o, { eq }) => eq(o.name, "FedEx"),
+    // Enterprise
+    const enterprise = await ensureOrg(db, demo.enterpriseOrgName, "enterprise");
+    await ensureUser(db, {
+      email: adminEmail,
+      name: process.env.ADMIN_NAME || "Admin User",
+      role: "enterprise_admin",
+      orgId: enterprise.id,
+      password: adminPassword,
     });
-    if (!enterpriseOrg) {
-      [enterpriseOrg] = await db
-        .insert(schema.organizations)
-        .values({ name: "FedEx", type: "enterprise" })
-        .returning();
+
+    // First DCA: manager from .env.local, agents from demo-accounts.json
+    const firstOrg = await ensureOrg(db, firstAgencyName, "dca");
+    const firstManager = await ensureUser(db, {
+      email: dcaEmail,
+      name: process.env.DCA_NAME || "DCA Manager",
+      role: "dca_manager",
+      orgId: firstOrg.id,
+      password: dcaPassword,
+    });
+    await ensureAgency(db, {
+      orgId: firstOrg.id,
+      agencyName: firstAgencyName,
+      manager: firstManager,
+      specialization: "both",
+    });
+    for (const agent of demo.firstAgency.agents) {
+      await ensureUser(db, { ...agent, role: "dca_agent", orgId: firstOrg.id, password: demoPassword });
     }
-    const agencyName = process.env.DCA_AGENCY_NAME || "Partner Collection Agency";
-    const [dcaOrg] = await db
-      .insert(schema.organizations)
-      .values({ name: agencyName, type: "dca" })
-      .returning();
 
-    // Create Admin user
-    const adminPassword = process.env.ADMIN_PASSWORD || "Admin@123";
-    const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
+    // Second DCA
+    const second = demo.secondAgency;
+    const secondOrg = await ensureOrg(db, second.name, "dca");
+    const secondManager = await ensureUser(db, {
+      ...second.manager,
+      role: "dca_manager",
+      orgId: secondOrg.id,
+      password: demoPassword,
+    });
+    await ensureAgency(db, {
+      orgId: secondOrg.id,
+      agencyName: second.name,
+      manager: secondManager,
+      specialization: second.specialization,
+    });
+    for (const agent of second.agents) {
+      await ensureUser(db, { ...agent, role: "dca_agent", orgId: secondOrg.id, password: demoPassword });
+    }
 
-    const [adminUser] = await db
-      .insert(schema.users)
-      .values({
-        email: (process.env.ADMIN_EMAIL || "admin@company.com").toLowerCase(),
-        passwordHash: adminPasswordHash,
-        name: process.env.ADMIN_NAME || "Admin User",
-        orgId: enterpriseOrg.id,
-        role: "enterprise_admin",
-        phone: null,
-      })
-      .returning();
-
-    console.log("✅ Admin user created:");
-    console.log(`   Email: ${adminUser.email}`);
-    console.log(`   Password: ${adminPassword}`);
-    console.log(`   Role: ${adminUser.role}\n`);
-
-    // Create DCA user
-    const dcaPassword = process.env.DCA_PASSWORD || "Dca@123";
-    const dcaPasswordHash = await bcrypt.hash(dcaPassword, 12);
-
-    const [dcaUser] = await db
-      .insert(schema.users)
-      .values({
-        email: (process.env.DCA_EMAIL || "dca@partner.com").toLowerCase(),
-        passwordHash: dcaPasswordHash,
-        name: process.env.DCA_NAME || "DCA Agent",
-        orgId: dcaOrg.id,
-        role: "dca_manager",
-        phone: null,
-      })
-      .returning();
-
-    console.log("✅ DCA user created:");
-    console.log(`   Email: ${dcaUser.email}`);
-    console.log(`   Password: ${dcaPassword}`);
-    console.log(`   Role: ${dcaUser.role}\n`);
-
-    // Create DCA Agency profile linked to DCA user
-    const [dcaAgency] = await db
-      .insert(schema.dcaAgencies)
-      .values({
-        orgId: dcaOrg.id,
-        userId: dcaUser.id,
-        agencyName,
-        contactEmail: dcaUser.email,
-        status: "active",
-        specialization: "both",
-        performanceTarget: "75.00",
-        commissionRate: "10.00",
-      })
-      .returning();
-
-    console.log("✅ DCA Agency created:");
-    console.log(`   Name: ${dcaAgency.agencyName}`);
-    console.log(`   Linked to: ${dcaUser.email}\n`);
-
-    console.log("🎉 Seed completed successfully!\n");
-    console.log("You can now login with:");
-    console.log("─────────────────────────────────────");
-    console.log("ADMIN:");
-    console.log(`  Email: ${adminUser.email}`);
-    console.log(`  Password: ${adminPassword}`);
-    console.log("");
-    console.log("DCA:");
-    console.log(`  Email: ${dcaUser.email}`);
-    console.log(`  Password: ${dcaPassword}`);
-    console.log("─────────────────────────────────────\n");
+    console.log("\n🎉 Seed completed. Logins:");
+    console.log(`  Enterprise admin:  ${adminEmail} (ADMIN_PASSWORD)`);
+    console.log(`  ${firstAgencyName}: manager ${dcaEmail} (DCA_PASSWORD), agents ${demo.firstAgency.agents.map((a) => a.email).join(", ")} (DEMO_PASSWORD)`);
+    console.log(`  ${second.name}: manager ${second.manager.email}, agent ${second.agents.map((a) => a.email).join(", ")} (DEMO_PASSWORD)\n`);
 
     await client.end();
   } catch (error) {

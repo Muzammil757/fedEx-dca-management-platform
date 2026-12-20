@@ -1,0 +1,16 @@
+{
+  "_comment": "Demo users that npm run db:seed adds besides ADMIN_EMAIL (enterprise admin) and DCA_EMAIL (manager of the first agency). Their password is DEMO_PASSWORD from .env.local. scripts/smoke.mjs reads this file too.",
+  "enterpriseOrgName": "FedEx",
+  "firstAgency": {
+    "agents": [
+      { "email": "agent1@partner.example", "name": "Arjun Mehta" },
+      { "email": "agent2@partner.example", "name": "Kavya Nair" }
+    ]
+  },
+  "secondAgency": {
+    "name": "Ridgeview Recovery Partners",
+    "specialization": "commercial",
+    "manager": { "email": "manager@ridgeview.example", "name": "Daniel Brooks" },
+    "agents": [{ "email": "agent@ridgeview.example", "name": "Meera Iyer" }]
+  }
+}

@@ -7,13 +7,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth/auth-context";
 import { toast } from "sonner";
+import demoAccounts from "@/lib/db/demo-accounts.json";
+
+// Role shortcuts: fill in a seeded demo email (never a password). The admin
+// email comes from .env.local, so it is typed in.
+const PERSONAS = [
+  { key: "enterprise_admin", label: "Admin", email: "" },
+  { key: "dca_manager", label: "DCA Manager", email: demoAccounts.secondAgency.manager.email },
+  { key: "dca_agent", label: "DCA Agent", email: demoAccounts.firstAgency.agents[0].email },
+] as const;
+type Persona = (typeof PERSONAS)[number]["key"];
 
 export default function LoginPage() {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [persona, setPersona] = useState<"admin" | "dca">("admin");
+  const [persona, setPersona] = useState<Persona>("enterprise_admin");
   const [formData, setFormData] = useState({ email: "", password: "" });
   const containerRef = useRef<HTMLDivElement>(null);
   const { scrollY } = useScroll();
@@ -244,17 +254,14 @@ export default function LoginPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45, delay: 0.55 }}
               >
-                {[{ key: "admin", label: "Admin" }, { key: "dca", label: "DCA / Agency" }].map((option) => (
+                {PERSONAS.map((option) => (
                   <button
                     key={option.key}
                     type="button"
                     onClick={() => {
-                      setPersona(option.key as "admin" | "dca");
+                      setPersona(option.key);
                       setError(null);
-                      setFormData({
-                        email: option.key === "admin" ? "admin@company.com" : "dca@partner.com",
-                        password: option.key === "admin" ? "Admin@123" : "Dca@123",
-                      });
+                      setFormData({ email: option.email, password: "" });
                     }}
                     className={`flex-1 text-sm font-semibold py-2 rounded-lg transition-all ${
                       persona === option.key
