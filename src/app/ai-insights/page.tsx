@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ChatBot } from "@/components/ChatBot";
 import {
   Tooltip,
   TooltipContent,
@@ -283,7 +282,6 @@ export default function IntelligencePage() {
   };
 
   // Activity logging - will be logged via backend when case is updated
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const addActivity = (caseId: string, action: string, status: "success" | "warning" | "critical") => {
     // Activity is logged automatically by backend when updateCase is called
     console.log(`Activity: ${action} for case ${caseId}`);
@@ -567,8 +565,8 @@ export default function IntelligencePage() {
             </Tooltip>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-6">
+          <div className="grid grid-cols-1 gap-6">
+            <div className="space-y-6">
               {/* Prioritized AI Insights */}
               <Card className="bg-white border-border shadow-sm">
                 <CardHeader className="pb-3 border-b border-border/50 bg-slate-50/50">
@@ -994,12 +992,6 @@ export default function IntelligencePage() {
               </Card>
             </div>
 
-            {/* Chatbot Sidebar */}
-            <div className="space-y-6">
-              <div className="h-[650px]">
-                <ChatBot />
-              </div>
-            </div>
           </div>
 
           {/* View Details Dialog */}

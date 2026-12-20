@@ -82,7 +82,7 @@ const statusOptions = [
 ];
 
 // DCA partners - loaded from backend via useAppData hook
-const dcaPartnersFallback: { id: number; name: string; rate: number; specialisation: string }[] = [];
+const dcaPartnersFallback: { id: string; name: string; rate: number; specialisation: string }[] = [];
 
 // Initial empty state - populated from backend
 type CaseItem = {
