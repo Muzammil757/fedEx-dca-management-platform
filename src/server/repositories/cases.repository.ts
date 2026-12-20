@@ -2,6 +2,7 @@ import { and, desc, eq, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { cases, type NewCase } from "@/lib/db/schema";
 import type { ListCasesQuery } from "@/server/validation/cases";
+import type { Scope } from "./scope";
 import type { Executor } from "./types";
 
 function filterConditions(filters: ListCasesQuery): SQL[] {
@@ -11,10 +12,10 @@ function filterConditions(filters: ListCasesQuery): SQL[] {
   return conditions;
 }
 
-// Admin list: every case with customer, agency summary and assigner.
-export async function listAllCases(filters: ListCasesQuery) {
+// Cases the user may see, with customer, agency summary and assigner.
+export async function listCases(scope: Scope, filters: ListCasesQuery) {
   return db.query.cases.findMany({
-    where: and(...filterConditions(filters)),
+    where: and(scope.cases(), ...filterConditions(filters)),
     with: {
       customer: true,
       dcaAgency: {
@@ -31,27 +32,14 @@ export async function listAllCases(filters: ListCasesQuery) {
         },
       },
     },
-    orderBy: [desc(cases.createdAt)],
+    orderBy: [desc(cases.updatedAt)],
   });
 }
 
-// DCA list: only the agency's cases, with customer.
-export async function listAgencyCases(
-  dcaAgencyId: string,
-  filters: ListCasesQuery
-) {
-  return db.query.cases.findMany({
-    where: and(eq(cases.dcaAgencyId, dcaAgencyId), ...filterConditions(filters)),
-    with: {
-      customer: true,
-    },
-    orderBy: [desc(cases.createdAt)],
-  });
-}
-
-export async function findCaseWithDetails(id: string) {
+// Notes, payments and alerts come only through the scoped case.
+export async function findCaseWithDetails(scope: Scope, id: string) {
   return db.query.cases.findFirst({
-    where: eq(cases.id, id),
+    where: and(eq(cases.id, id), scope.cases()),
     with: {
       customer: true,
       dcaAgency: true,
@@ -85,18 +73,20 @@ export async function findCaseWithDetails(id: string) {
   });
 }
 
-export async function findCaseById(id: string) {
+export async function findCaseById(scope: Scope, id: string) {
   return db.query.cases.findFirst({
-    where: eq(cases.id, id),
+    where: and(eq(cases.id, id), scope.cases()),
   });
 }
 
+// New cases are created by the service for the caller's own enterprise.
 export async function insertCase(values: NewCase, executor: Executor = db) {
   const [created] = await executor.insert(cases).values(values).returning();
   return created;
 }
 
 export async function updateCaseById(
+  scope: Scope,
   id: string,
   values: Partial<NewCase>,
   executor: Executor = db
@@ -104,11 +94,15 @@ export async function updateCaseById(
   const [updated] = await executor
     .update(cases)
     .set(values)
-    .where(eq(cases.id, id))
+    .where(and(eq(cases.id, id), scope.cases()))
     .returning();
   return updated;
 }
 
-export async function deleteCaseById(id: string, executor: Executor = db) {
-  await executor.delete(cases).where(eq(cases.id, id));
+export async function deleteCaseById(
+  scope: Scope,
+  id: string,
+  executor: Executor = db
+) {
+  await executor.delete(cases).where(and(eq(cases.id, id), scope.cases()));
 }

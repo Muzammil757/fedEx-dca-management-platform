@@ -14,6 +14,7 @@ import {
   insertOrganization,
   renameOrganization,
 } from "@/server/repositories/organizations.repository";
+import { scoped } from "@/server/repositories/scope";
 import { findUserById } from "@/server/repositories/users.repository";
 import type {
   CreateAgencyInput,
@@ -22,12 +23,13 @@ import type {
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
 
-export async function listAgencies() {
-  return listAllAgencies();
+// Enterprise users see every agency; DCA users only their own (404 otherwise).
+export async function listAgencies(user: AuthUser) {
+  return listAllAgencies(scoped(user));
 }
 
-export async function getAgency(id: string) {
-  const agency = await findAgencyWithDetails(id);
+export async function getAgency(user: AuthUser, id: string) {
+  const agency = await findAgencyWithDetails(scoped(user), id);
   if (!agency) {
     throw notFound("DCA agency not found");
   }
@@ -94,7 +96,8 @@ export async function updateAgency(
   id: string,
   input: UpdateAgencyInput
 ) {
-  const existingAgency = await findAgencyById(id);
+  const scope = scoped(admin);
+  const existingAgency = await findAgencyById(scope, id);
   if (!existingAgency) {
     throw notFound("DCA agency not found");
   }
@@ -107,7 +110,7 @@ export async function updateAgency(
   }
 
   return db.transaction(async (tx) => {
-    const updatedAgency = await updateAgencyById(id, updateData, tx);
+    const updatedAgency = await updateAgencyById(scope, id, updateData, tx);
     if (input.agencyName && input.agencyName !== existingAgency.agencyName) {
       await renameOrganization(existingAgency.orgId, input.agencyName, tx);
     }
@@ -137,13 +140,14 @@ export async function updateAgency(
 // DELETE (admin)
 // ============================================
 export async function deleteAgency(admin: AuthUser, id: string) {
-  const existingAgency = await findAgencyById(id);
+  const scope = scoped(admin);
+  const existingAgency = await findAgencyById(scope, id);
   if (!existingAgency) {
     throw notFound("DCA agency not found");
   }
 
   await db.transaction(async (tx) => {
-    await deleteAgencyById(id, tx);
+    await deleteAgencyById(scope, id, tx);
     await deleteOrganizationIfEmpty(existingAgency.orgId, tx);
 
     await recordActivity(

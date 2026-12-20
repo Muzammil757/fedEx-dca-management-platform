@@ -6,15 +6,12 @@ import {
   findCaseById,
   findCaseWithDetails,
   insertCase,
-  listAgencyCases,
-  listAllCases,
+  listCases as listScopedCases,
   updateCaseById,
 } from "@/server/repositories/cases.repository";
 import { findCustomerById } from "@/server/repositories/customers.repository";
-import {
-  findAgencyById,
-  findAgencyByUserId,
-} from "@/server/repositories/dca-agencies.repository";
+import { findAgencyById } from "@/server/repositories/dca-agencies.repository";
+import { scoped } from "@/server/repositories/scope";
 import {
   DCA_UPDATABLE_FIELDS,
   type CreateCaseInput,
@@ -33,57 +30,38 @@ function generateCaseNumber(): string {
   return `DCA-${new Date().getFullYear()}-${timestamp}-${random}`;
 }
 
-// A DCA user may only touch cases allocated to their own agency.
-async function assertDcaOwnsCase(
-  user: AuthUser,
-  caseAgencyId: string | null,
-  message: string
-) {
-  if (!isDcaUser(user)) return;
-  const agency = await findAgencyByUserId(user.id);
-  if (!agency || caseAgencyId !== agency.id) {
-    throw forbidden(message);
-  }
-}
-
 // ============================================
 // LIST
+// Every lookup goes through scoped(user): a case outside the caller's scope
+// is never found, so it returns 404 (see docs/PLAN.md, tenancy decisions).
 // ============================================
 export async function listCases(user: AuthUser, filters: ListCasesQuery) {
-  if (user.role === "enterprise_admin") {
-    return listAllCases(filters);
-  }
-
-  const agency = await findAgencyByUserId(user.id);
-  return agency ? listAgencyCases(agency.id, filters) : [];
+  return listScopedCases(scoped(user), filters);
 }
 
 // ============================================
 // GET
 // ============================================
 export async function getCase(user: AuthUser, id: string) {
-  const caseData = await findCaseWithDetails(id);
+  const caseData = await findCaseWithDetails(scoped(user), id);
   if (!caseData) {
     throw notFound("Case not found");
   }
-
-  await assertDcaOwnsCase(
-    user,
-    caseData.dcaAgencyId,
-    "Forbidden: You can only view your assigned cases"
-  );
-
   return caseData;
 }
 
 // ============================================
-// CREATE (admin)
+// CREATE (admin): for the admin's own enterprise, with its own customer
 // ============================================
 export async function createCase(admin: AuthUser, input: CreateCaseInput) {
-  if (!(await findCustomerById(input.customerId))) {
+  const scope = scoped(admin);
+  if (!(await findCustomerById(scope, input.customerId))) {
     throw badRequest("Customer not found");
   }
-  if (input.dcaAgencyId && !(await findAgencyById(input.dcaAgencyId))) {
+  if (
+    input.dcaAgencyId &&
+    !(await findAgencyById(scope, input.dcaAgencyId))
+  ) {
     throw badRequest("DCA agency not found");
   }
 
@@ -166,18 +144,13 @@ export async function updateCase(
   id: string,
   input: UpdateCaseInput
 ) {
-  const existingCase = await findCaseById(id);
+  const scope = scoped(user);
+  const existingCase = await findCaseById(scope, id);
   if (!existingCase) {
     throw notFound("Case not found");
   }
 
   if (isDcaUser(user)) {
-    await assertDcaOwnsCase(
-      user,
-      existingCase.dcaAgencyId,
-      "Forbidden: You can only update your assigned cases"
-    );
-
     const allowed: readonly string[] = DCA_UPDATABLE_FIELDS;
     const invalidFields = Object.keys(input).filter(
       (key) => !allowed.includes(key)
@@ -200,8 +173,10 @@ export async function updateCase(
     input.dcaAgencyId !== existingCase.dcaAgencyId;
 
   if (assignmentChanged) {
+    // A new agency starts without an agent; the old agency's agent loses it.
+    updateData.assignedAgentId = null;
     if (input.dcaAgencyId) {
-      if (!(await findAgencyById(input.dcaAgencyId))) {
+      if (!(await findAgencyById(scope, input.dcaAgencyId))) {
         throw badRequest("DCA agency not found");
       }
       updateData.assignedBy = user.id;
@@ -241,7 +216,7 @@ export async function updateCase(
   }
 
   return db.transaction(async (tx) => {
-    const updatedCase = await updateCaseById(id, updateData, tx);
+    const updatedCase = await updateCaseById(scope, id, updateData, tx);
 
     await recordActivity(
       {
@@ -272,14 +247,15 @@ export async function updateCase(
 // DELETE (admin)
 // ============================================
 export async function deleteCase(admin: AuthUser, id: string) {
-  const existingCase = await findCaseById(id);
+  const scope = scoped(admin);
+  const existingCase = await findCaseById(scope, id);
   if (!existingCase) {
     throw notFound("Case not found");
   }
 
   await db.transaction(async (tx) => {
     // Cascades to notes, payments, alerts
-    await deleteCaseById(id, tx);
+    await deleteCaseById(scope, id, tx);
 
     await recordActivity(
       {

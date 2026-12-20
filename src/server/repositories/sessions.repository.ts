@@ -17,14 +17,14 @@ export async function findValidSessionWithUser(token: string) {
       eq(authSessions.token, token),
       gt(authSessions.expiresAt, new Date())
     ),
-    with: { user: { with: { org: true } } },
+    with: { user: { with: { org: { with: { dcaAgency: true } } } } },
   });
 }
 
 export async function findSessionWithUser(token: string) {
   return db.query.authSessions.findFirst({
     where: eq(authSessions.token, token),
-    with: { user: { with: { org: true } } },
+    with: { user: { with: { org: { with: { dcaAgency: true } } } } },
   });
 }
 

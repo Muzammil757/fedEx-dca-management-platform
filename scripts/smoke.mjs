@@ -81,7 +81,9 @@ for (const api of ["/api/app-data", "/api/dashboard", "/api/cases", "/api/custom
 const appData = (await req("GET", "/api/app-data", { cookie: ac })).json?.data;
 console.log("      casesByStatus:", JSON.stringify(appData?.casesByStatus));
 const customerId = appData?.customers?.[0]?.id;
-const agencyId = appData?.dcaAgencies?.[0]?.id;
+// The DCA manager's own agency (the login response carries it).
+const dca = await login(process.env.DCA_EMAIL, process.env.DCA_PASSWORD);
+const agencyId = dca.r.json?.user?.agencyId;
 
 const created = await req("POST", "/api/cases", {
   cookie: ac,
@@ -150,7 +152,6 @@ check("allocate to unknown agency -> 400", ghostAgency.status === 400, `status=$
 
 // ---------- dca ----------
 console.log("== dca");
-const dca = await login(process.env.DCA_EMAIL, process.env.DCA_PASSWORD);
 check("dca login", dca.r.status === 200 && !!dca.cookie, `status=${dca.r.status} role=${dca.r.json?.user?.role}`);
 const dc = dca.cookie;
 await pages("dca", dc);
@@ -171,8 +172,6 @@ check("[dca] status change on own case", dcaStatus.status === 200 && dcaStatus.j
 
 // DCA: restrictions
 const forbiddenChecks = [
-  ["GET", `/api/cases/${unassignedCase?.id}`, undefined, "read other case"],
-  ["PATCH", `/api/cases/${unassignedCase?.id}`, { status: "contacted" }, "update other case"],
   ["PATCH", `/api/cases/${newCase?.id}`, { priority: "low" }, "update disallowed field"],
   ["PATCH", `/api/cases/${newCase?.id}`, { dcaAgencyId: null }, "unassign own case"],
   ["POST", "/api/cases", { customerId, originalAmount: 1, overdueAmount: 1 }, "create case"],
@@ -185,6 +184,14 @@ const forbiddenChecks = [
   ["PATCH", `/api/dca-agencies/${agencyId}`, { status: "active" }, "update agency"],
   ["GET", "/api/activity-logs", undefined, "activity logs"],
 ];
+// Another tenant's or another agency's case is never found: 404, not 403.
+for (const [method, url, body, label] of [
+  ["GET", `/api/cases/${unassignedCase?.id}`, undefined, "read other case"],
+  ["PATCH", `/api/cases/${unassignedCase?.id}`, { status: "contacted" }, "update other case"],
+]) {
+  const r = await req(method, url, { cookie: dc, body });
+  check(`[dca] 404: ${label}`, r.status === 404 && r.json?.code === "not_found", `status=${r.status} error=${r.json?.error}`);
+}
 for (const [method, url, body, label] of forbiddenChecks) {
   const r = await req(method, url, { cookie: dc, body });
   check(`[dca] 403: ${label}`, r.status === 403 && r.json?.code === "forbidden", `status=${r.status} error=${r.json?.error}`);

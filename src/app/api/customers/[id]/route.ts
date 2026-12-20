@@ -12,9 +12,9 @@ import {
 type Params = { id: string };
 
 // GET single customer
-export const GET = withAuth<Params>("any", async ({ params }) => {
+export const GET = withAuth<Params>("any", async ({ params, user }) => {
   const { id } = parseParams(params, idParamsSchema);
-  const customer = await getCustomer(id);
+  const customer = await getCustomer(user, id);
 
   return NextResponse.json({
     success: true,

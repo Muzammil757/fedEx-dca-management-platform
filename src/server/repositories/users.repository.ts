@@ -7,7 +7,7 @@ import type { Executor } from "./types";
 export async function findUserByEmail(email: string) {
   return db.query.users.findFirst({
     where: eq(users.email, email),
-    with: { org: true },
+    with: { org: { with: { dcaAgency: true } } },
   });
 }
 

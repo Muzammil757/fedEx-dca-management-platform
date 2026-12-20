@@ -8,8 +8,8 @@ import {
 } from "@/server/services/dca-agencies.service";
 
 // GET all DCA agencies (Admin only)
-export const GET = withAuth(["enterprise_admin"], async () => {
-  const agencies = await listAgencies();
+export const GET = withAuth(["enterprise_admin"], async ({ user }) => {
+  const agencies = await listAgencies(user);
 
   return NextResponse.json({
     success: true,

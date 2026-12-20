@@ -1,6 +1,12 @@
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
-import type { Organization, OrgType, User, UserRole } from "@/lib/db/schema";
+import type {
+  DcaAgency,
+  Organization,
+  OrgType,
+  User,
+  UserRole,
+} from "@/lib/db/schema";
 import {
   findUserByEmail,
   updateLastLogin,
@@ -28,6 +34,8 @@ export type AuthUser = {
   phone: string | null;
   orgId: string;
   orgType: OrgType;
+  // The DCA agency of the user's org; null for enterprise users.
+  agencyId: string | null;
 };
 
 export function isDcaUser(user: Pick<AuthUser, "role">): boolean {
@@ -49,7 +57,9 @@ function generateToken(): string {
   return `${crypto.randomUUID()}-${crypto.randomUUID()}-${Date.now()}`;
 }
 
-function toAuthUser(user: User & { org: Organization }): AuthUser {
+function toAuthUser(
+  user: User & { org: Organization & { dcaAgency: DcaAgency | null } }
+): AuthUser {
   return {
     id: user.id,
     email: user.email,
@@ -58,6 +68,7 @@ function toAuthUser(user: User & { org: Organization }): AuthUser {
     phone: user.phone,
     orgId: user.orgId,
     orgType: user.org.type,
+    agencyId: user.org.dcaAgency?.id ?? null,
   };
 }
 

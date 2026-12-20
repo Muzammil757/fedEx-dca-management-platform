@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { activityLogs, type NewActivityLog } from "@/lib/db/schema";
 import type { ListActivityLogsQuery } from "@/server/validation/activity-logs";
+import type { Scope } from "./scope";
 import type { Executor } from "./types";
 
 export async function insertActivityLog(
@@ -11,8 +12,11 @@ export async function insertActivityLog(
   await executor.insert(activityLogs).values(values);
 }
 
-export async function listActivityLogs(filters: ListActivityLogsQuery) {
-  const conditions: SQL[] = [];
+export async function listActivityLogs(
+  scope: Scope,
+  filters: ListActivityLogsQuery
+) {
+  const conditions: SQL[] = [scope.activityLogs()];
   if (filters.userId) conditions.push(eq(activityLogs.userId, filters.userId));
   if (filters.entityType)
     conditions.push(eq(activityLogs.entityType, filters.entityType));
@@ -23,7 +27,7 @@ export async function listActivityLogs(filters: ListActivityLogsQuery) {
     conditions.push(lte(activityLogs.createdAt, filters.endDate));
 
   return db.query.activityLogs.findMany({
-    where: conditions.length > 0 ? and(...conditions) : undefined,
+    where: and(...conditions),
     orderBy: [desc(activityLogs.createdAt)],
     limit: filters.limit,
     with: {
