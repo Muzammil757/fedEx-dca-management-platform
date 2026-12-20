@@ -52,8 +52,23 @@ A full-stack debt collection management platform developed for the FedEx Smart H
 
 ## Run Locally
 
+Requires Node.js 20+ and a PostgreSQL database (a free Supabase project works).
+
+```bash
 npm install
-npm run dev
+cp .env.example .env.local      # then set DATABASE_URL
+npm run db:push                 # create tables from src/lib/db/schema.ts
+npm run db:seed                 # admin + DCA users and one agency
+npm run db:seed-demo            # sample customers and cases
+npm run dev                     # http://localhost:3000
+```
+
+Useful checks: `npm run typecheck`, `npm run lint`, `npm run build`.
+
+## Versioning
+
+Releases are tagged with [semantic versions](https://semver.org) and listed in [CHANGELOG.md](CHANGELOG.md).
+`v0.1.0` is the original hackathon prototype; each rebuild phase adds a minor version until `v1.0.0`.
 
 ## Author
 Mohammed Muzammil
