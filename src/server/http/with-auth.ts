@@ -47,7 +47,10 @@ export function withAuth<P = Record<string, never>>(
     const user = await requireUser(request);
 
     if (roles !== "any" && !roles.includes(user.role)) {
-      throw forbidden(`Forbidden: ${roles.join(" or ")} access required`);
+      const label = roles.join(" or ");
+      throw forbidden(
+        `Forbidden: ${label.charAt(0).toUpperCase()}${label.slice(1)} access required`
+      );
     }
 
     return handler({ request, params, user });
