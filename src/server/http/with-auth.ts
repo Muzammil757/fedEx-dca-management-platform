@@ -44,7 +44,18 @@ export function withAuth<P = Record<string, never>>(
   handler: AuthedHandler<P>
 ) {
   return withErrors<P>(async ({ request, params }) => {
-    const user = await requireUser(request);
+    const token = request.cookies.get(SESSION_COOKIE)?.value;
+    const user = token ? await getUserBySessionToken(token) : null;
+
+    if (!user) {
+      // Drop a cookie whose session is expired or revoked, so middleware.ts
+      // stops treating the browser as signed in.
+      const response = toErrorResponse(unauthorized());
+      if (token) {
+        response.cookies.delete(SESSION_COOKIE);
+      }
+      return response;
+    }
 
     if (roles !== "any" && !roles.includes(user.role)) {
       const label = roles.join(" or ");
@@ -55,15 +66,4 @@ export function withAuth<P = Record<string, never>>(
 
     return handler({ request, params, user });
   });
-}
-
-export async function requireUser(request: NextRequest): Promise<AuthUser> {
-  const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const user = token ? await getUserBySessionToken(token) : null;
-
-  if (!user) {
-    throw unauthorized();
-  }
-
-  return user;
 }
