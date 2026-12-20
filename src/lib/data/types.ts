@@ -54,6 +54,7 @@ export interface Case {
   dcaAgencyId: string | null;
   assignedBy: string | null;
   assignedAt: string | null;
+  assignedAgentId: string | null;
   originalAmount: string;
   overdueAmount: string;
   paidAmount: string;
@@ -81,6 +82,7 @@ export interface Case {
   // Joined data
   customer?: Customer;
   dcaAgency?: DcaAgency;
+  assignedByUser?: { id: string; name: string } | null;
 }
 
 export interface Activity {

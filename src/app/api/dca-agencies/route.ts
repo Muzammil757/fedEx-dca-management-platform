@@ -7,8 +7,8 @@ import {
   listAgencies,
 } from "@/server/services/dca-agencies.service";
 
-// GET all DCA agencies (Admin only)
-export const GET = withAuth(["enterprise_admin"], async ({ user }) => {
+// GET agencies: enterprise users see all, DCA users only their own
+export const GET = withAuth("any", async ({ user }) => {
   const agencies = await listAgencies(user);
 
   return NextResponse.json({

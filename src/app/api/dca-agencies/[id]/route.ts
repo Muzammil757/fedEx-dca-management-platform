@@ -11,8 +11,8 @@ import {
 
 type Params = { id: string };
 
-// GET single DCA agency (Admin only)
-export const GET = withAuth<Params>(["enterprise_admin"], async ({ params, user }) => {
+// GET single DCA agency (enterprise: any agency; DCA: only its own, else 404)
+export const GET = withAuth<Params>("any", async ({ params, user }) => {
   const { id } = parseParams(params, idParamsSchema);
   const agency = await getAgency(user, id);
 

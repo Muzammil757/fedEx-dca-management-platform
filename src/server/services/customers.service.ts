@@ -16,11 +16,13 @@ import type {
 } from "@/server/validation/customers";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
+import { toCustomerDto } from "./mappers";
 
 // Enterprise users see their enterprise's customers; DCA users only the
 // customers of cases they can see. Others' customers are not found (404).
 export async function listCustomers(user: AuthUser) {
-  return listAllCustomers(scoped(user));
+  const customers = await listAllCustomers(scoped(user));
+  return customers.map(toCustomerDto);
 }
 
 export async function getCustomer(user: AuthUser, id: string) {

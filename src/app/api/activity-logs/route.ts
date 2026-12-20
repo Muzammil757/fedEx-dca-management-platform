@@ -4,8 +4,8 @@ import { parseQuery } from "@/server/http/validate";
 import { listActivityLogsQuerySchema } from "@/server/validation/activity-logs";
 import { listActivityLogs } from "@/server/services/activity-logs.service";
 
-// GET activity logs (Admin only)
-export const GET = withAuth(["enterprise_admin"], async ({ request, user }) => {
+// GET activity logs, scoped to the caller (see activity-logs.service)
+export const GET = withAuth("any", async ({ request, user }) => {
   const filters = parseQuery(request, listActivityLogsQuerySchema);
   const logs = await listActivityLogs(user, filters);
 

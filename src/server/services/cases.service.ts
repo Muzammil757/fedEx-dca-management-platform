@@ -20,6 +20,7 @@ import {
 } from "@/server/validation/cases";
 import { isDcaUser, type AuthUser } from "./auth.service";
 import { recordActivity, type ActivityAction } from "./audit.service";
+import { toCaseDto } from "./mappers";
 
 // ============================================
 // HELPERS
@@ -36,7 +37,8 @@ function generateCaseNumber(): string {
 // is never found, so it returns 404 (see docs/PLAN.md, tenancy decisions).
 // ============================================
 export async function listCases(user: AuthUser, filters: ListCasesQuery) {
-  return listScopedCases(scoped(user), filters);
+  const cases = await listScopedCases(scoped(user), filters);
+  return cases.map(toCaseDto);
 }
 
 // ============================================

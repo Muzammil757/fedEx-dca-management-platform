@@ -22,10 +22,12 @@ import type {
 } from "@/server/validation/dca-agencies";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
+import { toAgencyDto } from "./mappers";
 
 // Enterprise users see every agency; DCA users only their own (404 otherwise).
 export async function listAgencies(user: AuthUser) {
-  return listAllAgencies(scoped(user));
+  const agencies = await listAllAgencies(scoped(user));
+  return agencies.map(toAgencyDto);
 }
 
 export async function getAgency(user: AuthUser, id: string) {

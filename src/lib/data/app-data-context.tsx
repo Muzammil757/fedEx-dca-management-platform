@@ -13,6 +13,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import type { AppData, Case, CreateCaseInput } from "@/lib/data/types";
+import { useAuth } from "@/lib/auth/auth-context";
 
 // Update case input - allows partial updates
 export interface UpdateCaseInput {
@@ -46,53 +47,103 @@ interface AppDataContextType {
 
 const AppDataContext = createContext<AppDataContextType | null>(null);
 
+// The scoped endpoints that together make up AppData. Each one returns only
+// what the signed-in user may see (server-side scoped(user)).
+const ENDPOINTS = {
+  cases: "/api/cases",
+  customers: "/api/customers",
+  agencies: "/api/dca-agencies",
+  activities: "/api/activity-logs?limit=50",
+  dashboard: "/api/dashboard",
+} as const;
+
+const byNewest = <T extends { updatedAt?: string; createdAt: string }>(a: T, b: T) =>
+  new Date(b.updatedAt ?? b.createdAt).getTime() - new Date(a.updatedAt ?? a.createdAt).getTime();
+
+function buildAppData(
+  user: AppData["user"],
+  parts: {
+    cases: { cases: Case[] };
+    customers: { customers: AppData["customers"] };
+    agencies: { agencies: AppData["dcaAgencies"] };
+    activities: { logs: AppData["activities"] };
+    dashboard: {
+      dashboard: Pick<
+        AppData,
+        "dashboardMetrics" | "slaMetrics" | "casesByStatus" | "casesByPriority" | "dcaPerformance"
+      >;
+    };
+  }
+): AppData {
+  const cases = parts.cases.cases;
+  const activities = parts.activities.logs;
+  return {
+    cases,
+    customers: parts.customers.customers,
+    dcaAgencies: parts.agencies.agencies,
+    activities,
+    ...parts.dashboard.dashboard,
+    criticalCases: cases.filter((c) => c.priority === "critical" || c.slaStatus === "breached"),
+    slaBreachchedCases: cases.filter((c) => c.slaStatus === "breached"),
+    atRiskCases: cases.filter((c) => c.slaStatus === "at-risk"),
+    recentlyUpdatedCases: [...cases].sort(byNewest).slice(0, 10),
+    recentActivities: [...activities].sort(byNewest).slice(0, 20),
+    user,
+  };
+}
+
 export function AppDataProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pathname = usePathname();
-  
+  const { user: authUser, isLoading: authLoading } = useAuth();
+  const userId = authUser?.id ?? null;
+
   // Skip fetching on login page
   const isLoginPage = pathname === "/login";
 
   const fetchData = useCallback(async () => {
-    // Don't fetch on login page
-    if (isLoginPage) {
+    // Nothing to fetch on the login page or without a signed-in user
+    if (isLoginPage || !authUser) {
+      setData(null);
       setIsLoading(false);
       return;
     }
-    
+
     try {
       setError(null);
-      const response = await fetch("/api/app-data", {
-        credentials: "include",
-      });
+      const keys = Object.keys(ENDPOINTS) as (keyof typeof ENDPOINTS)[];
+      const responses = await Promise.all(
+        keys.map((key) => fetch(ENDPOINTS[key], { credentials: "include" }))
+      );
 
-      if (!response.ok) {
-        if (response.status === 401) {
-          // Not authenticated - just set data to null, don't redirect
-          // Let the DashboardLayout or individual pages handle the redirect
-          setData(null);
-          setIsLoading(false);
-          return;
-        }
+      if (responses.some((response) => response.status === 401)) {
+        // Not authenticated - just set data to null, don't redirect
+        // Let the DashboardLayout or individual pages handle the redirect
+        setData(null);
+        return;
+      }
+      if (responses.some((response) => !response.ok)) {
         throw new Error("Failed to fetch data");
       }
 
-      const result = await response.json();
-      
-      if (result.success) {
-        setData(result.data);
-      } else {
-        throw new Error(result.error || "Failed to fetch data");
-      }
+      const bodies = await Promise.all(responses.map((response) => response.json()));
+      const parts = Object.fromEntries(keys.map((key, i) => [key, bodies[i]]));
+      setData(
+        buildAppData(
+          { id: authUser.id, email: authUser.email, name: authUser.name, role: authUser.role },
+          parts as Parameters<typeof buildAppData>[1]
+        )
+      );
     } catch (err) {
       console.error("Fetch error:", err);
       setError(err instanceof Error ? err.message : "An error occurred");
     } finally {
       setIsLoading(false);
     }
-  }, [isLoginPage]);
+    // authUser is read through userId; refetch only when the user changes
+  }, [isLoginPage, userId]);
 
   const refresh = useCallback(async () => {
     setIsLoading(true);
@@ -159,25 +210,26 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return data?.dcaAgencies.find(a => a.id === id);
   }, [data]);
 
-  // Initial fetch
+  // Initial fetch, once the session check has finished
   useEffect(() => {
+    if (authLoading) return;
     if (!isLoginPage) {
       fetchData();
     } else {
       setIsLoading(false);
     }
-  }, [fetchData, isLoginPage]);
+  }, [fetchData, isLoginPage, authLoading]);
 
   // Auto-refresh every 30 seconds for real-time feel (only when not on login)
   useEffect(() => {
-    if (isLoginPage) return;
+    if (isLoginPage || !userId) return;
     
     const interval = setInterval(() => {
       fetchData();
     }, 30000);
 
     return () => clearInterval(interval);
-  }, [fetchData, isLoginPage]);
+  }, [fetchData, isLoginPage, userId]);
 
   const value: AppDataContextType = {
     data,
