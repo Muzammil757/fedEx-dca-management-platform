@@ -1,0 +1,275 @@
+# FedEx DCA Platform: build plan
+
+**Locked scope (agreed 20 Dec 2026).** This plan is the reference until the project is finished. The core features, stand-out features, three roles, stack and phase order below are fixed. Stretch items stay optional. Any scope change is written into this file before code changes.
+
+Stack: Next.js 15 (App Router), TypeScript, PostgreSQL on Supabase, Drizzle ORM, Tailwind CSS, shadcn/ui, Recharts, Vercel, Vitest.
+
+## 1. Problem statement coverage
+
+Source: FedEx SMART Hackathon, "Reimagining Debt Collection Agency (DCA) Management through Digital & AI Solutions".
+
+| Problem statement asks for | Feature that answers it |
+| --- | --- |
+| Centralize case allocation, tracking and closure | Case lifecycle, CSV bulk intake, auto-allocation, closure with archive |
+| Enforce SOP-driven workflows and SLAs | Status state machine, SLA policies, automation rules, daily SLA job |
+| Improve recovery efficiency and accountability | Priority queue, best-fit allocation, per-case owner, audit trail |
+| Real-time dashboards and insights | Enterprise and DCA dashboards computed from live data |
+| Structured collaboration with DCAs | Case notes thread, contact logs, payment records, notifications |
+| AI/ML for prioritization and recovery prediction | Recovery probability model + priority score, with explanations |
+| Workflow or low-code automation | Admin-editable automation rules ("if X then Y") |
+| RPA for legacy system integration | CSV import + API-key ingestion endpoint |
+| Secure role-based portals for DCAs | Multi-tenant orgs, 3 roles, server-side isolation |
+| Reduced ageing and escalations, recovery predictability | KPI section on the dashboard, tracked month over month |
+| Governance and compliance | Audit log, reason-required overrides, audit viewer and export |
+
+## 2. Features
+
+### Core (must ship)
+
+1. **Organisations and roles.** Enterprise org (FedEx) plus one org per DCA. Roles: Enterprise Admin, DCA Manager, DCA Agent. Every query is scoped to the caller's org on the server; pages are guarded by `middleware.ts`.
+2. **Case intake.** Create a single case, or upload a CSV batch with row-level validation and an import report.
+3. **Case lifecycle.** Strict status workflow (section 6). Case detail page with timeline, notes, contact attempts and payments.
+4. **Recovery prediction and prioritization.** Each open case gets a recovery probability and a priority score; the queue is sorted by priority.
+5. **Best-fit allocation.** Auto-allocate one case or all unassigned cases; each decision stores its score breakdown. Admin override requires a reason.
+6. **Agent assignment inside a DCA.** A DCA Manager assigns the agency's cases to its agents. An agent sees only their own cases.
+7. **Contact logging and payments.** Agents log calls, emails and visits with an outcome. Payments are rows that update the case's paid amount in one transaction; a fully paid case auto-resolves.
+8. **SLA engine.** Ageing and SLA status computed from dates; a daily Vercel Cron job raises alerts and escalates breaches.
+9. **Dashboards.** Enterprise: overdue, recovered, recovery rate, SLA compliance, ageing buckets, DCA leaderboard, monthly trends. DCA: the same for their agency.
+10. **Audit trail.** Every write logged with who, when, old and new values. Admin viewer with filters and CSV export.
+
+### Stand-out (after core)
+
+1. **Automation rules.** Admin builds rules from dropdowns, e.g. "no contact for 72 hours on a high-priority case → escalate and notify the DCA Manager". Rules run in the daily job.
+2. **Legacy ingestion endpoint.** `POST /api/ingest/cases` secured by a per-org API key, for a legacy system or RPA bot.
+3. **Explainable predictions.** The case page shows why the probability is what it is and why a DCA was chosen.
+4. **Prediction accuracy panel.** For resolved cases, predicted probability vs actual outcome by probability band.
+5. **In-app notifications.** Bell with unread count for SLA alerts, new allocations and escalations.
+6. **DCA scorecard and capacity.** Max active caseload per agency, respected by allocation; scorecard with recovery rate, SLA compliance, average days to resolve, commission cost.
+
+### Stretch (optional)
+
+- Gemini-written case summary and suggested next action, shown as a suggestion only.
+- Email reminders to customers through a mail provider's free tier.
+
+## 3. Architecture
+
+```
+Enterprise portal ─┐
+DCA portal ────────┼─> middleware.ts (session check, role guard on pages)
+                   │        │
+Legacy system / ───┼──> API route handlers (REST, zod validation, typed errors)
+RPA bot (API key)  │        │
+Vercel Cron ───────┘        ▼
+(daily, secret)        Services (business rules, workflow, transactions, audit log) ──> Engine (probability, priority, best-fit)
+                            │
+                            ▼
+                       Repositories (Drizzle ORM, every query org-scoped)
+                            │
+                            ▼
+                       PostgreSQL on Supabase
+```
+
+| Piece | Role | Why |
+| --- | --- | --- |
+| Next.js 15 (App Router) | Pages for both portals + REST API routes | One codebase and one deploy |
+| TypeScript | All code, shared types between UI and API | Compile-time checks across layers |
+| PostgreSQL (Supabase) | System of record | Relational data, foreign keys, enums, transactions |
+| Drizzle ORM | Schema, migrations, typed queries | SQL-like, light on serverless |
+| zod | Request validation | One schema validates and types input |
+| bcryptjs + DB sessions | Login and sessions | Hashed passwords; sessions revocable instantly |
+| Tailwind + shadcn/ui | Interface | Consistent, accessible components |
+| Recharts | Dashboards | Already in the project |
+| Vercel + Vercel Cron | Hosting and daily jobs | Zero-config deploys; scheduled SLA and rule runs |
+| Vitest | Unit tests | Fast, TypeScript-native |
+
+## 4. Data model changes
+
+The existing tables stay. Drizzle migrations are the only schema source.
+
+| Table | Change | Why |
+| --- | --- | --- |
+| `organizations` | New: id, name, type (`enterprise` or `dca`), api_key_hash | The tenant |
+| `users` | Add `org_id`; role enum: `enterprise_admin`, `dca_manager`, `dca_agent` | Tenant scoping and RBAC |
+| `dca_agencies` | Add `org_id`, `max_active_cases`, `specializations` (array) | Link to tenant; capacity |
+| `cases` | Add `enterprise_org_id`, `assigned_agent_id`, `priority_score`, `recovery_probability`, `closed_at`; status and stage become enums; drop stored `aging_days`, `time_remaining`, `sla_status` | Ageing and SLA computed from dates |
+| `customers` | Add `enterprise_org_id`, `segment` (consumer or commercial) | Scoping; model feature |
+| `contact_attempts` | New: case, agent, channel, outcome, notes, at | Contact history |
+| `allocation_decisions` | New: case, chosen agency, scores per agency (jsonb), method (auto or override), reason, by | Explanation and override audit |
+| `sla_policies` | New: priority, hours to first contact, hours to resolve, escalation target | SLA rules as data |
+| `automation_rules` | New: name, trigger, conditions (jsonb), actions (jsonb), active | Low-code automation |
+| `import_batches` | New: source (csv or api), file name, rows ok, rows failed, errors (jsonb), by | Intake audit |
+| `notifications` | New: user, type, case, message, read_at | In-app alerts |
+| `case_notes`, `payment_records`, `sla_alerts`, `activity_logs`, `dca_performance_metrics`, `completed_cases_archive` | Keep; add `org_id` where missing; add APIs that write to them | Already designed |
+
+Status values use one spelling (`payment_plan`, `written_off`), enforced by the enum.
+
+## 5. Prediction, prioritization and allocation engine
+
+Plain TypeScript in `src/server/engine/`, no ML library. Runs on case creation, on every contact or payment, and in the daily job.
+
+### 5.1 Recovery probability
+
+A case counts as recovered if it closed with at least 80% of the overdue amount paid. Segment = amount band (under 25k, 25k–1L, over 1L) × ageing band (0–30, 31–90, 91–180, 180+ days) × customer risk level.
+
+```
+p_base = (recovered_s + α · p_global) / (n_s + α),   α = 10
+logit(p) = logit(p_base) + 0.4 · (credit − 650) / 100 + 0.5 · promises − 0.3 · failedStreak
+```
+
+`promises` = "promise to pay" outcomes in the last 30 days; `failedStreak` = consecutive unanswered contacts. Weights start hand-set and are checked against the accuracy panel.
+
+### 5.2 Priority score
+
+```
+priority = p × overdue × urgency
+urgency  = min(2, 1 + ageingDays / 90) × (1.5 if SLA at risk)
+```
+
+Converted to a 0–100 percentile across open cases; the priority label (critical, high, medium, low) is derived from the percentile.
+
+### 5.3 Best-fit DCA
+
+For each eligible agency (active, under its case cap):
+
+```
+fit = 0.45 · R(a,s) + 0.25 · SLA(a) + 0.15 · specMatch + 0.15 · (1 − load / capacity)
+```
+
+`R` = agency's smoothed recovery rate in the case's segment; `SLA` = SLA compliance over 90 days; `specMatch` = 1 if specialization matches the customer segment. Highest score wins; ties go to lower load. The full score table is saved in `allocation_decisions`.
+
+### 5.4 Batch allocation
+
+Unassigned cases sorted by priority (highest first), assigned one by one while agency load updates in memory. Written in one transaction.
+
+### 5.5 Seed data and tests
+
+Seed: about 3 DCAs and 250 historical resolved cases with realistic patterns. Vitest covers smoothing on small segments, probability bounds, priority ordering, capacity limits, skipping paused agencies, and deterministic batch allocation.
+
+## 6. SOP workflow and SLA rules
+
+The service layer rejects any transition not listed. Role checks: only admins write off or reopen; only the assigned DCA moves a case from Allocated to Contacted.
+
+```
+Unassigned → Allocated → Contacted → Negotiating → Payment plan → Resolved → Closed (archived)
+Any open state --(SLA breach or rule)--> Escalated → Legal review → Written off
+                                                     Legal review → Resolved
+Escalated → Negotiating (when contact resumes)
+Any open state → Resolved (automatically when fully paid)
+```
+
+### SLA policy defaults (editable by admin)
+
+| Priority | First contact within | Resolve within | On breach |
+| --- | --- | --- | --- |
+| Critical | 24 hours | 30 days | Escalate, notify admin and DCA Manager |
+| High | 48 hours | 45 days | Escalate, notify DCA Manager |
+| Medium | 72 hours | 60 days | Mark at risk at 80% of the window, alert |
+| Low | 5 days | 90 days | Alert only |
+
+### Seeded automation rules
+
+- No logged contact for 72 hours on a high or critical case → escalate and notify the DCA Manager.
+- Three failed contacts in a row → move the case to the agency's review list.
+- Agency SLA compliance below 70% for 30 days → flag the agency and stop new auto-allocations to it.
+- Payment plan with a missed instalment → back to Negotiating, alert the assigned agent.
+
+## 7. Build phases
+
+Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHANGELOG.md` entry.
+
+### Phase 0: Clean-up — `v0.2.0` (done)
+
+- [x] Remove Orchids tooling, duplicate `hero.png` folder, fake ChatBot, unused packages
+- [x] Remove `ignoreBuildErrors` and fix type errors
+- [x] Remove duplicate hooks and seed script, `schema.sql` and outdated docs
+
+### Phase 1: Foundations — `v0.3.0`
+
+- [ ] Folder layout: `app/api` (routes) → `server/services` → `server/repositories` → `server/engine`
+- [ ] zod schemas for every request body and query; one typed error class mapped to HTTP codes
+- [ ] `middleware.ts` for page guards; a `withAuth(role)` wrapper for API routes
+- [ ] First Drizzle migration with enums
+
+### Phase 2: Tenancy and roles — `v0.4.0`
+
+- [ ] `organizations` table, `org_id` columns, three roles
+- [ ] One `scoped(user)` helper used by every repository query
+- [ ] Split `/api/app-data` into scoped endpoints so DCA users never receive other tenants' data
+- [ ] Tests: a DCA user cannot read, update or list another agency's cases
+
+### Phase 3: Case lifecycle — `v0.5.0`
+
+- [ ] Status state machine enforced in the service layer
+- [ ] Case detail page: timeline, notes, contact attempts, payments
+- [ ] Payment endpoint in a transaction; auto-resolve when fully paid; archive on close
+- [ ] CSV import with validation and an import report
+- [ ] DCA Manager assigns cases to agents
+
+### Phase 4: Engine — `v0.6.0`
+
+- [ ] Recovery probability, priority score, best-fit fit score
+- [ ] Single and batch auto-allocation with `allocation_decisions`
+- [ ] Override with reason; "Why this DCA?" panel
+- [ ] Realistic seed history; Vitest unit tests
+
+### Phase 5: SLA and automation — `v0.7.0`
+
+- [ ] `sla_policies` per priority; computed ageing and SLA status
+- [ ] Daily Vercel Cron route, secured with a secret, that raises alerts and runs rules
+- [ ] Automation rules table and a dropdown-based rule builder
+- [ ] In-app notifications
+
+### Phase 6: Dashboards and governance — `v0.8.0`
+
+- [ ] Enterprise and DCA dashboards from real queries
+- [ ] DCA scorecards, monthly snapshots into `dca_performance_metrics`
+- [ ] Prediction accuracy panel
+- [ ] Audit log viewer with filters and CSV export
+
+### Phase 7: Interface polish — `v0.9.0`
+
+- [ ] Consistent design system on Tailwind and shadcn/ui, light and dark themes
+- [ ] Empty, loading and error states on every page; mobile layout for the DCA portal
+
+### Phase 8: Integration, deployment and docs — `v1.0.0`
+
+- [ ] API-key ingestion endpoint
+- [ ] Migrations and seed on Supabase; Vercel env vars and cron config
+- [ ] Smoke test both portals on the live URL
+- [ ] README: problem statement, architecture diagram, engine explanation, demo logins, screenshots; a short demo video
+
+## 8. KPIs
+
+| KPI | Formula | Outcome it tracks |
+| --- | --- | --- |
+| Recovery rate | amount recovered ÷ amount allocated, per month | Recovery efficiency |
+| Average ageing of open cases | mean days since due date | Reduced overdue ageing |
+| Escalation rate | escalated cases ÷ open cases | Reduced escalations |
+| SLA compliance | cases meeting first-contact and resolution SLAs ÷ cases due | SOP and SLA enforcement |
+| Time to first contact | median hours from allocation to first logged contact | Faster feedback loops |
+| Prediction calibration | predicted vs actual recovery rate per probability band | Recovery predictability |
+| Cost of collection | commission paid ÷ amount recovered, per DCA | Data-driven decisions |
+| Audit coverage | writes with an audit row ÷ all writes (target 100%) | Governance and compliance |
+
+### Demo flow (end of Phase 8)
+
+1. Admin uploads a 50-row CSV; the import report shows rejected rows and why.
+2. The priority queue reorders; open a case and show its probability explanation.
+3. "Auto-allocate all"; open "Why this DCA?"; override another case with a reason.
+4. DCA Manager sees only their cases and assigns one to an agent.
+5. Agent logs a "promise to pay" call and a partial payment; the probability rises.
+6. Run the SLA job from the admin panel; an alert fires and a rule escalates a case.
+7. Dashboard, DCA scorecard and audit log entries for every step.
+
+## 9. Deployment
+
+- Supabase: pooled connection string for the app, direct one for migrations. The free tier pauses after about a week of inactivity; restore it from the dashboard if the app suddenly can't log in.
+- Vercel: env vars (`DATABASE_URL`, `CRON_SECRET`), `vercel.json` with one daily cron entry.
+- Demo logins for all three roles in the README; a "Reset demo data" action for admins.
+
+## 10. Removed or out of scope
+
+- Removed: fake chatbot, fake refresh buttons, toast-only actions, random probabilities, Orchids tooling, unused packages, duplicated images.
+- Renamed: "AI Insights" becomes "Recovery Insights", showing real engine output and the accuracy panel.
+- Out of scope: real payment gateway, SMS or calling integrations, a trained ML model, a separate backend service.
+- Decided: three roles (Enterprise Admin, DCA Manager, DCA Agent), so every case has a named owner inside the agency.
