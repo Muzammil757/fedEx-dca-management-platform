@@ -35,6 +35,18 @@ interface AuthContextType {
 }
 
 // ============================================
+// HELPERS
+// ============================================
+// ?next= from the login URL, only if it is a same-site path (no open redirect).
+function getSafeNextPath(): string | null {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) {
+    return null;
+  }
+  return next.startsWith("/login") ? null : next;
+}
+
+// ============================================
 // CONTEXT
 // ============================================
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -86,9 +98,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (response.ok && data.success) {
         setUser(data.user);
-        
-        // Redirect based on role
-        if (data.user.role === "admin") {
+
+        // Back to the page middleware.ts sent us from (?next=), else by role
+        const next = getSafeNextPath();
+        if (next) {
+          router.push(next);
+        } else if (data.user.role === "admin") {
           router.push("/");
         } else {
           router.push("/cases");

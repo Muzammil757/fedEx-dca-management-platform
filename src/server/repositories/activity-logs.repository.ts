@@ -1,0 +1,40 @@
+import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { activityLogs, type NewActivityLog } from "@/lib/db/schema";
+import type { ListActivityLogsQuery } from "@/server/validation/activity-logs";
+import type { Executor } from "./types";
+
+export async function insertActivityLog(
+  values: NewActivityLog,
+  executor: Executor = db
+) {
+  await executor.insert(activityLogs).values(values);
+}
+
+export async function listActivityLogs(filters: ListActivityLogsQuery) {
+  const conditions: SQL[] = [];
+  if (filters.userId) conditions.push(eq(activityLogs.userId, filters.userId));
+  if (filters.entityType)
+    conditions.push(eq(activityLogs.entityType, filters.entityType));
+  if (filters.action) conditions.push(eq(activityLogs.action, filters.action));
+  if (filters.startDate)
+    conditions.push(gte(activityLogs.createdAt, filters.startDate));
+  if (filters.endDate)
+    conditions.push(lte(activityLogs.createdAt, filters.endDate));
+
+  return db.query.activityLogs.findMany({
+    where: conditions.length > 0 ? and(...conditions) : undefined,
+    orderBy: [desc(activityLogs.createdAt)],
+    limit: filters.limit,
+    with: {
+      user: {
+        columns: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+        },
+      },
+    },
+  });
+}

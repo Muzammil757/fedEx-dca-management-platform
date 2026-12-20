@@ -1,0 +1,142 @@
+import bcrypt from "bcryptjs";
+import { db } from "@/lib/db";
+import type { User } from "@/lib/db/schema";
+import {
+  findUserByEmail,
+  updateLastLogin,
+} from "@/server/repositories/users.repository";
+import {
+  createSession,
+  deleteSession,
+  findSessionWithUser,
+  findValidSessionWithUser,
+} from "@/server/repositories/sessions.repository";
+import { recordActivity } from "./audit.service";
+
+// ============================================
+// TYPES
+// ============================================
+export type UserRole = "admin" | "dca";
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  phone: string | null;
+};
+
+export type Session = {
+  user: AuthUser;
+  token: string;
+  expiresAt: Date;
+};
+
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+// ============================================
+// HELPERS
+// ============================================
+function generateToken(): string {
+  return `${crypto.randomUUID()}-${crypto.randomUUID()}-${Date.now()}`;
+}
+
+function toAuthUser(user: User): AuthUser {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role as UserRole,
+    phone: user.phone,
+  };
+}
+
+// ============================================
+// LOGIN
+// Returns null for unknown email, inactive user or wrong password.
+// ============================================
+export async function login(
+  email: string,
+  password: string,
+  ipAddress?: string,
+  userAgent?: string
+): Promise<Session | null> {
+  const user = await findUserByEmail(email.toLowerCase());
+  if (!user || !user.isActive) {
+    return null;
+  }
+
+  const isValidPassword = await bcrypt.compare(password, user.passwordHash);
+  if (!isValidPassword) {
+    return null;
+  }
+
+  const authUser = toAuthUser(user);
+  const token = generateToken();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+
+  await db.transaction(async (tx) => {
+    await createSession(
+      { userId: user.id, token, expiresAt, ipAddress, userAgent },
+      tx
+    );
+    await updateLastLogin(user.id, now, tx);
+    await recordActivity(
+      {
+        user: authUser,
+        action: "login",
+        entityType: "user",
+        entityId: user.id,
+        entityName: user.name,
+        description: `User ${user.name} logged in`,
+        ipAddress,
+        userAgent,
+      },
+      tx
+    );
+  });
+
+  return { user: authUser, token, expiresAt };
+}
+
+// ============================================
+// LOGOUT
+// ============================================
+export async function logout(token: string): Promise<void> {
+  const session = await findSessionWithUser(token);
+
+  await db.transaction(async (tx) => {
+    await deleteSession(token, tx);
+
+    if (session?.user) {
+      await recordActivity(
+        {
+          user: toAuthUser(session.user),
+          action: "logout",
+          entityType: "user",
+          entityId: session.user.id,
+          entityName: session.user.name,
+          description: `User ${session.user.name} logged out`,
+        },
+        tx
+      );
+    }
+  });
+}
+
+// ============================================
+// SESSION LOOKUP
+// Null when the token is unknown, expired, or its user is inactive.
+// ============================================
+export async function getUserBySessionToken(
+  token: string
+): Promise<AuthUser | null> {
+  const session = await findValidSessionWithUser(token);
+
+  if (!session?.user || !session.user.isActive) {
+    return null;
+  }
+
+  return toAuthUser(session.user);
+}

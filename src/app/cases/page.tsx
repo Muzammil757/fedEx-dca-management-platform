@@ -72,12 +72,12 @@ const getRelativeTime = (date: Date): string => {
 
 // Status options for dropdown
 const statusOptions = [
-  { value: "active", label: "Active", color: "bg-blue-100 text-blue-700" },
+  { value: "allocated", label: "Active", color: "bg-blue-100 text-blue-700" },
   { value: "contacted", label: "Contacted", color: "bg-sky-100 text-sky-700" },
   { value: "negotiating", label: "Negotiating", color: "bg-amber-100 text-amber-700" },
   { value: "payment_plan", label: "Payment Plan", color: "bg-emerald-100 text-emerald-700" },
   { value: "escalated", label: "Escalated", color: "bg-orange-100 text-orange-700" },
-  { value: "legal", label: "Legal", color: "bg-rose-100 text-rose-700" },
+  { value: "legal_review", label: "Legal", color: "bg-rose-100 text-rose-700" },
   { value: "resolved", label: "Resolved", color: "bg-green-100 text-green-700" },
 ];
 
@@ -159,7 +159,7 @@ const initialSelectedCase = {
   dca: "Alpha Recovery Inc",
   agingDays: 45,
   slaStatus: "on-track",
-  caseStatus: "active",
+  caseStatus: "allocated",
   notes: "Customer requested payment extension. Waiting for revised schedule.",
   lastUpdate: "2024-03-20 14:30",
 };
@@ -212,7 +212,7 @@ export default function CasesPage() {
         aiProbability: c.aiProbability ?? Math.floor(Math.random() * 40 + 50),
         priority: c.priority.toLowerCase() as "critical" | "high" | "medium" | "low",
         slaStatus: c.slaStatus?.toLowerCase().replace("_", "-") || "on-track",
-        caseStatus: c.status.toLowerCase().replace("_", "-"),
+        caseStatus: c.status,
         notes: c.notes || "No notes available",
         lastUpdate: getRelativeTime(new Date(c.updatedAt)),
       }));
@@ -361,7 +361,7 @@ export default function CasesPage() {
       return;
     }
 
-    const result = await updateCase(dbCase.id, { status: "legal", isEscalated: true });
+    const result = await updateCase(dbCase.id, { status: "legal_review", isEscalated: true });
     
     if (result.success) {
       toast.error(`Case ${caseId} escalated to legal`, {

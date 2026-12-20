@@ -1,28 +1,18 @@
 import { NextResponse } from "next/server";
-import { logout, getSession } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { withErrors } from "@/server/http/with-auth";
+import { SESSION_COOKIE } from "@/server/http/session-cookie";
+import { logout } from "@/server/services/auth.service";
 
-export async function POST() {
-  try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("auth_token")?.value;
-
-    if (token) {
-      await logout(token);
-    }
-
-    // Clear auth cookie
-    cookieStore.delete("auth_token");
-
-    return NextResponse.json({
-      success: true,
-      message: "Logged out successfully",
-    });
-  } catch (error) {
-    console.error("Logout error:", error);
-    return NextResponse.json(
-      { error: "An error occurred during logout" },
-      { status: 500 }
-    );
+export const POST = withErrors(async ({ request }) => {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await logout(token);
   }
-}
+
+  const response = NextResponse.json({
+    success: true,
+    message: "Logged out successfully",
+  });
+  response.cookies.delete(SESSION_COOKIE);
+  return response;
+});
