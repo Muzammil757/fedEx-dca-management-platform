@@ -282,7 +282,6 @@ export default function IntelligencePage() {
   };
 
   // Activity logging - will be logged via backend when case is updated
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const addActivity = (caseId: string, action: string, status: "success" | "warning" | "critical") => {
     // Activity is logged automatically by backend when updateCase is called
     console.log(`Activity: ${action} for case ${caseId}`);
