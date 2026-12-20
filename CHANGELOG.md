@@ -58,5 +58,6 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
+[0.3.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/releases/tag/v0.1.0
