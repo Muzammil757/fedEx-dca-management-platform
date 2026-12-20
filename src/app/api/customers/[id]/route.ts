@@ -24,7 +24,7 @@ export const GET = withAuth<Params>("any", async ({ params }) => {
 
 // UPDATE customer (Admin only)
 export const PATCH = withAuth<Params>(
-  ["admin"],
+  ["enterprise_admin"],
   async ({ request, params, user }) => {
     const { id } = parseParams(params, idParamsSchema);
     const input = await parseBody(request, updateCustomerBodySchema);
@@ -39,7 +39,7 @@ export const PATCH = withAuth<Params>(
 );
 
 // DELETE customer (Admin only)
-export const DELETE = withAuth<Params>(["admin"], async ({ params, user }) => {
+export const DELETE = withAuth<Params>(["enterprise_admin"], async ({ params, user }) => {
   const { id } = parseParams(params, idParamsSchema);
   await deleteCustomer(user, id);
 

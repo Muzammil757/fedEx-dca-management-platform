@@ -71,7 +71,7 @@ const admin = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
 check("admin login", admin.r.status === 200 && !!admin.cookie, `status=${admin.r.status} role=${admin.r.json?.user?.role}`);
 const ac = admin.cookie;
 const me = await req("GET", "/api/auth/me", { cookie: ac });
-check("admin /api/auth/me", me.status === 200 && me.json?.user?.role === "admin");
+check("admin /api/auth/me", me.status === 200 && me.json?.user?.role === "enterprise_admin");
 await pages("admin", ac);
 for (const api of ["/api/app-data", "/api/dashboard", "/api/cases", "/api/customers", "/api/dca-agencies", "/api/activity-logs"]) {
   const r = await req("GET", api, { cookie: ac });

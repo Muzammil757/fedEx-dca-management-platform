@@ -8,6 +8,7 @@ import type {
   casePriorityEnum,
   caseStageEnum,
   caseStatusEnum,
+  UserRole,
 } from "@/lib/db/schema";
 
 // ============================================
@@ -211,7 +212,7 @@ export interface AppData {
     id: string;
     email: string;
     name: string;
-    role: "admin" | "dca";
+    role: UserRole;
   } | null;
 }
 

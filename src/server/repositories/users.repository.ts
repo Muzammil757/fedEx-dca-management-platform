@@ -3,9 +3,11 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import type { Executor } from "./types";
 
+// With the user's organization (login needs its type).
 export async function findUserByEmail(email: string) {
   return db.query.users.findFirst({
     where: eq(users.email, email),
+    with: { org: true },
   });
 }
 

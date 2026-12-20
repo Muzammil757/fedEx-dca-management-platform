@@ -9,6 +9,13 @@ import { SESSION_COOKIE } from "./session-cookie";
 
 type RouteContext<P> = { params: Promise<P> };
 
+// Wording for 403 messages.
+const ROLE_LABELS: Record<UserRole, string> = {
+  enterprise_admin: "Admin",
+  dca_manager: "DCA manager",
+  dca_agent: "DCA agent",
+};
+
 type PublicHandler<P> = (ctx: {
   request: NextRequest;
   params: P;
@@ -58,10 +65,8 @@ export function withAuth<P = Record<string, never>>(
     }
 
     if (roles !== "any" && !roles.includes(user.role)) {
-      const label = roles.join(" or ");
-      throw forbidden(
-        `Forbidden: ${label.charAt(0).toUpperCase()}${label.slice(1)} access required`
-      );
+      const label = roles.map((role) => ROLE_LABELS[role]).join(" or ");
+      throw forbidden(`Forbidden: ${label} access required`);
     }
 
     return handler({ request, params, user });

@@ -83,7 +83,7 @@ export const GET = withAuth("any", async ({ user: authUser }) => {
   ]));
 
   // Filter cases based on user role
-  const filteredCases = user.role === "admin" 
+  const filteredCases = user.role === "enterprise_admin" 
     ? allCases 
     : allCases.filter(c => {
         // DCA users see only their assigned cases

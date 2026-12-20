@@ -12,7 +12,7 @@ import {
 type Params = { id: string };
 
 // GET single DCA agency (Admin only)
-export const GET = withAuth<Params>(["admin"], async ({ params }) => {
+export const GET = withAuth<Params>(["enterprise_admin"], async ({ params }) => {
   const { id } = parseParams(params, idParamsSchema);
   const agency = await getAgency(id);
 
@@ -24,7 +24,7 @@ export const GET = withAuth<Params>(["admin"], async ({ params }) => {
 
 // UPDATE DCA agency (Admin only)
 export const PATCH = withAuth<Params>(
-  ["admin"],
+  ["enterprise_admin"],
   async ({ request, params, user }) => {
     const { id } = parseParams(params, idParamsSchema);
     const input = await parseBody(request, updateAgencyBodySchema);
@@ -39,7 +39,7 @@ export const PATCH = withAuth<Params>(
 );
 
 // DELETE DCA agency (Admin only)
-export const DELETE = withAuth<Params>(["admin"], async ({ params, user }) => {
+export const DELETE = withAuth<Params>(["enterprise_admin"], async ({ params, user }) => {
   const { id } = parseParams(params, idParamsSchema);
   await deleteAgency(user, id);
 

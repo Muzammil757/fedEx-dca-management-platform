@@ -31,7 +31,11 @@ export type EntityType =
   | "note";
 
 export interface RecordActivityParams {
-  user: Pick<AuthUser, "id" | "email" | "role">;
+  user: Pick<AuthUser, "id" | "email" | "role" | "orgId" | "orgType">;
+  // The enterprise that owns the data. Defaults to the actor's org for
+  // enterprise users and to null for DCA users; pass it for DCA writes to
+  // enterprise data (e.g. the case's enterpriseOrgId).
+  enterpriseOrgId?: string | null;
   action: ActivityAction;
   entityType: EntityType;
   entityId?: string;
@@ -54,6 +58,13 @@ export async function recordActivity(
   await insertActivityLog(
     {
       userId: params.user.id,
+      orgId: params.user.orgId,
+      enterpriseOrgId:
+        params.enterpriseOrgId !== undefined
+          ? params.enterpriseOrgId
+          : params.user.orgType === "enterprise"
+            ? params.user.orgId
+            : null,
       userEmail: params.user.email,
       userRole: params.user.role,
       action: params.action,

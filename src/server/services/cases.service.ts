@@ -21,7 +21,7 @@ import {
   type ListCasesQuery,
   type UpdateCaseInput,
 } from "@/server/validation/cases";
-import type { AuthUser } from "./auth.service";
+import { isDcaUser, type AuthUser } from "./auth.service";
 import { recordActivity, type ActivityAction } from "./audit.service";
 
 // ============================================
@@ -39,7 +39,7 @@ async function assertDcaOwnsCase(
   caseAgencyId: string | null,
   message: string
 ) {
-  if (user.role !== "dca") return;
+  if (!isDcaUser(user)) return;
   const agency = await findAgencyByUserId(user.id);
   if (!agency || caseAgencyId !== agency.id) {
     throw forbidden(message);
@@ -50,7 +50,7 @@ async function assertDcaOwnsCase(
 // LIST
 // ============================================
 export async function listCases(user: AuthUser, filters: ListCasesQuery) {
-  if (user.role === "admin") {
+  if (user.role === "enterprise_admin") {
     return listAllCases(filters);
   }
 
@@ -95,6 +95,7 @@ export async function createCase(admin: AuthUser, input: CreateCaseInput) {
     const newCase = await insertCase(
       {
         caseNumber,
+        enterpriseOrgId: admin.orgId,
         customerId: input.customerId,
         dcaAgencyId: input.dcaAgencyId || null,
         assignedBy: isAssigned ? admin.id : null,
@@ -170,7 +171,7 @@ export async function updateCase(
     throw notFound("Case not found");
   }
 
-  if (user.role === "dca") {
+  if (isDcaUser(user)) {
     await assertDcaOwnsCase(
       user,
       existingCase.dcaAgencyId,
@@ -245,6 +246,7 @@ export async function updateCase(
     await recordActivity(
       {
         user,
+        enterpriseOrgId: existingCase.enterpriseOrgId,
         action,
         entityType: "case",
         entityId: id,

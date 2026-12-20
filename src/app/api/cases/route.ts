@@ -20,7 +20,7 @@ export const GET = withAuth("any", async ({ request, user }) => {
 });
 
 // CREATE new case (Admin only)
-export const POST = withAuth(["admin"], async ({ request, user }) => {
+export const POST = withAuth(["enterprise_admin"], async ({ request, user }) => {
   const input = await parseBody(request, createCaseBodySchema);
   const newCase = await createCase(user, input);
 

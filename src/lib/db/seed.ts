@@ -37,6 +37,22 @@ async function seed() {
       process.exit(0);
     }
 
+    // Organizations: the enterprise org comes from migration 0001.
+    let enterpriseOrg = await db.query.organizations.findFirst({
+      where: (o, { eq }) => eq(o.name, "FedEx"),
+    });
+    if (!enterpriseOrg) {
+      [enterpriseOrg] = await db
+        .insert(schema.organizations)
+        .values({ name: "FedEx", type: "enterprise" })
+        .returning();
+    }
+    const agencyName = process.env.DCA_AGENCY_NAME || "Partner Collection Agency";
+    const [dcaOrg] = await db
+      .insert(schema.organizations)
+      .values({ name: agencyName, type: "dca" })
+      .returning();
+
     // Create Admin user
     const adminPassword = process.env.ADMIN_PASSWORD || "Admin@123";
     const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
@@ -47,7 +63,8 @@ async function seed() {
         email: (process.env.ADMIN_EMAIL || "admin@company.com").toLowerCase(),
         passwordHash: adminPasswordHash,
         name: process.env.ADMIN_NAME || "Admin User",
-        role: "admin",
+        orgId: enterpriseOrg.id,
+        role: "enterprise_admin",
         phone: null,
       })
       .returning();
@@ -67,7 +84,8 @@ async function seed() {
         email: (process.env.DCA_EMAIL || "dca@partner.com").toLowerCase(),
         passwordHash: dcaPasswordHash,
         name: process.env.DCA_NAME || "DCA Agent",
-        role: "dca",
+        orgId: dcaOrg.id,
+        role: "dca_manager",
         phone: null,
       })
       .returning();
@@ -81,8 +99,9 @@ async function seed() {
     const [dcaAgency] = await db
       .insert(schema.dcaAgencies)
       .values({
+        orgId: dcaOrg.id,
         userId: dcaUser.id,
-        agencyName: process.env.DCA_AGENCY_NAME || "Partner Collection Agency",
+        agencyName,
         contactEmail: dcaUser.email,
         status: "active",
         specialization: "both",

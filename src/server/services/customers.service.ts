@@ -38,6 +38,7 @@ export async function createCustomer(
   return db.transaction(async (tx) => {
     const newCustomer = await insertCustomer(
       {
+        enterpriseOrgId: admin.orgId,
         name: input.name,
         email: input.email || null,
         phone: input.phone || null,

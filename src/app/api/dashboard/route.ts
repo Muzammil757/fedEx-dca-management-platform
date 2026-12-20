@@ -6,7 +6,7 @@ import { eq, count, sql, desc } from "drizzle-orm";
 
 // GET dashboard stats
 export const GET = withAuth("any", async ({ user }) => {
-  if (user.role === "admin") {
+  if (user.role === "enterprise_admin") {
     // Admin dashboard stats
     const [
       totalCases,

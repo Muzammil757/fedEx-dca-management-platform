@@ -20,11 +20,11 @@ async function seedDemoData() {
 
   try {
     const adminUser = await db.query.users.findFirst({
-      where: eq(schema.users.role, "admin"),
+      where: eq(schema.users.role, "enterprise_admin"),
     });
 
     const dcaUser = await db.query.users.findFirst({
-      where: eq(schema.users.role, "dca"),
+      where: eq(schema.users.role, "dca_manager"),
     });
 
     if (!adminUser || !dcaUser) {
@@ -32,12 +32,15 @@ async function seedDemoData() {
       process.exit(1);
     }
 
-    let dcaAgency = await db.query.dcaAgencies.findFirst();
+    let dcaAgency = await db.query.dcaAgencies.findFirst({
+      where: eq(schema.dcaAgencies.orgId, dcaUser.orgId),
+    });
 
     if (!dcaAgency) {
       const [createdAgency] = await db
         .insert(schema.dcaAgencies)
         .values({
+          orgId: dcaUser.orgId,
           userId: dcaUser.id,
           agencyName: "Partner Collection Agency",
           contactEmail: dcaUser.email,
@@ -103,6 +106,7 @@ async function seedDemoData() {
       .values(
         customerData.map((customer) => ({
           ...customer,
+          enterpriseOrgId: adminUser.orgId,
           createdBy: adminUser.id,
         }))
       )
@@ -113,6 +117,7 @@ async function seedDemoData() {
     const caseData: schema.NewCase[] = [
       {
         caseNumber: "DCA-2026-001",
+        enterpriseOrgId: adminUser.orgId,
         customerId: insertedCustomers[0].id,
         dcaAgencyId: dcaAgency.id,
         assignedBy: adminUser.id,
@@ -137,6 +142,7 @@ async function seedDemoData() {
       },
       {
         caseNumber: "DCA-2026-002",
+        enterpriseOrgId: adminUser.orgId,
         customerId: insertedCustomers[1].id,
         dcaAgencyId: dcaAgency.id,
         assignedBy: adminUser.id,
@@ -161,6 +167,7 @@ async function seedDemoData() {
       },
       {
         caseNumber: "DCA-2026-003",
+        enterpriseOrgId: adminUser.orgId,
         customerId: insertedCustomers[2].id,
         dcaAgencyId: dcaAgency.id,
         assignedBy: adminUser.id,
@@ -185,6 +192,7 @@ async function seedDemoData() {
       },
       {
         caseNumber: "DCA-2026-004",
+        enterpriseOrgId: adminUser.orgId,
         customerId: insertedCustomers[3].id,
         dcaAgencyId: null,
         assignedBy: null,

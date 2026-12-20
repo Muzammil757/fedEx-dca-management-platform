@@ -9,6 +9,11 @@ import {
   listAgencies as listAllAgencies,
   updateAgencyById,
 } from "@/server/repositories/dca-agencies.repository";
+import {
+  deleteOrganizationIfEmpty,
+  insertOrganization,
+  renameOrganization,
+} from "@/server/repositories/organizations.repository";
 import { findUserById } from "@/server/repositories/users.repository";
 import type {
   CreateAgencyInput,
@@ -38,8 +43,14 @@ export async function createAgency(admin: AuthUser, input: CreateAgencyInput) {
   }
 
   return db.transaction(async (tx) => {
+    // Every agency is the profile of its own DCA organization (tenant).
+    const org = await insertOrganization(
+      { name: input.agencyName, type: "dca" },
+      tx
+    );
     const newAgency = await insertAgency(
       {
+        orgId: org.id,
         userId: input.userId || null,
         agencyName: input.agencyName,
         contactEmail: input.contactEmail || null,
@@ -97,6 +108,9 @@ export async function updateAgency(
 
   return db.transaction(async (tx) => {
     const updatedAgency = await updateAgencyById(id, updateData, tx);
+    if (input.agencyName && input.agencyName !== existingAgency.agencyName) {
+      await renameOrganization(existingAgency.orgId, input.agencyName, tx);
+    }
 
     await recordActivity(
       {
@@ -130,6 +144,7 @@ export async function deleteAgency(admin: AuthUser, id: string) {
 
   await db.transaction(async (tx) => {
     await deleteAgencyById(id, tx);
+    await deleteOrganizationIfEmpty(existingAgency.orgId, tx);
 
     await recordActivity(
       {

@@ -18,7 +18,7 @@ export const GET = withAuth("any", async () => {
 });
 
 // CREATE new customer (Admin only)
-export const POST = withAuth(["admin"], async ({ request, user }) => {
+export const POST = withAuth(["enterprise_admin"], async ({ request, user }) => {
   const input = await parseBody(request, createCustomerBodySchema);
   const customer = await createCustomer(user, input);
 

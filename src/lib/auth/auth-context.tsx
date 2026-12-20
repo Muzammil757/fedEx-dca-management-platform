@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 // ============================================
 // TYPES
 // ============================================
-export type UserRole = "admin" | "dca";
+export type UserRole = "enterprise_admin" | "dca_manager" | "dca_agent";
 
 export interface User {
   id: string;
@@ -103,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const next = getSafeNextPath();
         if (next) {
           router.push(next);
-        } else if (data.user.role === "admin") {
+        } else if (data.user.role === "enterprise_admin") {
           router.push("/");
         } else {
           router.push("/cases");
@@ -148,8 +148,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     isLoading,
     isAuthenticated: !!user,
-    isAdmin: user?.role === "admin",
-    isDca: user?.role === "dca",
+    isAdmin: user?.role === "enterprise_admin",
+    isDca: user?.role === "dca_manager" || user?.role === "dca_agent",
     login,
     logout,
     refreshUser,
@@ -235,7 +235,7 @@ export function ProtectedRoute({
     if (!isLoading && isAuthenticated && requiredRole && user?.role !== requiredRole) {
       // Redirect to appropriate page based on actual role
       setIsRedirecting(true);
-      if (user?.role === "dca") {
+      if (user?.role === "dca_manager" || user?.role === "dca_agent") {
         router.replace("/cases");
       } else {
         router.replace("/");
