@@ -110,7 +110,7 @@ async function seedDemoData() {
 
     const now = new Date();
 
-    const caseData = [
+    const caseData: schema.NewCase[] = [
       {
         caseNumber: "DCA-2026-001",
         customerId: insertedCustomers[0].id,

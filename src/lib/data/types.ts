@@ -3,6 +3,13 @@
  * All pages consume these types for consistency
  */
 
+import type {
+  agencyStatusEnum,
+  casePriorityEnum,
+  caseStageEnum,
+  caseStatusEnum,
+} from "@/lib/db/schema";
+
 // ============================================
 // CORE ENTITIES
 // ============================================
@@ -30,7 +37,7 @@ export interface DcaAgency {
   agencyName: string;
   contactEmail: string | null;
   contactPhone: string | null;
-  status: "active" | "paused" | "flagged" | "terminated";
+  status: AgencyStatus;
   specialization: string | null;
   performanceTarget: string;
   commissionRate: string;
@@ -109,29 +116,16 @@ export interface CaseNote {
 // ENUMS
 // ============================================
 
-export type CaseStatus = 
-  | "unassigned"
-  | "allocated"
-  | "contacted"
-  | "negotiating"
-  | "payment_plan"
-  | "escalated"
-  | "legal_review"
-  | "resolved"
-  | "closed"
-  | "written_off";
+// Derived from the Postgres enums in schema.ts (type-only import).
+export type CaseStatus = (typeof caseStatusEnum.enumValues)[number];
 
-export type CasePriority = "low" | "medium" | "high" | "critical";
+export type CasePriority = (typeof casePriorityEnum.enumValues)[number];
+
+export type AgencyStatus = (typeof agencyStatusEnum.enumValues)[number];
 
 export type SlaStatus = "on-track" | "at-risk" | "breached";
 
-export type CaseStage = 
-  | "initial_contact"
-  | "follow_up"
-  | "negotiation"
-  | "payment_plan"
-  | "legal_review"
-  | "escalated";
+export type CaseStage = (typeof caseStageEnum.enumValues)[number];
 
 // ============================================
 // COMPUTED / AGGREGATED DATA

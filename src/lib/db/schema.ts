@@ -10,8 +10,48 @@ import {
   jsonb,
   date,
   index,
+  pgEnum,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
+
+// ============================================
+// ENUMS (the single definition of these values)
+// ============================================
+export const caseStatusEnum = pgEnum("case_status", [
+  "unassigned",
+  "allocated",
+  "contacted",
+  "negotiating",
+  "payment_plan",
+  "escalated",
+  "legal_review",
+  "resolved",
+  "closed",
+  "written_off",
+]);
+
+export const caseStageEnum = pgEnum("case_stage", [
+  "initial_contact",
+  "follow_up",
+  "negotiation",
+  "payment_plan",
+  "legal_review",
+  "escalated",
+]);
+
+export const casePriorityEnum = pgEnum("case_priority", [
+  "critical",
+  "high",
+  "medium",
+  "low",
+]);
+
+export const agencyStatusEnum = pgEnum("agency_status", [
+  "active",
+  "paused",
+  "flagged",
+  "terminated",
+]);
 
 // ============================================
 // USERS TABLE (Admin & DCA Agent)
@@ -96,7 +136,7 @@ export const dcaAgencies = pgTable(
     contactEmail: varchar("contact_email", { length: 255 }),
     contactPhone: varchar("contact_phone", { length: 50 }),
     address: text("address"),
-    status: varchar("status", { length: 20 }).default("active"), // 'active' | 'paused' | 'flagged' | 'terminated'
+    status: agencyStatusEnum("status").default("active"),
     specialization: varchar("specialization", { length: 50 }), // 'commercial' | 'consumer' | 'both'
     performanceTarget: decimal("performance_target", {
       precision: 5,
@@ -150,10 +190,8 @@ export const cases = pgTable(
     penaltyAmount: decimal("penalty_amount", { precision: 15, scale: 2 }),
 
     // Status & Priority
-    status: varchar("status", { length: 30 }).notNull().default("unassigned"),
-    // 'unassigned' | 'active' | 'contacted' | 'negotiating' | 'payment_plan' | 'escalated' | 'legal' | 'resolved' | 'closed' | 'written_off'
-    priority: varchar("priority", { length: 20 }).notNull().default("medium"),
-    // 'critical' | 'high' | 'medium' | 'low'
+    status: caseStatusEnum("status").notNull().default("unassigned"),
+    priority: casePriorityEnum("priority").notNull().default("medium"),
 
     // Timing & SLA
     agingDays: integer("aging_days").default(0),
@@ -164,8 +202,7 @@ export const cases = pgTable(
     // 'on-track' | 'at-risk' | 'breached'
 
     // Workflow
-    stage: varchar("stage", { length: 30 }).default("initial-contact"),
-    // 'initial-contact' | 'follow-up' | 'negotiation' | 'payment-plan' | 'legal-review' | 'escalated'
+    stage: caseStageEnum("stage").default("initial_contact"),
     isEscalated: boolean("is_escalated").default(false),
     isPaused: boolean("is_paused").default(false),
     pauseReason: text("pause_reason"),

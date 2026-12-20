@@ -9,7 +9,8 @@ export default defineConfig({
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: {
-    url: process.env.DATABASE_URL!,
+    // Migrations use the direct connection; the app uses the pooled DATABASE_URL.
+    url: process.env.DIRECT_URL ?? process.env.DATABASE_URL!,
   },
   verbose: true,
   strict: true,
