@@ -4,6 +4,19 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-20
+
+Security patch release. No behaviour changes.
+
+### Security
+- Upgraded `next` from 15.3.6 to 15.5.31 (Next.js security update of 2025-12-11) and `eslint-config-next` to 15.5.31.
+- Applied the in-range `npm audit fix` updates (no `--force`, no major version changes), including `zod` 4.6.7, `drizzle-kit` 0.31.11, `sharp` 0.35.6, `cross-spawn`, `minimatch`, `picomatch`, `js-yaml`, `flatted`, `nanoid` and `semver`. `npm audit` goes from 20 findings (1 critical) to 7 (2 high, 5 moderate).
+
+### Known issues
+- `drizzle-orm` 0.44.7 has an advisory for SQL identifier escaping, fixed in 0.45.2. The app builds no SQL identifiers from input. The upgrade crosses a 0.x minor, so it is left for a separate change.
+- `next` 15.x bundles `postcss` 8.4.31, and npm offers a fix only through Next 16.
+- `drizzle-kit` (dev tool) pulls in old `esbuild` through `@esbuild-kit/*`. That only affects the local dev tooling.
+
 ## [0.3.0] - 2026-12-20
 
 Phase 1: foundations. API responses the pages read are unchanged.
@@ -58,6 +71,7 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
+[0.3.1]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/releases/tag/v0.1.0
