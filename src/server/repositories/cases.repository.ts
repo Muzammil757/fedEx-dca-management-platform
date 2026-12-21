@@ -36,7 +36,8 @@ export async function listCases(scope: Scope, filters: ListCasesQuery) {
   });
 }
 
-// Notes, payments and alerts come only through the scoped case.
+// Notes, contacts, payments and alerts come only through the scoped case,
+// and each child list is scoped again (private notes are enterprise-only).
 export async function findCaseWithDetails(scope: Scope, id: string) {
   return db.query.cases.findFirst({
     where: and(eq(cases.id, id), scope.cases()),
@@ -50,7 +51,22 @@ export async function findCaseWithDetails(scope: Scope, id: string) {
           email: true,
         },
       },
+      assignedAgent: {
+        columns: {
+          id: true,
+          name: true,
+          role: true,
+        },
+      },
+      contacts: {
+        where: scope.contactAttempts(),
+        with: {
+          agent: { columns: { id: true, name: true, role: true } },
+        },
+        orderBy: (attempts, { desc }) => [desc(attempts.attemptedAt)],
+      },
       notes: {
+        where: scope.caseNotes(),
         with: {
           author: {
             columns: {
@@ -63,6 +79,7 @@ export async function findCaseWithDetails(scope: Scope, id: string) {
         orderBy: (notes, { desc }) => [desc(notes.createdAt)],
       },
       payments: {
+        where: scope.payments(),
         orderBy: (payments, { desc }) => [desc(payments.paymentDate)],
       },
       alerts: {

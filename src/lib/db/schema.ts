@@ -607,7 +607,7 @@ export const casesRelations = relations(cases, ({ one, many }) => ({
   notes: many(caseNotes),
   alerts: many(slaAlerts),
   payments: many(paymentRecords),
-  contactAttempts: many(contactAttempts),
+  contacts: many(contactAttempts),
 }));
 
 export const dcaPerformanceMetricsRelations = relations(

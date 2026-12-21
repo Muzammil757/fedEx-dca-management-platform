@@ -293,7 +293,10 @@ for (const t of tenants) {
   const list = (await req("GET", "/api/cases", { cookie })).json?.cases ?? [];
   check(`[${name}] cases list = ${isAgent ? "own assigned cases" : "whole agency"}`, mine.length > 0 && sameIds(list.map((c) => c.id), mineIds),
     `got=${list.map((c) => c.caseNumber)} expected=${mine.map((c) => c.caseNumber)}`);
-  for (const c of mine) check(`[${name}] GET own case ${c.caseNumber}`, (await req("GET", `/api/cases/${c.id}`, { cookie })).status === 200);
+  for (const c of mine) {
+    const reads = await Promise.all(["", "/notes", "/contacts", "/timeline"].map((p) => req("GET", `/api/cases/${c.id}${p}`, { cookie })));
+    check(`[${name}] GET own case ${c.caseNumber} + notes, contacts, timeline`, reads.every((r) => r.status === 200), `statuses=${reads.map((r) => r.status)}`);
+  }
   for (const c of others) {
     const read = await req("GET", `/api/cases/${c.id}`, { cookie });
     // notes is a field DCA users may write; sending the current value changes nothing even on a leak.
@@ -302,6 +305,15 @@ for (const t of tenants) {
     const status = await setStatus(cookie, c.id, "closed");
     check(`[${name}] 404: GET + PATCH + status on case ${c.caseNumber}`, read.status === 404 && write.status === 404 && status.status === 404,
       `get=${read.status} patch=${write.status} status=${status.status}`);
+    const children = await Promise.all([
+      req("GET", `/api/cases/${c.id}/notes`, { cookie }),
+      req("GET", `/api/cases/${c.id}/contacts`, { cookie }),
+      req("GET", `/api/cases/${c.id}/timeline`, { cookie }),
+      req("POST", `/api/cases/${c.id}/notes`, { cookie, body: { content: "smoke isolation" } }),
+      req("POST", `/api/cases/${c.id}/contacts`, { cookie, body: { channel: "call", outcome: "no_answer" } }),
+    ]);
+    check(`[${name}] 404: notes, contacts, timeline (read + write) on case ${c.caseNumber}`, children.every((r) => r.status === 404),
+      `statuses=${children.map((r) => r.status)}`);
   }
   const dash = (await req("GET", "/api/dashboard", { cookie })).json?.dashboard;
   check(`[${name}] dashboard counts only its cases`, dash?.dashboardMetrics?.totalCases === mine.length
@@ -411,6 +423,65 @@ check("re-allocate to agency B resets to allocated", moved.status === 200 && mov
   `status=${moved.status} caseStatus=${moved.json?.case?.status}`);
 check("[manager A] loses the re-allocated case", (await req("GET", `/api/cases/${wf?.id}`, { cookie: mgrA.cookie })).status === 404);
 await step("[manager B] allocated -> contacted on the re-allocated case", mgrB.cookie, "contacted", undefined, 200, "contacted");
+
+// ---------- notes, contact attempts, timeline ----------
+console.log("== case activity");
+const act = (await req("POST", "/api/cases", {
+  cookie: ac,
+  body: { customerId, dcaAgencyId: agencyId, originalAmount: 2000, overdueAmount: 2000, priority: "low", notes: "smoke test activity" },
+})).json?.case;
+smokeCases.push(act?.id);
+const caseUrl = `/api/cases/${act?.id}`;
+const contact = (cookie, body) => req("POST", `${caseUrl}/contacts`, { cookie, body });
+const noAnswer = await contact(mgrA.cookie, { channel: "call", outcome: "no_answer", notes: "smoke" });
+const afterNoAnswer = (await req("GET", caseUrl, { cookie: ac })).json?.case;
+check("[manager A] log no_answer -> 201, case stays allocated", noAnswer.status === 201 && noAnswer.json?.caseStatus === "allocated"
+  && afterNoAnswer?.contactAttempts === 1 && !!afterNoAnswer?.lastContact, `status=${noAnswer.status} caseStatus=${noAnswer.json?.caseStatus} attempts=${afterNoAnswer?.contactAttempts}`);
+const reached = await contact(mgrA.cookie, { channel: "visit", outcome: "promise_to_pay" });
+check("[manager A] first reached contact moves allocated -> contacted", reached.status === 201 && reached.json?.caseStatus === "contacted",
+  `status=${reached.status} caseStatus=${reached.json?.caseStatus}`);
+const adminContact = await contact(ac, { channel: "call", outcome: "reached" });
+check("[admin] log contact -> 403 (agency only)", adminContact.status === 403, `status=${adminContact.status}`);
+for (const [label, body] of [
+  ["unknown channel", { channel: "sms", outcome: "reached" }],
+  ["unknown outcome", { channel: "call", outcome: "maybe" }],
+  ["contact in the future", { channel: "call", outcome: "reached", attemptedAt: new Date(Date.now() + 86400000).toISOString() }],
+]) {
+  const r = await contact(mgrA.cookie, body);
+  check(`400: ${label}`, r.status === 400 && r.json?.code === "bad_request", `status=${r.status}`);
+}
+const contacts = (await req("GET", `${caseUrl}/contacts`, { cookie: mgrA.cookie })).json?.contacts ?? [];
+check("[manager A] contact list, newest first, with agent", contacts.length === 2 && contacts[0].outcome === "promise_to_pay" && contacts[0].agent?.id === mgrA.user?.id,
+  `count=${contacts.length}`);
+
+const note = (cookie, body) => req("POST", `${caseUrl}/notes`, { cookie, body });
+check("[manager A] add note -> 201", (await note(mgrA.cookie, { content: "smoke note from manager" })).status === 201);
+check("[manager A] private note -> 403", (await note(mgrA.cookie, { content: "x", isPrivate: true })).status === 403);
+check("[admin] private note -> 201", (await note(ac, { content: "smoke private admin note", isPrivate: true })).status === 201);
+check("400: empty note", (await note(ac, { content: "  " })).status === 400);
+check("400: system note type", (await note(ac, { content: "x", noteType: "system" })).status === 400);
+const adminNotes = (await req("GET", `${caseUrl}/notes`, { cookie: ac })).json?.notes ?? [];
+const mgrNotes = (await req("GET", `${caseUrl}/notes`, { cookie: mgrA.cookie })).json?.notes ?? [];
+check("[admin] sees both notes", adminNotes.length === 2 && adminNotes.some((n) => n.isPrivate), `count=${adminNotes.length}`);
+check("[manager A] does not see the private note", mgrNotes.length === 1 && mgrNotes.every((n) => !n.isPrivate), `count=${mgrNotes.length}`);
+const mgrDetail = (await req("GET", caseUrl, { cookie: mgrA.cookie })).json?.case;
+check("[manager A] case detail hides the private note, lists contacts", mgrDetail?.notes?.length === 1 && mgrDetail?.contacts?.length === 2,
+  `notes=${mgrDetail?.notes?.length} contacts=${mgrDetail?.contacts?.length}`);
+const mgrTimeline = (await req("GET", `${caseUrl}/timeline`, { cookie: mgrA.cookie })).json?.items ?? [];
+const kinds = new Set(mgrTimeline.map((i) => i.kind));
+check("[manager A] timeline has events, notes and contacts, newest first",
+  ["event", "note", "contact"].every((k) => kinds.has(k)) && mgrTimeline.every((i, n) => n === 0 || mgrTimeline[n - 1].at >= i.at), `kinds=${[...kinds]}`);
+check("[manager A] timeline hides the private note", !mgrTimeline.some((i) => i.kind === "note" && i.details?.isPrivate));
+check("[manager A] timeline shows the admin's allocation", mgrTimeline.some((i) => i.kind === "event" && i.actor?.role === "enterprise_admin"));
+const bTimeline = (await req("GET", `/api/cases/${wf?.id}/timeline`, { cookie: mgrB.cookie })).json?.items ?? [];
+const aTimeline = (await req("GET", `/api/cases/${wf?.id}/timeline`, { cookie: ac })).json?.items ?? [];
+check("re-allocated case: admin's timeline shows agency A's steps", aTimeline.some((i) => i.actor?.id === mgrA.user?.id));
+check("re-allocated case: manager B's timeline hides agency A's steps", bTimeline.length > 0 && !bTimeline.some((i) => i.actor?.id === mgrA.user?.id),
+  `items=${bTimeline.length}`);
+for (const [to, reason] of [["escalated"], ["legal_review"], ["written_off", "smoke test"]]) await setStatus(ac, act?.id, to, reason);
+const closedContact = await contact(mgrA.cookie, { channel: "call", outcome: "reached" });
+check("contact on a written-off case -> 409", closedContact.status === 409 && closedContact.json?.code === "conflict", `status=${closedContact.status}`);
+check("note on a written-off case is still allowed", (await note(mgrA.cookie, { content: "smoke note after write-off" })).status === 201);
 
 // ---------- cleanup ----------
 console.log("== cleanup");

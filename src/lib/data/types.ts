@@ -4,6 +4,8 @@
  */
 
 import type {
+  ContactChannel,
+  ContactOutcome,
   agencyStatusEnum,
   casePriorityEnum,
   caseStageEnum,
@@ -100,19 +102,54 @@ export interface Activity {
   createdAt: string;
 }
 
+// People shown next to notes, contacts, payments and timeline entries.
+export interface PersonRef {
+  id: string;
+  name: string;
+  role: UserRole;
+}
+
 export interface CaseNote {
   id: string;
   caseId: string;
-  authorId: string;
   content: string;
-  noteType: "general" | "call" | "email" | "payment" | "escalation";
+  noteType: "general" | "contact" | "payment" | "escalation" | "legal" | "system";
   isPrivate: boolean;
   createdAt: string;
-  author?: {
-    name: string;
-    email: string;
-    role: string;
-  };
+  author: PersonRef | null;
+}
+
+export interface ContactAttempt {
+  id: string;
+  caseId: string;
+  channel: ContactChannel;
+  outcome: ContactOutcome;
+  notes: string | null;
+  attemptedAt: string;
+  agent: PersonRef | null;
+}
+
+export interface PaymentRecord {
+  id: string;
+  caseId: string;
+  amount: string;
+  paymentDate: string;
+  paymentMethod: string | null;
+  referenceNumber: string | null;
+  notes: string | null;
+  recordedBy: PersonRef | null;
+  createdAt: string;
+}
+
+// One entry of a case's timeline: audit events, notes, contacts and payments
+// merged and sorted newest first.
+export interface TimelineItem {
+  id: string;
+  kind: "event" | "note" | "contact" | "payment";
+  at: string;
+  actor: PersonRef | null;
+  summary: string;
+  details: Record<string, unknown> | null;
 }
 
 // ============================================
