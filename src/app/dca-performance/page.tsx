@@ -108,6 +108,8 @@ import {
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
 import { useAuth } from "@/lib/auth/auth-context";
+import { AllocationSettings } from "@/components/agencies/allocation-settings";
+import { isOpenStatus } from "@/lib/workflow/case-workflow";
 
 // Types
 interface DCA {
@@ -1770,6 +1772,20 @@ export default function DCAPerformancePage() {
                       <p className="text-2xl font-bold text-emerald-600">${selectedDCA.totalRecovered}M</p>
                     </div>
                   </div>
+
+                  {(() => {
+                    const agency = data?.dcaAgencies.find((a) => a.id === selectedDCA.id);
+                    if (!agency) return null;
+                    const openCases = (data?.cases ?? []).filter(
+                      (c) => c.dcaAgencyId === agency.id && isOpenStatus(c.status)
+                    ).length;
+                    return (
+                      <div className="border-t pt-4">
+                        <h4 className="font-semibold mb-3">Allocation settings</h4>
+                        <AllocationSettings agency={agency} openCases={openCases} canEdit={isAdmin} onSaved={refreshData} />
+                      </div>
+                    );
+                  })()}
 
                   <div className="border-t pt-4">
                     <h4 className="font-semibold mb-3">Weekly Performance Trend</h4>
