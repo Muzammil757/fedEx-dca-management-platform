@@ -314,6 +314,10 @@ for (const t of tenants) {
       req("GET", `/api/cases/${c.id}/payments`, { cookie }),
       req("POST", `/api/cases/${c.id}/payments`, { cookie, body: { amount: "0.01", paymentMethod: "cash" } }),
     ]);
+    if (!isAgent) {
+      const assign = await req("POST", `/api/cases/${c.id}/assignee`, { cookie, body: { agentId: null } });
+      check(`[${name}] 404: assign an agent on case ${c.caseNumber}`, assign.status === 404, `status=${assign.status}`);
+    }
     check(`[${name}] 404: notes, contacts, timeline, payments (read + write) on case ${c.caseNumber}`, children.every((r) => r.status === 404),
       `statuses=${children.map((r) => r.status)}`);
   }
@@ -560,6 +564,65 @@ for (const t of tenants) {
   check(`[${t.name}] archive: only its own, ${shouldSee ? "includes" : "excludes"} the closed case`, mineOnly && seesRow === shouldSee,
     `count=${archived.length}`);
 }
+
+// ---------- agents and assignment ----------
+console.log("== agents");
+const [, agentA1, agentA2, , agentOfB] = tenants;
+const agentList = async (cookie) => req("GET", "/api/agents", { cookie });
+const listA = (await agentList(mgrA.cookie)).json?.agents ?? [];
+const listB = (await agentList(mgrB.cookie)).json?.agents ?? [];
+check("[manager A] agents: exactly agent A1 and A2", sameIds(listA.map((a) => a.id), [agentA1.user?.id, agentA2.user?.id]), `got=${listA.map((a) => a.email)}`);
+check("[manager B] agents: exactly agent B", sameIds(listB.map((a) => a.id), [agentOfB.user?.id]), `got=${listB.map((a) => a.email)}`);
+for (const [label, cookie] of [["admin", ac], ["agent A1", agentA1.cookie]]) {
+  const r = await agentList(cookie);
+  check(`[${label}] GET /api/agents -> 403`, r.status === 403, `status=${r.status}`);
+}
+const ag = (await req("POST", "/api/cases", {
+  cookie: ac,
+  body: { customerId, dcaAgencyId: agencyId, originalAmount: 500, overdueAmount: 500, priority: "low", notes: "smoke test agents" },
+})).json?.case;
+smokeCases.push(ag?.id);
+const agUrl = `/api/cases/${ag?.id}`;
+const assign = (cookie, agentId) => req("POST", `${agUrl}/assignee`, { cookie, body: { agentId } });
+const sees = async (t) => (await req("GET", agUrl, { cookie: t.cookie })).status === 200;
+check("[agent A1] cannot see an unassigned agency case", !(await sees(agentA1)));
+for (const [label, agentId] of [
+  ["agent of another agency", agentOfB.user?.id], ["a manager, not an agent", mgrA.user?.id], ["unknown user", "00000000-0000-4000-8000-000000000000"],
+]) {
+  const r = await assign(mgrA.cookie, agentId);
+  check(`[manager A] assign ${label} -> 400`, r.status === 400, `status=${r.status}`);
+}
+check("[manager B] assign on agency A's case -> 404", (await assign(mgrB.cookie, agentOfB.user?.id)).status === 404);
+for (const [label, cookie] of [["admin", ac], ["agent A1", agentA1.cookie]]) {
+  const r = await assign(cookie, agentA1.user?.id);
+  check(`[${label}] assign -> 403 (managers only)`, r.status === 403, `status=${r.status}`);
+}
+const toA1 = await assign(mgrA.cookie, agentA1.user?.id);
+check("[manager A] assign to agent A1 -> 200", toA1.status === 200 && toA1.json?.case?.assignedAgentId === agentA1.user?.id, `status=${toA1.status}`);
+check("[agent A1] now sees the case; agent A2 does not", (await sees(agentA1)) && !(await sees(agentA2)));
+check("[agent A1] the case is in its list", ((await req("GET", "/api/cases", { cookie: agentA1.cookie })).json?.cases ?? []).some((c) => c.id === ag?.id));
+await step2("[agent A2] status change on a colleague's case", agentA2.cookie, ag?.id, "contacted", 404);
+await step2("[agent A1] allocated -> contacted on its case", agentA1.cookie, ag?.id, "contacted", 200, "contacted");
+await step2("[agent A1] contacted -> escalated (manager or admin)", agentA1.cookie, ag?.id, "escalated", 403);
+await step2("[agent A1] contacted -> negotiating", agentA1.cookie, ag?.id, "negotiating", 200, "negotiating");
+const a1Contact = await req("POST", `${agUrl}/contacts`, { cookie: agentA1.cookie, body: { channel: "email", outcome: "promise_to_pay" } });
+check("[agent A1] logs a contact -> 201", a1Contact.status === 201, `status=${a1Contact.status}`);
+const a1Pay = await req("POST", `${agUrl}/payments`, { cookie: agentA1.cookie, body: { amount: 200, paymentMethod: "cash" } });
+check("[agent A1] records a partial payment -> 201", a1Pay.status === 201 && a1Pay.json?.case?.paidAmount === "200.00", `status=${a1Pay.status}`);
+const a1Activity = (await req("GET", "/api/activity-logs?limit=20", { cookie: agentA1.cookie })).json?.logs ?? [];
+check("[agent A1] activity shows its own contact and payment", ["contact", "payment"].every((a) => a1Activity.some((l) => l.action === a)));
+const toA2 = await assign(mgrA.cookie, agentA2.user?.id);
+check("[manager A] reassign to agent A2 -> 200", toA2.status === 200, `status=${toA2.status}`);
+check("[agent A1] loses the case; agent A2 sees it", !(await sees(agentA1)) && (await sees(agentA2)));
+const back = await assign(mgrA.cookie, null);
+check("[manager A] take the case back -> 200, no agent", back.status === 200 && back.json?.case?.assignedAgentId === null, `status=${back.status}`);
+check("neither agent sees it any more", !(await sees(agentA1)) && !(await sees(agentA2)));
+const agLogs = (await req("GET", "/api/activity-logs?limit=50", { cookie: mgrA.cookie })).json?.logs ?? [];
+check("audit: three assign_agent rows", agLogs.filter((l) => l.action === "assign_agent" && l.entityId === ag?.id).length === 3);
+await assign(mgrA.cookie, agentA1.user?.id);
+for (const [to, reason] of [["escalated"], ["legal_review"], ["written_off", "smoke test"]]) await setStatus(ac, ag?.id, to, reason);
+const closedAssign = await assign(mgrA.cookie, agentA2.user?.id);
+check("assign on a written-off case -> 409", closedAssign.status === 409, `status=${closedAssign.status}`);
 
 // ---------- cleanup ----------
 console.log("== cleanup");

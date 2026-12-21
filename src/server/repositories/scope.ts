@@ -17,6 +17,7 @@ import {
   customers,
   dcaAgencies,
   paymentRecords,
+  users,
   type UserRole,
 } from "@/lib/db/schema";
 
@@ -88,6 +89,11 @@ export function scoped(user: ScopeUser) {
 
     payments(): SQL {
       return caseChild(paymentRecords.caseId);
+    },
+
+    // Users of the caller's own organization (a manager's agents).
+    orgUsers(): SQL {
+      return eq(users.orgId, user.orgId);
     },
 
     // Archived (closed) cases: the enterprise sees its own, a manager its
