@@ -16,7 +16,13 @@ import {
   findCaseForUpdate,
   updateCaseById,
 } from "@/server/repositories/cases.repository";
-import { scoped } from "@/server/repositories/scope";
+import { insertArchiveRow } from "@/server/repositories/archive.repository";
+import { findCustomerById } from "@/server/repositories/customers.repository";
+import { findAgencyById } from "@/server/repositories/dca-agencies.repository";
+import { scoped, type Scope } from "@/server/repositories/scope";
+import type { Case } from "@/lib/db/schema";
+import type { Tx } from "@/server/repositories/types";
+import { toCents } from "@/server/money";
 import type { ChangeStatusInput } from "@/server/validation/cases";
 import type { AuthUser } from "./auth.service";
 import { recordActivity, type ActivityAction } from "./audit.service";
@@ -26,7 +32,45 @@ const ACTION_FOR_STATUS: Partial<Record<CaseStatus, ActivityAction>> = {
   escalated: "escalate",
   resolved: "resolve",
   written_off: "write_off",
+  closed: "close",
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Closing a resolved case: a snapshot row in completed_cases_archive,
+// written in the same transaction as the status change.
+async function archiveCase(scope: Scope, closing: Case, user: AuthUser, closedAt: Date, tx: Tx) {
+  const [customer, agency] = await Promise.all([
+    findCustomerById(scope, closing.customerId),
+    closing.dcaAgencyId ? findAgencyById(scope, closing.dcaAgencyId) : undefined,
+  ]);
+  const paid = toCents(closing.paidAmount);
+  const overdue = toCents(closing.overdueAmount);
+  const percentage = overdue > 0 ? Math.min((paid / overdue) * 100, 999.99) : 100;
+
+  await insertArchiveRow(
+    {
+      originalCaseId: closing.id,
+      enterpriseOrgId: closing.enterpriseOrgId,
+      caseNumber: closing.caseNumber,
+      customerName: customer?.name ?? null,
+      customerPhone: customer?.phone ?? null,
+      dcaAgencyId: closing.dcaAgencyId,
+      dcaAgencyName: agency?.agencyName ?? null,
+      resolutionType: paid >= overdue ? "full_payment" : "partial_settlement",
+      originalAmount: closing.originalAmount,
+      recoveredAmount: closing.paidAmount ?? "0",
+      recoveryPercentage: percentage.toFixed(2),
+      totalDays: closing.createdAt
+        ? Math.floor((closedAt.getTime() - closing.createdAt.getTime()) / DAY_MS)
+        : null,
+      closedBy: user.id,
+      closedAt,
+      notes: closing.notes,
+    },
+    tx
+  );
+}
 
 // ============================================
 // CHANGE STATUS (POST /api/cases/:id/status)
@@ -57,13 +101,19 @@ export async function changeCaseStatus(
     }
 
     const reopening =
-      existing.status === "resolved" || existing.status === "written_off";
+      (existing.status === "resolved" || existing.status === "written_off") &&
+      (input.status === "allocated" || input.status === "unassigned");
+    const now = new Date();
     const values: Partial<NewCase> = {
       status: input.status,
       stage: stageFor(input.status, existing.stage),
       isEscalated: isEscalatedStatus(input.status),
-      updatedAt: new Date(),
+      updatedAt: now,
+      ...(input.status === "closed" && { closedAt: now }),
     };
+    if (input.status === "closed") {
+      await archiveCase(scope, existing, user, now, tx);
+    }
 
     const updated = await updateCaseById(scope, id, values, tx);
 

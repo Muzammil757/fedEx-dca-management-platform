@@ -715,5 +715,8 @@ export type NewContactAttempt = typeof contactAttempts.$inferInsert;
 export type ContactChannel = (typeof contactChannelEnum.enumValues)[number];
 export type ContactOutcome = (typeof contactOutcomeEnum.enumValues)[number];
 
+export type CompletedCaseArchive = typeof completedCasesArchive.$inferSelect;
+export type NewCompletedCaseArchive = typeof completedCasesArchive.$inferInsert;
+
 export type ImportBatch = typeof importBatches.$inferSelect;
 export type NewImportBatch = typeof importBatches.$inferInsert;

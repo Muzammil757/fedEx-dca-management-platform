@@ -78,6 +78,8 @@ const RULES: readonly Rule[] = [
     reasonRequired: true,
   },
   { from: ["legal_review"], to: "written_off", who: "admin", reasonRequired: true },
+  // Closing archives the case (completed_cases_archive); closed is final.
+  { from: ["resolved"], to: "closed", who: "admin" },
   {
     from: ["resolved", "written_off"],
     to: "allocated",

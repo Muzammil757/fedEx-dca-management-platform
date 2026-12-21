@@ -57,6 +57,7 @@ export interface Case {
   assignedBy: string | null;
   assignedAt: string | null;
   assignedAgentId: string | null;
+  closedAt: string | null;
   originalAmount: string;
   overdueAmount: string;
   paidAmount: string;
@@ -139,6 +140,22 @@ export interface PaymentRecord {
   notes: string | null;
   recordedBy: PersonRef | null;
   createdAt: string;
+}
+
+// A closed case, as written to completed_cases_archive when it was closed.
+export interface ArchivedCase {
+  id: string;
+  caseId: string | null;
+  caseNumber: string;
+  customerName: string | null;
+  dcaAgencyId: string | null;
+  dcaAgencyName: string | null;
+  resolutionType: "full_payment" | "partial_settlement" | null;
+  originalAmount: string | null;
+  recoveredAmount: string | null;
+  recoveryPercentage: string | null;
+  totalDays: number | null;
+  closedAt: string | null;
 }
 
 // One entry of a case's timeline: audit events, notes, contacts and payments

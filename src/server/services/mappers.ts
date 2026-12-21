@@ -3,6 +3,7 @@
 import type {
   ActivityLog,
   CaseNote as CaseNoteRow,
+  CompletedCaseArchive as ArchiveRow,
   ContactAttempt as ContactAttemptRow,
   PaymentRecord as PaymentRow,
   Case as CaseRow,
@@ -11,6 +12,7 @@ import type {
 } from "@/lib/db/schema";
 import type {
   Activity,
+  ArchivedCase,
   Case,
   CaseNote,
   ContactAttempt,
@@ -75,6 +77,7 @@ export function toCaseDto(
     assignedBy: c.assignedBy,
     assignedAt: c.assignedAt?.toISOString() || null,
     assignedAgentId: c.assignedAgentId,
+    closedAt: c.closedAt?.toISOString() ?? null,
     originalAmount: c.originalAmount,
     overdueAmount: c.overdueAmount,
     paidAmount: c.paidAmount || "0",
@@ -162,5 +165,22 @@ export function toPaymentDto(p: PaymentRow & { recordedByUser?: PersonRow }): Pa
     notes: p.notes,
     recordedBy: toPersonRef(p.recordedByUser),
     createdAt: iso(p.createdAt),
+  };
+}
+
+export function toArchivedCaseDto(a: ArchiveRow): ArchivedCase {
+  return {
+    id: a.id,
+    caseId: a.originalCaseId,
+    caseNumber: a.caseNumber,
+    customerName: a.customerName,
+    dcaAgencyId: a.dcaAgencyId,
+    dcaAgencyName: a.dcaAgencyName,
+    resolutionType: a.resolutionType as ArchivedCase["resolutionType"],
+    originalAmount: a.originalAmount,
+    recoveredAmount: a.recoveredAmount,
+    recoveryPercentage: a.recoveryPercentage,
+    totalDays: a.totalDays,
+    closedAt: a.closedAt?.toISOString() ?? null,
   };
 }

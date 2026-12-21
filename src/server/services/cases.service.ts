@@ -18,6 +18,7 @@ import {
 } from "@/server/repositories/cases.repository";
 import { findCustomerById } from "@/server/repositories/customers.repository";
 import { findAgencyById } from "@/server/repositories/dca-agencies.repository";
+import { deleteArchiveRowsForCase } from "@/server/repositories/archive.repository";
 import { scoped } from "@/server/repositories/scope";
 import {
   DCA_UPDATABLE_FIELDS,
@@ -276,7 +277,9 @@ export async function deleteCase(admin: AuthUser, id: string) {
   }
 
   await db.transaction(async (tx) => {
-    // Cascades to notes, payments, alerts
+    // Cascades to notes, contacts, payments, alerts; the archive row has no
+    // foreign key, so it is removed here.
+    await deleteArchiveRowsForCase(scope, id, tx);
     await deleteCaseById(scope, id, tx);
 
     await recordActivity(

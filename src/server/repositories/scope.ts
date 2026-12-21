@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import {
   activityLogs,
   caseNotes,
+  completedCasesArchive,
   cases,
   contactAttempts,
   customers,
@@ -87,6 +88,21 @@ export function scoped(user: ScopeUser) {
 
     payments(): SQL {
       return caseChild(paymentRecords.caseId);
+    },
+
+    // Archived (closed) cases: the enterprise sees its own, a manager its
+    // agency's, an agent the cases it held.
+    archive(): SQL {
+      switch (user.role) {
+        case "enterprise_admin":
+          return eq(completedCasesArchive.enterpriseOrgId, user.orgId);
+        case "dca_manager":
+          return user.agencyId
+            ? eq(completedCasesArchive.dcaAgencyId, user.agencyId)
+            : none;
+        case "dca_agent":
+          return caseChild(completedCasesArchive.originalCaseId);
+      }
     },
 
     // Audit rows about a case the user may see. The enterprise sees every

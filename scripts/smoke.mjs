@@ -294,8 +294,8 @@ for (const t of tenants) {
   check(`[${name}] cases list = ${isAgent ? "own assigned cases" : "whole agency"}`, mine.length > 0 && sameIds(list.map((c) => c.id), mineIds),
     `got=${list.map((c) => c.caseNumber)} expected=${mine.map((c) => c.caseNumber)}`);
   for (const c of mine) {
-    const reads = await Promise.all(["", "/notes", "/contacts", "/timeline"].map((p) => req("GET", `/api/cases/${c.id}${p}`, { cookie })));
-    check(`[${name}] GET own case ${c.caseNumber} + notes, contacts, timeline`, reads.every((r) => r.status === 200), `statuses=${reads.map((r) => r.status)}`);
+    const reads = await Promise.all(["", "/notes", "/contacts", "/timeline", "/payments"].map((p) => req("GET", `/api/cases/${c.id}${p}`, { cookie })));
+    check(`[${name}] GET own case ${c.caseNumber} + notes, contacts, timeline, payments`, reads.every((r) => r.status === 200), `statuses=${reads.map((r) => r.status)}`);
   }
   for (const c of others) {
     const read = await req("GET", `/api/cases/${c.id}`, { cookie });
@@ -311,8 +311,10 @@ for (const t of tenants) {
       req("GET", `/api/cases/${c.id}/timeline`, { cookie }),
       req("POST", `/api/cases/${c.id}/notes`, { cookie, body: { content: "smoke isolation" } }),
       req("POST", `/api/cases/${c.id}/contacts`, { cookie, body: { channel: "call", outcome: "no_answer" } }),
+      req("GET", `/api/cases/${c.id}/payments`, { cookie }),
+      req("POST", `/api/cases/${c.id}/payments`, { cookie, body: { amount: "0.01", paymentMethod: "cash" } }),
     ]);
-    check(`[${name}] 404: notes, contacts, timeline (read + write) on case ${c.caseNumber}`, children.every((r) => r.status === 404),
+    check(`[${name}] 404: notes, contacts, timeline, payments (read + write) on case ${c.caseNumber}`, children.every((r) => r.status === 404),
       `statuses=${children.map((r) => r.status)}`);
   }
   const dash = (await req("GET", "/api/dashboard", { cookie })).json?.dashboard;
@@ -383,6 +385,11 @@ const step = async (label, who, status, reason, expected, expectedStatus) => {
   const code = expected === 409 ? "invalid_transition" : expected === 403 ? "forbidden" : expected === 400 ? "bad_request" : expected === 404 ? "not_found" : undefined;
   check(`${label} -> ${expected}`, r.status === expected && (!code || r.json?.code === code)
     && (!expectedStatus || r.json?.case?.status === expectedStatus), `status=${r.status} code=${r.json?.code} caseStatus=${r.json?.case?.status} error=${r.json?.error}`);
+};
+const step2 = async (label, who, id, status, expected, expectedStatus, reason) => {
+  const r = await setStatus(who, id, status, reason);
+  check(`${label} -> ${expected}`, r.status === expected && (!expectedStatus || r.json?.case?.status === expectedStatus),
+    `status=${r.status} code=${r.json?.code} caseStatus=${r.json?.case?.status} error=${r.json?.error}`);
 };
 await step("[manager B] allocated -> contacted (other agency)", mgrB.cookie, "contacted", undefined, 404);
 await step("[admin] allocated -> contacted (agency only)", ac, "contacted", undefined, 403);
@@ -483,6 +490,77 @@ const closedContact = await contact(mgrA.cookie, { channel: "call", outcome: "re
 check("contact on a written-off case -> 409", closedContact.status === 409 && closedContact.json?.code === "conflict", `status=${closedContact.status}`);
 check("note on a written-off case is still allowed", (await note(mgrA.cookie, { content: "smoke note after write-off" })).status === 201);
 
+// ---------- payments, close and archive ----------
+console.log("== payments");
+const pc = (await req("POST", "/api/cases", {
+  cookie: ac,
+  body: { customerId, dcaAgencyId: agencyId, originalAmount: 1200, overdueAmount: 1000, priority: "low", notes: "smoke test payments" },
+})).json?.case;
+smokeCases.push(pc?.id);
+const payUrl = `/api/cases/${pc?.id}/payments`;
+const pay = (cookie, amount, extra = {}) => req("POST", payUrl, { cookie, body: { amount, paymentMethod: "upi", ...extra } });
+const paidNow = async () => (await req("GET", `/api/cases/${pc?.id}`, { cookie: ac })).json?.case;
+const first = await pay(ac, 100);
+check("[admin] payment of 100 -> 201", first.status === 201 && first.json?.case?.paidAmount === "100.00" && first.json?.payment?.amount === "100.00",
+  `status=${first.status} paid=${first.json?.case?.paidAmount}`);
+check("[manager B] payment on agency A's case -> 404", (await pay(mgrB.cookie, 1)).status === 404);
+for (const [label, amount, extra] of [
+  ["zero amount", 0], ["negative amount", -5], ["three decimals", "10.123"], ["text amount", "ten"],
+  ["unknown method", 10, { paymentMethod: "crypto" }],
+  ["payment dated in the future", 10, { paymentDate: new Date(Date.now() + 86400000).toISOString() }],
+]) {
+  const r = await pay(mgrA.cookie, amount, extra);
+  check(`400: ${label}`, r.status === 400 && r.json?.code === "bad_request", `status=${r.status}`);
+}
+const over = await pay(mgrA.cookie, "900.01");
+check("overpayment (900.01 of 900.00 outstanding) -> 409", over.status === 409 && over.json?.code === "conflict" && over.json?.details?.outstanding === "900.00",
+  `status=${over.status} details=${JSON.stringify(over.json?.details)}`);
+check("overpayment changed nothing", (await paidNow())?.paidAmount === "100.00");
+// Race: two payments of 600 against 900 outstanding. The case row lock lets
+// exactly one through; the other sees the new balance and is refused.
+const race = await Promise.all([pay(mgrA.cookie, 600), pay(ac, 600)]);
+const raceCodes = race.map((r) => r.status).sort().join(",");
+check("race: two concurrent 600 payments -> one 201, one 409", raceCodes === "201,409", `statuses=${raceCodes}`);
+check("race: paid amount counts the winner once", (await paidNow())?.paidAmount === "700.00", `paid=${(await paidNow())?.paidAmount}`);
+// Three concurrent payments that together pay exactly the rest: no update lost.
+const rest = await Promise.all([pay(mgrA.cookie, 100), pay(mgrA.cookie, 100), pay(ac, 100)]);
+const settled = await paidNow();
+check("three concurrent 100 payments -> all 201", rest.every((r) => r.status === 201), `statuses=${rest.map((r) => r.status)}`);
+check("fully paid case resolved automatically", settled?.paidAmount === "1000.00" && settled?.status === "resolved",
+  `paid=${settled?.paidAmount} status=${settled?.status}`);
+check("exactly one payment reports the resolve", rest.filter((r) => r.json?.case?.status === "resolved").length === 1);
+const afterResolve = await pay(mgrA.cookie, 1);
+check("payment on a resolved case -> 409", afterResolve.status === 409 && afterResolve.json?.code === "conflict", `status=${afterResolve.status}`);
+const payments = (await req("GET", payUrl, { cookie: mgrA.cookie })).json?.payments ?? [];
+check("payments list: 5 rows adding up to the paid amount", payments.length === 5
+  && payments.reduce((sum, p) => sum + Math.round(Number(p.amount) * 100), 0) === 100000, `count=${payments.length}`);
+const payLogs = (await req("GET", "/api/activity-logs?limit=100", { cookie: ac })).json?.logs ?? [];
+check("audit: a payment row per payment and one automatic resolve",
+  payLogs.filter((l) => l.action === "payment" && l.newValues?.caseId === pc?.id).length === 5
+  && payLogs.filter((l) => l.action === "resolve" && l.entityId === pc?.id).length === 1);
+const payTimeline = (await req("GET", `/api/cases/${pc?.id}/timeline`, { cookie: mgrA.cookie })).json?.items ?? [];
+check("timeline lists the payments", payTimeline.filter((i) => i.kind === "payment").length === 5);
+
+await step2("[manager A] resolved -> closed (admin only)", mgrA.cookie, pc?.id, "closed", 403);
+await step2("[admin] resolved -> closed", ac, pc?.id, "closed", 200, "closed");
+const closedCase = (await req("GET", `/api/cases/${pc?.id}`, { cookie: ac })).json?.case;
+check("closed case has closedAt", !!closedCase?.closedAt);
+await step2("[admin] closed -> closed again", ac, pc?.id, "closed", 409);
+await step2("[admin] reopen a closed case (closed is final)", ac, pc?.id, "allocated", 409, undefined, "x");
+const archiveOf = async (cookie) => (await req("GET", "/api/cases/archive", { cookie })).json?.archived ?? [];
+const adminArchive = await archiveOf(ac);
+const row = adminArchive.find((a) => a.caseId === pc?.id);
+check("[admin] archive row for the closed case", row?.caseNumber === pc?.caseNumber && row?.resolutionType === "full_payment"
+  && row?.recoveredAmount === "1000.00" && row?.recoveryPercentage === "100.00" && row?.dcaAgencyId === agencyId, JSON.stringify(row ?? null));
+for (const t of tenants) {
+  const archived = await archiveOf(t.cookie);
+  const mineOnly = archived.every((a) => a.dcaAgencyId === t.user?.agencyId);
+  const seesRow = archived.some((a) => a.caseId === pc?.id);
+  const shouldSee = t.name === "manager A";
+  check(`[${t.name}] archive: only its own, ${shouldSee ? "includes" : "excludes"} the closed case`, mineOnly && seesRow === shouldSee,
+    `count=${archived.length}`);
+}
+
 // ---------- cleanup ----------
 console.log("== cleanup");
 for (const id of smokeCases) {
@@ -490,6 +568,8 @@ for (const id of smokeCases) {
   check("admin deletes a smoke-test case", removed.status === 200, `status=${removed.status}`);
   check("deleted case -> 404", (await req("GET", `/api/cases/${id}`, { cookie: ac })).status === 404);
 }
+const archiveLeft = ((await req("GET", "/api/cases/archive", { cookie: ac })).json?.archived ?? []).filter((a) => smokeCases.includes(a.caseId));
+check("deleting a case removes its archive row", archiveLeft.length === 0, `left=${archiveLeft.length}`);
 
 // ---------- logout ----------
 console.log("== logout");
