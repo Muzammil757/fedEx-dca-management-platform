@@ -10,7 +10,5 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
-    // No test files exist until the engine tests land (Phase 4, step 5).
-    passWithNoTests: true,
   },
 });
