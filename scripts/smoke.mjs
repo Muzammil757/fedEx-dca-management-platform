@@ -696,6 +696,12 @@ check("[admin] create a paused agency for the checks", !!paused?.id && paused?.s
   `status=${paused?.status} specialization=${paused?.specialization}`);
 const agencyCount = (await req("GET", "/api/dca-agencies", { cookie: ac })).json?.agencies?.length;
 
+const previewRes = await req("GET", `/api/cases/${e1?.id}/allocation`, { cookie: ac });
+const preview = previewRes.json?.preview;
+check("[admin] allocation preview for an unassigned case: every agency scored, no decision stored",
+  previewRes.status === 200 && previewRes.json?.decisions?.length === 0 && preview?.scores?.length === agencyCount
+  && preview.scores.some((s) => s.agencyId === preview.recommendedAgencyId && s.eligible),
+  `status=${previewRes.status} rows=${preview?.scores?.length} recommended=${preview?.recommendedAgencyId}`);
 const auto1 = await allocate(ac, e1?.id, { mode: "auto" });
 const table = auto1.json?.decision?.scores ?? [];
 const best = table.filter((s) => s.eligible).sort((a, b) => b.fit - a.fit)[0];

@@ -441,11 +441,39 @@ export async function batchAllocate(admin: AuthUser, input: BatchAllocateInput) 
 
 // ============================================
 // WHY THIS DCA? (GET /api/cases/:id/allocation): the case's decisions with
-// their score tables, newest first. Admin only.
+// their score tables, newest first, and for an open case a live preview:
+// how every agency scores for it now and which one auto-allocation would
+// pick. The preview reads only; nothing is locked or stored. Admin only.
 // ============================================
+export type AllocationPreview = {
+  scores: AgencyScore[];
+  recommendedAgencyId: string | null;
+  // Why no agency would be picked; null when one would.
+  reason: string | null;
+};
+
 export async function getAllocationDecisions(admin: AuthUser, caseId: string) {
   const scope = scoped(admin);
-  if (!(await findCaseById(scope, caseId))) throw notFound("Case not found");
-  const decisions = await listAllocationDecisions(scope, caseId);
-  return decisions.map(toDecisionDto);
+  const existing = await findCaseById(scope, caseId);
+  if (!existing) throw notFound("Case not found");
+  const decisions = (await listAllocationDecisions(scope, caseId)).map(toDecisionDto);
+
+  let preview: AllocationPreview | null = null;
+  if (isOpenStatus(existing.status)) {
+    const now = new Date();
+    const engineScope = enterpriseScope(existing.enterpriseOrgId);
+    const [row] = await listOpenCasesForScoring(engineScope, db, { caseIds: [caseId] });
+    if (row) {
+      const model = await loadModel(engineScope, db, now);
+      const agencies = (await listAgenciesWithLoad(engineScope, db)).map(toAgencyInput);
+      const scores = scoreAgencies(model, toAllocationCase(row, now), agencies);
+      const best = pickAgency(scores);
+      preview = {
+        scores,
+        recommendedAgencyId: best?.agencyId ?? null,
+        reason: best ? null : noAgencyReason(scores),
+      };
+    }
+  }
+  return { decisions, preview };
 }
