@@ -239,16 +239,16 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 
 ### Phase 3: Case lifecycle — `v0.5.0`
 
-- [ ] Status state machine enforced in the service layer
-- [ ] Case detail page: timeline, notes, contact attempts, payments
-- [ ] Payment endpoint in a transaction; auto-resolve when fully paid; archive on close
-- [ ] Contact attempts logged by the case's agency
-- [ ] CSV import with validation and an import report
-- [ ] DCA Manager assigns cases to agents
-- [ ] Actions the current role cannot perform are hidden or disabled, not left to fail with a 403
-- [ ] Cases page: the "Cleared" list shows archived cases instead of sample data
-- [ ] Cases page: the status dropdown is empty for `unassigned` cases; fix it
-- [ ] Cases page: the "Selected Case Details" panel shows hard-coded data; show the selected case
+- [x] Status state machine enforced in the service layer
+- [x] Case detail page: timeline, notes, contact attempts, payments
+- [x] Payment endpoint in a transaction; auto-resolve when fully paid; archive on close
+- [x] Contact attempts logged by the case's agency
+- [x] CSV import with validation and an import report
+- [x] DCA Manager assigns cases to agents
+- [x] Actions the current role cannot perform are hidden or disabled, not left to fail with a 403
+- [x] Cases page: the "Cleared" list shows archived cases instead of sample data
+- [x] Cases page: the status dropdown is empty for `unassigned` cases; fix it
+- [x] Cases page: the "Selected Case Details" panel shows hard-coded data; show the selected case
 
 ### Phase 4: Engine — `v0.6.0`
 
