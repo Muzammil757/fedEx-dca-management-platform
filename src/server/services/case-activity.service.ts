@@ -27,6 +27,7 @@ import type {
 import { isDcaUser, type AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
 import { toContactDto, toNoteDto, toPaymentDto, toPersonRef } from "./mappers";
+import { rerankAfterCommit, scoreCasesInTx } from "./scoring.service";
 
 // Child rows are reached only through a case the user may see: a case
 // outside the scope is 404, and the child queries are scoped as well.
@@ -97,7 +98,7 @@ export async function logContact(user: AuthUser, caseId: string, input: CreateCo
   }
   const scope = scoped(user);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const existing = await findCaseForUpdate(scope, caseId, tx);
     if (!existing) throw notFound("Case not found");
     if (!isOpenStatus(existing.status)) {
@@ -132,6 +133,9 @@ export async function logContact(user: AuthUser, caseId: string, input: CreateCo
       }),
     };
     const updated = await updateCaseById(scope, caseId, values, tx);
+    const probability = (
+      await scoreCasesInTx(existing.enterpriseOrgId, [caseId], tx)
+    ).get(caseId);
 
     await recordActivity(
       {
@@ -142,7 +146,12 @@ export async function logContact(user: AuthUser, caseId: string, input: CreateCo
         entityId: attempt.id,
         entityName: existing.caseNumber,
         description: `Logged a ${input.channel} with outcome ${input.outcome} on case ${existing.caseNumber}`,
-        newValues: { caseId, channel: input.channel, outcome: input.outcome },
+        newValues: {
+          caseId,
+          channel: input.channel,
+          outcome: input.outcome,
+          recoveryProbability: probability,
+        },
       },
       tx
     );
@@ -166,8 +175,24 @@ export async function logContact(user: AuthUser, caseId: string, input: CreateCo
     return {
       contact: toContactDto({ ...attempt, agent: user }),
       caseStatus: updated.status,
+      enterpriseOrgId: existing.enterpriseOrgId,
+      probability: probability ?? null,
     };
   });
+
+  // The caller receives only its own case's new values: the probability
+  // this contact produced and the rank after the re-rank.
+  await rerankAfterCommit(result.enterpriseOrgId);
+  const after = await findCaseById(scope, caseId);
+  return {
+    contact: result.contact,
+    caseStatus: result.caseStatus,
+    scores: {
+      recoveryProbability: result.probability,
+      priorityScore: after?.priorityScore ?? null,
+      priority: after?.priority ?? null,
+    },
+  };
 }
 
 // ============================================

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { casePriorityEnum } from "@/lib/db/schema";
 
 export {
   IMPORT_COLUMNS,
@@ -25,8 +24,13 @@ export const importRowSchema = z.object({
   original_amount: amount,
   overdue_amount: amount,
   due_date: z.iso.date("must be a date as YYYY-MM-DD").optional(),
-  priority: z.enum(casePriorityEnum.enumValues, { error: "must be critical, high, medium or low" }).optional(),
   notes: z.string().max(2000, "is longer than 2000 characters").optional(),
 });
+
+// Columns accepted in the header but not read: the priority comes from the
+// engine (docs/PLAN.md, "Engine decisions"). The import report says so.
+export const IMPORT_IGNORED_COLUMNS = {
+  priority: "The priority column is ignored: the engine computes each case's priority.",
+} as const satisfies Partial<Record<string, string>>;
 
 export type ImportRow = z.output<typeof importRowSchema>;

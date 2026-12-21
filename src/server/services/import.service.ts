@@ -14,6 +14,7 @@ import {
 import { scoped } from "@/server/repositories/scope";
 import {
   IMPORT_COLUMNS,
+  IMPORT_IGNORED_COLUMNS,
   IMPORT_MAX_ROWS,
   IMPORT_REQUIRED_COLUMNS,
   importRowSchema,
@@ -23,6 +24,7 @@ import {
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
 import { generateCaseNumber } from "./cases.service";
+import { rerankAfterCommit, scoreCasesInTx } from "./scoring.service";
 import { toPersonRef } from "./mappers";
 
 export type ImportRowError = { line: number; errors: string[] };
@@ -58,6 +60,7 @@ function validateRow(header: ImportColumn[], fields: string[]):
   }
   const raw: Record<string, string | undefined> = {};
   header.forEach((column, i) => {
+    if (column in IMPORT_IGNORED_COLUMNS) return;
     const value = fields[i].trim();
     raw[column] = value === "" ? undefined : value;
   });
@@ -76,7 +79,8 @@ function validateRow(header: ImportColumn[], fields: string[]):
 // transaction with the import batch and its audit row; invalid rows are
 // listed in the report with their line number and reasons. Customers are
 // matched by email within the enterprise (case-insensitive), otherwise
-// created once per email. Imported cases start unassigned.
+// created once per email. Imported cases start unassigned; the engine
+// scores them in the same transaction and re-ranks after commit.
 // ============================================
 export async function importCasesFromCsv(admin: AuthUser, fileName: string, text: string) {
   let records;
@@ -110,7 +114,12 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
   const existing = await findCustomersByEmails(scope, emails);
   const customerIdByEmail = new Map(existing.map((c) => [c.email!.toLowerCase(), c.id]));
 
-  return db.transaction(async (tx) => {
+  // Header columns the import accepts but does not read, with why.
+  const notes = header
+    .filter((column): column is keyof typeof IMPORT_IGNORED_COLUMNS => column in IMPORT_IGNORED_COLUMNS)
+    .map((column) => IMPORT_IGNORED_COLUMNS[column]);
+
+  const result = await db.transaction(async (tx) => {
     // New customers: one per unknown email, one per row without an email.
     const toCreate: { key: string; values: NewCustomer }[] = [];
     const seen = new Set<string>();
@@ -153,7 +162,6 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
         overdueAmount: row.overdue_amount,
         paidAmount: "0",
         status: "unassigned",
-        priority: row.priority ?? "medium",
         agingDays,
         dueDate: row.due_date ?? null,
         slaStatus: "on-track",
@@ -163,6 +171,7 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
       };
     });
     const cases = await insertCases(caseValues, tx);
+    await scoreCasesInTx(admin.orgId, cases.map((c) => c.id), tx);
 
     const batch = await insertImportBatch(
       {
@@ -198,8 +207,12 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
       batch: toImportBatchDto({ ...batch, createdByUser: admin }),
       caseIds: cases.map((c) => c.id),
       customersCreated: created.length,
+      notes,
     };
   });
+
+  await rerankAfterCommit(admin.orgId);
+  return result;
 }
 
 export async function listImports(admin: AuthUser) {

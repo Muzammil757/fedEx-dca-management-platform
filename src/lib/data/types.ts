@@ -17,6 +17,8 @@ import type {
 // CORE ENTITIES
 // ============================================
 
+export type CustomerSegment = "consumer" | "commercial";
+
 export interface Customer {
   id: string;
   name: string;
@@ -29,6 +31,7 @@ export interface Customer {
   pincode: string | null;
   creditScore: number | null;
   riskLevel: "low" | "medium" | "high" | "critical" | null;
+  segment: CustomerSegment;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -42,6 +45,8 @@ export interface DcaAgency {
   contactPhone: string | null;
   status: AgencyStatus;
   specialization: string | null;
+  specializations: CustomerSegment[];
+  maxActiveCases: number;
   performanceTarget: string;
   commissionRate: string;
   notes: string | null;
@@ -72,6 +77,10 @@ export interface Case {
   isEscalated: boolean;
   isPaused: boolean;
   pauseReason: string | null;
+  // Engine output: 0-1 recovery probability as a decimal string, and the
+  // 0-100 priority percentile among open cases. Null until first scored.
+  recoveryProbability: string | null;
+  priorityScore: number | null;
   aiProbability: number | null;
   aiNextAction: string | null;
   aiEstResolution: string | null;
