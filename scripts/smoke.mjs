@@ -1,13 +1,16 @@
 // HTTP smoke test against a running server, using the same calls the UI makes.
 // Usage: start the app (npm run dev), then: npm run smoke [-- baseUrl]
 // Credentials come from .env.local (ADMIN_EMAIL, ADMIN_PASSWORD, DCA_EMAIL,
-// DCA_PASSWORD), the same users db:seed creates. It creates one case and
-// deletes it again at the end.
+// DCA_PASSWORD, DEMO_PASSWORD), the same users db:seed creates; the demo
+// users' emails come from src/lib/db/demo-accounts.json. It creates one case
+// and deletes it again at the end.
+import { readFileSync } from "node:fs";
 import { config } from "dotenv";
 
 config({ path: ".env.local", quiet: true });
+const demo = JSON.parse(readFileSync("src/lib/db/demo-accounts.json", "utf8"));
 
-const REQUIRED_ENV = ["ADMIN_EMAIL", "ADMIN_PASSWORD", "DCA_EMAIL", "DCA_PASSWORD"];
+const REQUIRED_ENV = ["ADMIN_EMAIL", "ADMIN_PASSWORD", "DCA_EMAIL", "DCA_PASSWORD", "DEMO_PASSWORD"];
 const missing = REQUIRED_ENV.filter((name) => !process.env[name]);
 if (missing.length > 0) {
   console.error(`smoke: missing ${missing.join(", ")} in .env.local`);
@@ -39,17 +42,28 @@ async function req(method, url, { cookie, body, redirect = "manual" } = {}) {
   return { status: res.status, json, text, headers: res.headers };
 }
 
-async function login(email, password) {
-  const r = await req("POST", "/api/auth/login", { body: { email, password } });
-  const setCookie = r.headers.get("set-cookie") || "";
-  const m = setCookie.match(/auth_token=([^;]+)/);
-  return { r, cookie: m ? `auth_token=${m[1]}` : null };
+// Both cookies: the session (auth_token) and the signed role (auth_role).
+function cookiesFrom(headers) {
+  return Object.fromEntries(headers.getSetCookie().map((c) => c.split(";")[0].split("=")));
 }
 
-async function pages(role, cookie) {
+async function login(email, password) {
+  const r = await req("POST", "/api/auth/login", { body: { email, password } });
+  const jar = cookiesFrom(r.headers);
+  const cookie = jar.auth_token && jar.auth_role ? `auth_token=${jar.auth_token}; auth_role=${jar.auth_role}` : null;
+  return { r, cookie, jar };
+}
+
+// Pages a role may not open redirect to /cases (middleware.ts).
+async function pages(role, cookie, blocked = []) {
   for (const p of PAGES) {
     const r = await req("GET", p, { cookie });
-    check(`[${role}] page ${p} loads`, r.status === 200, `status=${r.status}`);
+    if (blocked.includes(p)) {
+      check(`[${role}] page ${p} redirects to /cases`, r.status === 307 && new URL(r.headers.get("location"), BASE).pathname === "/cases",
+        `status=${r.status} location=${r.headers.get("location")}`);
+    } else {
+      check(`[${role}] page ${p} loads`, r.status === 200, `status=${r.status}`);
+    }
   }
 }
 
@@ -207,6 +221,36 @@ for (const [method, url, body, label] of forbiddenChecks) {
 const stillThere = await req("GET", `/api/cases/${newCase?.id}`, { cookie: ac });
 check("case unchanged by forbidden DCA calls", stillThere.json?.case?.priority === "high" && stillThere.json?.case?.dcaAgencyId === agencyId);
 
+// ---------- middleware (pages) ----------
+console.log("== middleware");
+const agent = await login(demo.firstAgency.agents[0].email, process.env.DEMO_PASSWORD);
+check("agent login", agent.r.status === 200 && !!agent.cookie && agent.r.json?.user?.role === "dca_agent", `status=${agent.r.status}`);
+await pages("agent", agent.cookie, ["/dca-performance"]);
+
+const toLogin = (r) => r.status === 307 && new URL(r.headers.get("location"), BASE).pathname === "/login";
+const clearsBoth = (r) => {
+  const jar = cookiesFrom(r.headers);
+  return jar.auth_token === "" && jar.auth_role === "";
+};
+const anon = await req("GET", "/cases");
+check("signed out: /cases -> /login?next=/cases", toLogin(anon) && new URL(anon.headers.get("location"), BASE).searchParams.get("next") === "/cases",
+  `location=${anon.headers.get("location")}`);
+const sessionOnly = await req("GET", "/cases", { cookie: `auth_token=${agent.jar.auth_token}` });
+check("session without role cookie -> /login, cookies cleared", toLogin(sessionOnly) && clearsBoth(sessionOnly), `status=${sessionOnly.status}`);
+const [userId, , expires, signature] = agent.jar.auth_role.split(".");
+for (const [label, value] of [
+  ["role changed to enterprise_admin", `${userId}.enterprise_admin.${expires}.${signature}`],
+  ["expiry changed", `${userId}.dca_agent.${Number(expires) + 86400}.${signature}`],
+  ["signature changed", `${userId}.dca_agent.${expires}.${signature.slice(0, -2)}AA`],
+  ["garbage", "not-a-cookie"],
+]) {
+  const r = await req("GET", "/dca-performance", { cookie: `auth_token=${agent.jar.auth_token}; auth_role=${value}` });
+  check(`tampered role cookie (${label}) -> /login, cookies cleared`, toLogin(r) && clearsBoth(r), `status=${r.status} location=${r.headers.get("location")}`);
+}
+const signedInLogin = await req("GET", "/login", { cookie: dc });
+check("signed in: /login -> /", signedInLogin.status === 307 && new URL(signedInLogin.headers.get("location"), BASE).pathname === "/",
+  `status=${signedInLogin.status}`);
+
 // ---------- cleanup ----------
 console.log("== cleanup");
 const removed = await req("DELETE", `/api/cases/${newCase?.id}`, { cookie: ac });
@@ -215,7 +259,7 @@ check("deleted case -> 404", (await req("GET", `/api/cases/${newCase?.id}`, { co
 
 // ---------- logout ----------
 console.log("== logout");
-for (const [role, cookie] of [["admin", ac], ["dca", dc]]) {
+for (const [role, cookie] of [["admin", ac], ["dca", dc], ["agent", agent.cookie]]) {
   const out = await req("POST", "/api/auth/logout", { cookie });
   check(`[${role}] logout`, out.status === 200);
   check(`[${role}] session revoked`, (await req("GET", "/api/auth/me", { cookie })).status === 401);

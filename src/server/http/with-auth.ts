@@ -5,6 +5,7 @@ import {
   type AuthUser,
   type UserRole,
 } from "@/server/services/auth.service";
+import { ROLE_COOKIE } from "./role-cookie";
 import { SESSION_COOKIE } from "./session-cookie";
 
 type RouteContext<P> = { params: Promise<P> };
@@ -55,11 +56,12 @@ export function withAuth<P = Record<string, never>>(
     const user = token ? await getUserBySessionToken(token) : null;
 
     if (!user) {
-      // Drop a cookie whose session is expired or revoked, so middleware.ts
-      // stops treating the browser as signed in.
+      // Drop the cookies of a session that is expired or revoked, so
+      // middleware.ts stops treating the browser as signed in.
       const response = toErrorResponse(unauthorized());
       if (token) {
         response.cookies.delete(SESSION_COOKIE);
+        response.cookies.delete(ROLE_COOKIE);
       }
       return response;
     }
