@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { cases, type NewCase } from "@/lib/db/schema";
 import type { ListCasesQuery } from "@/server/validation/cases";
 import type { Scope } from "./scope";
-import type { Executor } from "./types";
+import type { Executor, Tx } from "./types";
 
 function filterConditions(filters: ListCasesQuery): SQL[] {
   const conditions: SQL[] = [];
@@ -77,6 +77,17 @@ export async function findCaseById(scope: Scope, id: string) {
   return db.query.cases.findFirst({
     where: and(eq(cases.id, id), scope.cases()),
   });
+}
+
+// Inside a transaction: reads the case and locks its row until commit, so
+// concurrent status changes and payments on the same case run one at a time.
+export async function findCaseForUpdate(scope: Scope, id: string, tx: Tx) {
+  const [row] = await tx
+    .select()
+    .from(cases)
+    .where(and(eq(cases.id, id), scope.cases()))
+    .for("update");
+  return row;
 }
 
 // New cases are created by the service for the caller's own enterprise.

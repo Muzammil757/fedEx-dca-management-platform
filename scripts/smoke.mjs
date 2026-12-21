@@ -116,14 +116,16 @@ const allocated = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: ac, 
 check("allocate case -> 200, allocated", allocated.status === 200 && allocated.json?.case?.status === "allocated",
   `status=${allocated.status} caseStatus=${allocated.json?.case?.status} agency=${allocated.json?.case?.dcaAgencyId === agencyId}`);
 
-const statusChanged = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: ac, body: { status: "negotiating" } });
-check("admin status change -> negotiating", statusChanged.status === 200 && statusChanged.json?.case?.status === "negotiating",
-  `status=${statusChanged.status} caseStatus=${statusChanged.json?.case?.status}`);
+// Status changes go through POST /api/cases/:id/status (src/lib/workflow/case-workflow.ts).
+const setStatus = (cookie, id, status, reason) =>
+  req("POST", `/api/cases/${id}/status`, { cookie, body: reason ? { status, reason } : { status } });
+const viaPatch = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: ac, body: { status: "negotiating" } });
+check("PATCH with status -> 400 (status has its own endpoint)", viaPatch.status === 400 && viaPatch.json?.code === "bad_request", `status=${viaPatch.status}`);
 
 const logs = (await req("GET", "/api/activity-logs?limit=10", { cookie: ac })).json?.logs || [];
 const forCase = logs.filter((l) => l.entityId === newCase?.id).map((l) => l.action);
-check("audit rows for create + assign + status_change",
-  ["create", "assign", "status_change"].every((a) => forCase.includes(a)), `actions=${forCase.join(",")}`);
+check("audit rows for create + assign",
+  ["create", "assign"].every((a) => forCase.includes(a)), `actions=${forCase.join(",")}`);
 
 // response shapes the pages read
 const one = await req("GET", `/api/cases/${newCase?.id}`, { cookie: ac });
@@ -131,8 +133,8 @@ check("GET /api/cases/:id shape", one.status === 200 && one.json?.success === tr
   && Array.isArray(one.json?.case?.payments) && one.json?.case?.customer?.id === customerId && one.json?.case?.dcaAgency?.id === agencyId);
 const list = (await req("GET", "/api/cases", { cookie: ac })).json;
 check("GET /api/cases shape", list?.success === true && typeof list?.total === "number" && list?.cases?.[0]?.customer && "assignedByUser" in (list?.cases?.[0] ?? {}));
-check("GET /api/cases?status=negotiating filters in SQL",
-  (await req("GET", "/api/cases?status=negotiating", { cookie: ac })).json?.cases?.every((c) => c.status === "negotiating") === true);
+check("GET /api/cases?status=allocated filters in SQL",
+  (await req("GET", "/api/cases?status=allocated", { cookie: ac })).json?.cases?.every((c) => c.status === "allocated") === true);
 const dashboardKeys = ["casesByPriority", "casesByStatus", "dashboardMetrics", "dcaPerformance", "slaMetrics"];
 check("GET /api/dashboard shape", JSON.stringify(Object.keys(adminDashboard ?? {}).sort()) === JSON.stringify(dashboardKeys),
   `keys=${Object.keys(adminDashboard ?? {})}`);
@@ -144,7 +146,10 @@ const bad = [
   ["POST", "/api/cases", { originalAmount: 10, overdueAmount: 10 }, "missing customerId"],
   ["POST", "/api/cases", { customerId: "not-a-uuid", originalAmount: 10, overdueAmount: 10 }, "malformed customerId"],
   ["POST", "/api/cases", "{oops", "non-JSON body"],
-  ["PATCH", `/api/cases/${newCase?.id}`, { status: "active" }, "old status spelling"],
+  ["PATCH", `/api/cases/${newCase?.id}`, { paidAmount: 5 }, "paidAmount via PATCH"],
+  ["PATCH", `/api/cases/${newCase?.id}`, { contactAttempts: 1 }, "contactAttempts via PATCH"],
+  ["POST", `/api/cases/${newCase?.id}/status`, { status: "active" }, "old status spelling"],
+  ["POST", `/api/cases/${newCase?.id}/status`, {}, "status missing"],
   ["PATCH", `/api/cases/${newCase?.id}`, { priority: "urgent" }, "unknown priority"],
   ["GET", "/api/cases/not-a-uuid", undefined, "malformed case id"],
   ["GET", "/api/cases?status=bogus", undefined, "bad status filter"],
@@ -160,7 +165,8 @@ for (const [method, url, body, label] of bad) {
 // unknown id -> 404
 const ghost = "00000000-0000-4000-8000-000000000000";
 for (const [method, url, body] of [
-  ["GET", `/api/cases/${ghost}`], ["PATCH", `/api/cases/${ghost}`, { status: "contacted" }], ["DELETE", `/api/cases/${ghost}`],
+  ["GET", `/api/cases/${ghost}`], ["PATCH", `/api/cases/${ghost}`, { notes: "x" }], ["DELETE", `/api/cases/${ghost}`],
+  ["POST", `/api/cases/${ghost}/status`, { status: "contacted" }],
   ["GET", `/api/customers/${ghost}`], ["PATCH", `/api/customers/${ghost}`, { name: "x" }],
   ["GET", `/api/dca-agencies/${ghost}`], ["DELETE", `/api/dca-agencies/${ghost}`],
 ]) {
@@ -192,10 +198,12 @@ const dcaLogs = await req("GET", "/api/activity-logs", { cookie: dc });
 check("[dca] activity: only its own org's rows", dcaLogs.status === 200 && dcaLogs.json.logs.length > 0 && dcaLogs.json.logs.every((l) => l.userRole?.startsWith("dca")),
   `roles=${[...new Set((dcaLogs.json?.logs ?? []).map((l) => l.userRole))]}`);
 
-// DCA: allowed update on own case
-const dcaStatus = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: dc, body: { status: "contacted", contactAttempts: 1 } });
+// DCA: allowed updates on own case
+const dcaStatus = await setStatus(dc, newCase?.id, "contacted");
 check("[dca] status change on own case", dcaStatus.status === 200 && dcaStatus.json?.case?.status === "contacted",
   `status=${dcaStatus.status} caseStatus=${dcaStatus.json?.case?.status}`);
+const dcaNotes = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: dc, body: { notes: "smoke test" } });
+check("[dca] PATCH notes on own case", dcaNotes.status === 200, `status=${dcaNotes.status}`);
 
 // DCA: restrictions
 const forbiddenChecks = [
@@ -211,7 +219,8 @@ const forbiddenChecks = [
 // Another tenant's or another agency's case is never found: 404, not 403.
 for (const [method, url, body, label] of [
   ["GET", `/api/cases/${unassignedCase?.id}`, undefined, "read other case"],
-  ["PATCH", `/api/cases/${unassignedCase?.id}`, { status: "contacted" }, "update other case"],
+  ["PATCH", `/api/cases/${unassignedCase?.id}`, { notes: "x" }, "update other case"],
+  ["POST", `/api/cases/${unassignedCase?.id}/status`, { status: "escalated" }, "status change on other case"],
 ]) {
   const r = await req(method, url, { cookie: dc, body });
   check(`[dca] 404: ${label}`, r.status === 404 && r.json?.code === "not_found", `status=${r.status} error=${r.json?.error}`);
@@ -287,10 +296,12 @@ for (const t of tenants) {
   for (const c of mine) check(`[${name}] GET own case ${c.caseNumber}`, (await req("GET", `/api/cases/${c.id}`, { cookie })).status === 200);
   for (const c of others) {
     const read = await req("GET", `/api/cases/${c.id}`, { cookie });
-    // contactAttempts is a field DCA users may write; sending the current value changes nothing even on a leak.
-    const write = await req("PATCH", `/api/cases/${c.id}`, { cookie, body: { contactAttempts: c.contactAttempts } });
-    check(`[${name}] 404: GET + PATCH case ${c.caseNumber}`, read.status === 404 && write.status === 404,
-      `get=${read.status} patch=${write.status}`);
+    // notes is a field DCA users may write; sending the current value changes nothing even on a leak.
+    const write = await req("PATCH", `/api/cases/${c.id}`, { cookie, body: { notes: c.notes } });
+    // A status the workflow allows nowhere from an open case, so a leak would still change nothing.
+    const status = await setStatus(cookie, c.id, "closed");
+    check(`[${name}] 404: GET + PATCH + status on case ${c.caseNumber}`, read.status === 404 && write.status === 404 && status.status === 404,
+      `get=${read.status} patch=${write.status} status=${status.status}`);
   }
   const dash = (await req("GET", "/api/dashboard", { cookie })).json?.dashboard;
   check(`[${name}] dashboard counts only its cases`, dash?.dashboardMetrics?.totalCases === mine.length
@@ -343,11 +354,71 @@ check("activity: agent A1's rows are within manager A's", recentA1.length > 0
 const unchanged = (await req("GET", "/api/cases", { cookie: ac })).json?.cases ?? [];
 check("no case changed by the isolation checks", allCases.every((c) => unchanged.find((u) => u.id === c.id)?.updatedAt === c.updatedAt));
 
+// ---------- workflow (docs/PLAN.md section 6) ----------
+// A fresh case allocated to agency A walks the transition table. 409 for a
+// step that does not exist, 403 for a step the role may not make, 400 for a
+// missing reason, 404 for another tenant.
+console.log("== workflow");
+const [mgrA, , , mgrB] = tenants;
+const wf = (await req("POST", "/api/cases", {
+  cookie: ac,
+  body: { customerId, dcaAgencyId: agencyId, originalAmount: 1000, overdueAmount: 1000, priority: "low", notes: "smoke test workflow" },
+})).json?.case;
+check("workflow case created allocated", wf?.status === "allocated", `status=${wf?.status}`);
+const smokeCases = [newCase?.id, wf?.id];
+const step = async (label, who, status, reason, expected, expectedStatus) => {
+  const r = await setStatus(who, wf?.id, status, reason);
+  const code = expected === 409 ? "invalid_transition" : expected === 403 ? "forbidden" : expected === 400 ? "bad_request" : expected === 404 ? "not_found" : undefined;
+  check(`${label} -> ${expected}`, r.status === expected && (!code || r.json?.code === code)
+    && (!expectedStatus || r.json?.case?.status === expectedStatus), `status=${r.status} code=${r.json?.code} caseStatus=${r.json?.case?.status} error=${r.json?.error}`);
+};
+await step("[manager B] allocated -> contacted (other agency)", mgrB.cookie, "contacted", undefined, 404);
+await step("[admin] allocated -> contacted (agency only)", ac, "contacted", undefined, 403);
+await step("[manager A] allocated -> negotiating (skips contacted)", mgrA.cookie, "negotiating", undefined, 409);
+await step("[manager A] allocated -> allocated (same status)", mgrA.cookie, "allocated", undefined, 409);
+await step("[manager A] allocated -> contacted", mgrA.cookie, "contacted", undefined, 200, "contacted");
+await step("[manager A] contacted -> resolved (no such step)", mgrA.cookie, "resolved", "x", 409);
+await step("[manager A] contacted -> negotiating", mgrA.cookie, "negotiating", undefined, 200, "negotiating");
+await step("[manager A] negotiating -> resolved (admin only)", mgrA.cookie, "resolved", "settled", 403);
+await step("[admin] negotiating -> resolved without reason", ac, "resolved", undefined, 400);
+await step("[manager A] negotiating -> payment_plan", mgrA.cookie, "payment_plan", undefined, 200, "payment_plan");
+await step("[manager A] payment_plan -> escalated", mgrA.cookie, "escalated", undefined, 200, "escalated");
+const escalatedNow = (await req("GET", `/api/cases/${wf?.id}`, { cookie: ac })).json?.case;
+check("escalated case: isEscalated and stage follow the status", escalatedNow?.isEscalated === true && escalatedNow?.stage === "escalated",
+  `isEscalated=${escalatedNow?.isEscalated} stage=${escalatedNow?.stage}`);
+await step("[manager A] escalated -> legal_review (admin only)", mgrA.cookie, "legal_review", undefined, 403);
+await step("[admin] escalated -> legal_review", ac, "legal_review", undefined, 200, "legal_review");
+await step("[manager A] legal_review -> negotiating (no such step)", mgrA.cookie, "negotiating", undefined, 409);
+await step("[admin] legal_review -> written_off without reason", ac, "written_off", undefined, 400);
+await step("[admin] legal_review -> written_off", ac, "written_off", "smoke test write-off", 200, "written_off");
+const realloc = await req("PATCH", `/api/cases/${wf?.id}`, { cookie: ac, body: { dcaAgencyId: mgrB.user?.agencyId } });
+check("allocate a written-off case -> 409", realloc.status === 409 && realloc.json?.code === "invalid_transition", `status=${realloc.status}`);
+await step("[manager A] reopen (admin only)", mgrA.cookie, "allocated", "x", 403);
+await step("[admin] reopen to unassigned while it has an agency", ac, "unassigned", "x", 409);
+await step("[admin] reopen without reason", ac, "allocated", undefined, 400);
+await step("[admin] reopen -> allocated", ac, "allocated", "smoke test reopen", 200, "allocated");
+const reopened = (await req("GET", `/api/cases/${wf?.id}`, { cookie: ac })).json?.case;
+check("reopened case is no longer escalated", reopened?.isEscalated === false && reopened?.stage === "initial_contact", `stage=${reopened?.stage}`);
+const wfLogs = (await req("GET", "/api/activity-logs?limit=50", { cookie: ac })).json?.logs ?? [];
+const writeOff = wfLogs.find((l) => l.entityId === wf?.id && l.action === "write_off");
+check("write-off audit row keeps the reason", writeOff?.newValues?.reason === "smoke test write-off", `action=${writeOff?.action}`);
+check("reopen audit row", wfLogs.some((l) => l.entityId === wf?.id && l.action === "reopen"));
+await step("[manager A] allocated -> contacted after reopen", mgrA.cookie, "contacted", undefined, 200, "contacted");
+const unassignContacted = await req("PATCH", `/api/cases/${wf?.id}`, { cookie: ac, body: { dcaAgencyId: null } });
+check("unassign after contact -> 409", unassignContacted.status === 409 && unassignContacted.json?.code === "invalid_transition", `status=${unassignContacted.status}`);
+const moved = await req("PATCH", `/api/cases/${wf?.id}`, { cookie: ac, body: { dcaAgencyId: mgrB.user?.agencyId } });
+check("re-allocate to agency B resets to allocated", moved.status === 200 && moved.json?.case?.status === "allocated" && moved.json?.case?.assignedAgentId === null,
+  `status=${moved.status} caseStatus=${moved.json?.case?.status}`);
+check("[manager A] loses the re-allocated case", (await req("GET", `/api/cases/${wf?.id}`, { cookie: mgrA.cookie })).status === 404);
+await step("[manager B] allocated -> contacted on the re-allocated case", mgrB.cookie, "contacted", undefined, 200, "contacted");
+
 // ---------- cleanup ----------
 console.log("== cleanup");
-const removed = await req("DELETE", `/api/cases/${newCase?.id}`, { cookie: ac });
-check("admin deletes the smoke-test case", removed.status === 200, `status=${removed.status}`);
-check("deleted case -> 404", (await req("GET", `/api/cases/${newCase?.id}`, { cookie: ac })).status === 404);
+for (const id of smokeCases) {
+  const removed = await req("DELETE", `/api/cases/${id}`, { cookie: ac });
+  check("admin deletes a smoke-test case", removed.status === 200, `status=${removed.status}`);
+  check("deleted case -> 404", (await req("GET", `/api/cases/${id}`, { cookie: ac })).status === 404);
+}
 
 // ---------- logout ----------
 console.log("== logout");

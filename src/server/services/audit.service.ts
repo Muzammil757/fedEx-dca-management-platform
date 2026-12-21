@@ -19,6 +19,13 @@ export type ActivityAction =
   | "payment"
   | "status_change"
   | "escalate"
+  | "resolve"
+  | "write_off"
+  | "close"
+  | "reopen"
+  | "assign_agent"
+  | "contact"
+  | "import"
   | "pause"
   | "resume";
 
@@ -28,7 +35,9 @@ export type EntityType =
   | "dca_agency"
   | "user"
   | "payment"
-  | "note";
+  | "note"
+  | "contact_attempt"
+  | "import_batch";
 
 export interface RecordActivityParams {
   user: Pick<AuthUser, "id" | "email" | "role" | "orgId" | "orgType">;

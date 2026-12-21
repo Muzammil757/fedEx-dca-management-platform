@@ -1,9 +1,16 @@
 import { db } from "@/lib/db";
 import type { NewCase } from "@/lib/db/schema";
-import { badRequest, forbidden, notFound } from "@/server/errors";
+import { isOpenStatus, stageFor } from "@/lib/workflow/case-workflow";
+import {
+  badRequest,
+  forbidden,
+  invalidTransition,
+  notFound,
+} from "@/server/errors";
 import {
   deleteCaseById,
   findCaseById,
+  findCaseForUpdate,
   findCaseWithDetails,
   insertCase,
   listCases as listScopedCases,
@@ -25,9 +32,10 @@ import { toCaseDto } from "./mappers";
 // ============================================
 // HELPERS
 // ============================================
-function generateCaseNumber(): string {
+// Random part from crypto: many cases can be created in one import.
+export function generateCaseNumber(): string {
   const timestamp = Date.now().toString().slice(-8);
-  const random = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const random = crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
   return `DCA-${new Date().getFullYear()}-${timestamp}-${random}`;
 }
 
@@ -139,7 +147,9 @@ export async function createCase(admin: AuthUser, input: CreateCaseInput) {
 }
 
 // ============================================
-// UPDATE (admin: all fields; DCA: own cases, limited fields)
+// UPDATE (admin: case fields and allocation; DCA: own cases, nextFollowUp and
+// notes only). The status, paid amount and contact fields are not editable
+// here (see validation/cases.ts). Allocation rules: docs/PLAN.md section 6.
 // ============================================
 export async function updateCase(
   user: AuthUser,
@@ -147,77 +157,88 @@ export async function updateCase(
   input: UpdateCaseInput
 ) {
   const scope = scoped(user);
-  const existingCase = await findCaseById(scope, id);
-  if (!existingCase) {
-    throw notFound("Case not found");
-  }
 
   if (isDcaUser(user)) {
     const allowed: readonly string[] = DCA_UPDATABLE_FIELDS;
-    const invalidFields = Object.keys(input).filter(
-      (key) => !allowed.includes(key)
-    );
+    const invalidFields = Object.entries(input)
+      .filter(([key, value]) => value !== undefined && !allowed.includes(key))
+      .map(([key]) => key);
     if (invalidFields.length > 0) {
       throw forbidden(`DCA cannot update fields: ${invalidFields.join(", ")}`);
     }
   }
 
-  const updateData: Partial<NewCase> = { updatedAt: new Date() };
-  for (const [field, value] of Object.entries(input)) {
-    if (value !== undefined) {
-      (updateData as Record<string, unknown>)[field] = value;
-    }
-  }
-
-  // Handle assignment
-  const assignmentChanged =
-    input.dcaAgencyId !== undefined &&
-    input.dcaAgencyId !== existingCase.dcaAgencyId;
-
-  if (assignmentChanged) {
-    // A new agency starts without an agent; the old agency's agent loses it.
-    updateData.assignedAgentId = null;
-    if (input.dcaAgencyId) {
-      if (!(await findAgencyById(scope, input.dcaAgencyId))) {
-        throw badRequest("DCA agency not found");
-      }
-      updateData.assignedBy = user.id;
-      updateData.assignedAt = new Date();
-      updateData.status =
-        existingCase.status === "unassigned" ? "allocated" : existingCase.status;
-    } else {
-      updateData.assignedBy = null;
-      updateData.assignedAt = null;
-      updateData.status = "unassigned";
-    }
-  }
-
-  // Determine action type for logging
-  let action: ActivityAction = "update";
-  let description = `Updated case: ${existingCase.caseNumber}`;
-
-  if (assignmentChanged) {
-    action = input.dcaAgencyId ? "assign" : "unassign";
-    description = input.dcaAgencyId
-      ? `Assigned case ${existingCase.caseNumber} to DCA`
-      : `Unassigned case ${existingCase.caseNumber}`;
-  } else if (input.status && input.status !== existingCase.status) {
-    action = "status_change";
-    description = `Changed case ${existingCase.caseNumber} status from ${existingCase.status} to ${input.status}`;
-  } else if (input.isEscalated && !existingCase.isEscalated) {
-    action = "escalate";
-    description = `Escalated case: ${existingCase.caseNumber}`;
-  } else if (
-    input.isPaused !== undefined &&
-    input.isPaused !== existingCase.isPaused
-  ) {
-    action = input.isPaused ? "pause" : "resume";
-    description = input.isPaused
-      ? `Paused case: ${existingCase.caseNumber}`
-      : `Resumed case: ${existingCase.caseNumber}`;
-  }
-
   return db.transaction(async (tx) => {
+    const existingCase = await findCaseForUpdate(scope, id, tx);
+    if (!existingCase) {
+      throw notFound("Case not found");
+    }
+
+    const updateData: Partial<NewCase> = { updatedAt: new Date() };
+    for (const [field, value] of Object.entries(input)) {
+      if (value !== undefined) {
+        (updateData as Record<string, unknown>)[field] = value;
+      }
+    }
+
+    if (
+      input.overdueAmount !== undefined &&
+      Number(input.overdueAmount) < Number(existingCase.paidAmount ?? 0)
+    ) {
+      throw badRequest("The overdue amount cannot be less than the amount already paid");
+    }
+
+    const assignmentChanged =
+      input.dcaAgencyId !== undefined &&
+      input.dcaAgencyId !== existingCase.dcaAgencyId;
+
+    if (assignmentChanged) {
+      if (!isOpenStatus(existingCase.status)) {
+        throw invalidTransition(
+          `A ${existingCase.status} case cannot be allocated`
+        );
+      }
+      // A new agency starts without an agent; the old agency's agent loses it.
+      updateData.assignedAgentId = null;
+      if (input.dcaAgencyId) {
+        if (!(await findAgencyById(scope, input.dcaAgencyId))) {
+          throw badRequest("DCA agency not found");
+        }
+        // The new agency has to make first contact again.
+        updateData.assignedBy = user.id;
+        updateData.assignedAt = new Date();
+        updateData.status = "allocated";
+      } else {
+        if (existingCase.status !== "allocated") {
+          throw invalidTransition(
+            "Only an allocated case without contact can be unassigned"
+          );
+        }
+        updateData.assignedBy = null;
+        updateData.assignedAt = null;
+        updateData.status = "unassigned";
+      }
+      updateData.stage = stageFor(updateData.status, existingCase.stage);
+      updateData.isEscalated = false;
+    }
+
+    let action: ActivityAction = "update";
+    let description = `Updated case: ${existingCase.caseNumber}`;
+    if (assignmentChanged) {
+      action = input.dcaAgencyId ? "assign" : "unassign";
+      description = input.dcaAgencyId
+        ? `Assigned case ${existingCase.caseNumber} to DCA`
+        : `Unassigned case ${existingCase.caseNumber}`;
+    } else if (
+      input.isPaused !== undefined &&
+      input.isPaused !== existingCase.isPaused
+    ) {
+      action = input.isPaused ? "pause" : "resume";
+      description = input.isPaused
+        ? `Paused case: ${existingCase.caseNumber}`
+        : `Resumed case: ${existingCase.caseNumber}`;
+    }
+
     const updatedCase = await updateCaseById(scope, id, updateData, tx);
 
     await recordActivity(
@@ -233,7 +254,6 @@ export async function updateCase(
           status: existingCase.status,
           priority: existingCase.priority,
           dcaAgencyId: existingCase.dcaAgencyId,
-          isEscalated: existingCase.isEscalated,
           isPaused: existingCase.isPaused,
         },
         newValues: updateData,

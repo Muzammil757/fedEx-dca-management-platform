@@ -10,6 +10,7 @@ export type ErrorCode =
   | "forbidden"
   | "not_found"
   | "conflict"
+  | "invalid_transition"
   | "internal";
 
 export class AppError extends Error {
@@ -38,6 +39,10 @@ export const notFound = (message = "Not found") =>
 
 export const conflict = (message: string, details?: unknown) =>
   new AppError(409, "conflict", message, details);
+
+// A status change the workflow does not allow from the case's current status.
+export const invalidTransition = (message: string) =>
+  new AppError(409, "invalid_transition", message);
 
 // ============================================
 // ERROR -> HTTP RESPONSE (the only place errors are mapped)
