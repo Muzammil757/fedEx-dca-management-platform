@@ -279,6 +279,11 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [ ] Agency case cap and specializations; customer segment
 - [ ] Smoke checks for every new endpoint, including tenant isolation
 
+**Phase 4 progress (21 Dec 2026):**
+- Steps 1–3 are done: the decisions are recorded (`4d0d711`), Vitest is set up (`c64ca29`), and migration `0003` is in (`2568f5e`).
+- Migration `0003` is applied to dev.
+- Next is step 4: the pure engine modules in `src/server/engine/`.
+
 ### Phase 5: SLA and automation — `v0.7.0`
 
 - [ ] `sla_policies` per priority; computed ageing and SLA status
