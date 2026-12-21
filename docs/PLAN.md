@@ -269,15 +269,15 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 
 ### Phase 4: Engine — `v0.6.0`
 
-- [ ] Recovery probability, priority score, best-fit fit score
-- [ ] Single and batch auto-allocation with `allocation_decisions`
-- [ ] Override with reason; "Why this DCA?" panel
-- [ ] Realistic seed history; Vitest unit tests
-- [ ] Recompute on creation, import, contact, payment and allocation; `npm run engine:recompute` and `POST /api/engine/recompute`
-- [ ] Probability explanation on the case detail page (log-odds and percentage points per adjustment)
-- [ ] Engine probability and priority replace the seeded and random `aiProbability` in the UI
-- [ ] Agency case cap and specializations; customer segment
-- [ ] Smoke checks for every new endpoint, including tenant isolation
+- [x] Recovery probability, priority score, best-fit fit score
+- [x] Single and batch auto-allocation with `allocation_decisions`
+- [x] Override with reason; "Why this DCA?" panel
+- [x] Realistic seed history; Vitest unit tests
+- [x] Recompute on creation, import, contact, payment and allocation; `npm run engine:recompute` and `POST /api/engine/recompute`
+- [x] Probability explanation on the case detail page (log-odds and percentage points per adjustment)
+- [x] Engine probability and priority replace the seeded and random `aiProbability` in the UI
+- [x] Agency case cap and specializations; customer segment
+- [x] Smoke checks for every new endpoint, including tenant isolation
 
 **Phase 4 progress (21 Dec 2026):**
 - Steps 1–3 are done: the decisions are recorded (`4d0d711`), Vitest is set up (`c64ca29`), and migration `0003` is in (`2568f5e`).
@@ -288,7 +288,14 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - Step 7 is done: `POST /api/cases/:id/allocate` (`auto`, `override`, `unassign`), `POST /api/allocations/batch` and `GET /api/cases/:id/allocation` are in. `PATCH` and create no longer take `priority` or `dcaAgencyId`. Agencies take `maxActiveCases` and `specializations`; customers take `segment`.
 - Step 8 is done: the seed adds Northstar Collections and 250 historical cases, then runs a full recompute. It is applied to dev and is idempotent.
 - `npm run smoke` covers every new endpoint, including tenant isolation.
-- Stop 2: all APIs and the seed are in. Next is the UI: allocation dialog, "Why this DCA?" panel, probability explanation, and engine values replacing `aiProbability`.
+- Stop 2 is approved. The six demo cases now have due dates, so the engine uses real ageing.
+- Steps 9–10 are done (UI):
+  - Case detail: a "Recovery outlook" card (probability, the similar-cases starting point, each adjustment in plain words with its points and log-odds, and what sets the priority); an admin-only "Why this DCA?" panel; Allocate / Re-allocate with auto, override with a reason, or unassign.
+  - `GET /api/cases/:id/allocation` also returns a read-only `preview` (live score table and the recommended agency) for an open case.
+  - Cases page: the allocation dialog with the score preview and a required reason; "Auto-allocate unassigned" and "Auto-allocate selected" with a results dialog; engine probability and priority with score replace `aiProbability`; Create Case no longer asks for an agency or priority.
+  - Dashboard and AI Insights use the engine probability; cases not scored yet are left out.
+  - DCA profile: case cap and specializations (admin edits, others read). The CSV import and template take a `segment` column for new customers; the template leaves out the ignored `priority` column.
+- Stop 3: waiting for the browser check.
 
 ### Phase 5: SLA and automation — `v0.7.0`
 
