@@ -2,17 +2,17 @@
 
 Live Demo: https://fed-ex-dca-managment.vercel.app
 
-## Demo Credentials
+## Demo Accounts
 
-### Admin Access
-Email: admin@yourcompany.com
-Password: AdminSecure123!
+The platform has three roles. `npm run db:seed` creates one enterprise (FedEx) and two collection agencies, each with a manager and agents:
 
-### DCA Access
-Email: dca@partner.com
-Password: DcaSecure456!
+| Role | What it sees | Login | Password |
+|---|---|---|---|
+| Enterprise admin | Every case, customer and agency; manages agencies and allocation | `ADMIN_EMAIL` (`admin@yourcompany.com` by default) | `ADMIN_PASSWORD` |
+| DCA manager | Every case allocated to its own agency | `DCA_EMAIL` (`dca@partner.com`, Partner Collection Agency) or `manager@ridgeview.example` (Ridgeview Recovery Partners) | `DCA_PASSWORD`, or `DEMO_PASSWORD` for Ridgeview |
+| DCA agent | Only the cases assigned to it; no DCA Performance page | `agent1@partner.example`, `agent2@partner.example` or `agent@ridgeview.example` | `DEMO_PASSWORD` |
 
-> These are demo accounts provided for evaluation and testing purposes.
+Passwords are set from your `.env.local` when you seed; none are published here. The demo agents and the second agency are listed in [src/lib/db/demo-accounts.json](src/lib/db/demo-accounts.json). Ask the maintainer for the live demo's passwords.
 
 ## Overview
 A full-stack debt collection management platform developed for the FedEx Smart Hackathon (Top 15 Finalist, IIT Madras). The platform enables case allocation, SLA monitoring, DCA performance tracking, analytics, and collaboration workflows.
@@ -56,14 +56,33 @@ Requires Node.js 20+ and a PostgreSQL database (a free Supabase project works).
 
 ```bash
 npm install
-cp .env.example .env.local      # then set DATABASE_URL
-npm run db:push                 # create tables from src/lib/db/schema.ts
-npm run db:seed                 # admin + DCA users and one agency
+cp .env.example .env.local      # then fill in the variables below
+npm run db:migrate              # apply the migrations in drizzle/
+npm run db:seed                 # enterprise, two agencies, managers and agents
 npm run db:seed-demo            # sample customers and cases
 npm run dev                     # http://localhost:3000
 ```
 
-Useful checks: `npm run typecheck`, `npm run lint`, `npm run build`.
+### Environment variables
+
+| Variable | Used for |
+|---|---|
+| `DATABASE_URL` | Pooled Postgres connection the app uses (Supabase port 6543) |
+| `DIRECT_URL` | Direct connection for migrations (port 5432) |
+| `AUTH_SECRET` | Signs the role cookie (HMAC-SHA256). Required, at least 32 characters: without it the server logs an error at startup and sign-in fails. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"` and use a different value in every environment |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Enterprise admin created by `db:seed` |
+| `DCA_EMAIL`, `DCA_PASSWORD`, `DCA_NAME`, `DCA_AGENCY_NAME` | Manager and name of the first agency |
+| `DEMO_PASSWORD` | Password for the demo agents and the second agency's users |
+| `NEXT_PUBLIC_APP_URL` | Public URL of the app |
+
+The seeds are idempotent: running them again adds only what is missing and never changes an existing user's password.
+
+### Checks
+
+```bash
+npm run check                   # typecheck, lint and build
+npm run smoke                   # HTTP smoke and tenant-isolation tests against a running server
+```
 
 ## Versioning
 

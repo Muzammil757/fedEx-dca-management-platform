@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/lib/auth/auth-context";
+import { canOpenPage } from "@/lib/auth/page-access";
 import {
   LayoutDashboard,
   FileText,
@@ -29,6 +31,11 @@ const navItems: NavItem[] = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const { user } = useAuth();
+  // Hide links the middleware would redirect away from.
+  const visibleItems = user
+    ? navItems.filter((item) => canOpenPage(user.role, item.href))
+    : navItems;
 
   return (
     <aside className="fixed left-0 top-0 z-40 h-screen w-64 bg-slate-950/90 text-white border-r border-white/10 shadow-2xl rounded-br-2xl backdrop-blur-xl">
@@ -44,7 +51,7 @@ export function Sidebar() {
         </div>
 
         <nav className="flex-1 space-y-1 p-4">
-          {navItems.map((item) => {
+          {visibleItems.map((item) => {
             const isActive = pathname === item.href;
             const Icon = item.icon;
             return (

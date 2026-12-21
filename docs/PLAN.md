@@ -103,6 +103,15 @@ The existing tables stay. Drizzle migrations are the only schema source.
 
 Status values use one spelling (`payment_plan`, `written_off`), enforced by the enum.
 
+### Tenancy decisions (Phase 2)
+
+- `org_id` columns: `users.org_id`, `dca_agencies.org_id` (unique: one agency per DCA org), `cases.enterprise_org_id`, `customers.enterprise_org_id`, `completed_cases_archive.enterprise_org_id`, and on `activity_logs` both `org_id` (the actor's org) and `enterprise_org_id` (the enterprise that owns the data). `case_notes`, `payment_records`, `sla_alerts` and `dca_performance_metrics` get no copy: they are scoped through their parent case or agency.
+- `cases.assigned_agent_id` is added in Phase 2 so agents see only their own cases; the assignment screen comes in Phase 3.
+- Visibility: Enterprise Admin sees its enterprise's cases, customers and activity, and all agencies; DCA Manager sees its agency's cases, the customers of those cases, its own agency and its org's activity; DCA Agent sees only cases assigned to them and its own activity.
+- Another tenant's row returns 404 (it is never found by a scoped query). 403 stays for role and field rules.
+- Migration `0001` backfills existing rows: `admin` becomes `enterprise_admin` in the enterprise org, `dca` becomes `dca_manager` in a new DCA org per agency. It aborts (and rolls back) if a DCA user or agency cannot be matched. `dca_agencies.user_id` is kept for now and no longer used for scoping.
+- Page access: every page is open to all three roles (data is scoped) except `/dca-performance`, which DCA Agents cannot open. Middleware reads the role from an HMAC-signed cookie (`AUTH_SECRET`); the API stays the security boundary.
+
 ## 5. Prediction, prioritization and allocation engine
 
 Plain TypeScript in `src/server/engine/`, no ML library. Runs on case creation, on every contact or payment, and in the daily job.
@@ -190,12 +199,13 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [x] `middleware.ts` for page guards; a `withAuth(role)` wrapper for API routes
 - [x] First Drizzle migration with enums
 
-### Phase 2: Tenancy and roles — `v0.4.0`
+### Phase 2: Tenancy and roles — `v0.4.0` (done)
 
-- [ ] `organizations` table, `org_id` columns, three roles
-- [ ] One `scoped(user)` helper used by every repository query
-- [ ] Split `/api/app-data` into scoped endpoints so DCA users never receive other tenants' data
-- [ ] Tests: a DCA user cannot read, update or list another agency's cases
+- [x] `organizations` table, `org_id` columns, three roles
+- [x] One `scoped(user)` helper used by every repository query
+- [x] Split `/api/app-data` into scoped endpoints so DCA users never receive other tenants' data
+- [x] Tests: a DCA user cannot read, update or list another agency's cases
+- [x] If the session check fails with a server error (500), the client shows an error or goes to `/login`, never "Loading..." forever
 
 ### Phase 3: Case lifecycle — `v0.5.0`
 
@@ -204,6 +214,8 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [ ] Payment endpoint in a transaction; auto-resolve when fully paid; archive on close
 - [ ] CSV import with validation and an import report
 - [ ] DCA Manager assigns cases to agents
+- [ ] Cases page: the status dropdown is empty for `unassigned` cases; fix it
+- [ ] Cases page: the "Selected Case Details" panel shows hard-coded data; show the selected case
 
 ### Phase 4: Engine — `v0.6.0`
 
@@ -264,7 +276,7 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 ## 9. Deployment
 
 - Supabase: pooled connection string for the app, direct one for migrations. The free tier pauses after about a week of inactivity; restore it from the dashboard if the app suddenly can't log in.
-- Vercel: env vars (`DATABASE_URL`, `CRON_SECRET`), `vercel.json` with one daily cron entry.
+- Vercel: env vars (`DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`), `vercel.json` with one daily cron entry.
 - Demo logins for all three roles in the README; a "Reset demo data" action for admins.
 
 ## 10. Removed or out of scope

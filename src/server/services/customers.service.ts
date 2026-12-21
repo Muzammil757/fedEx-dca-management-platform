@@ -9,19 +9,24 @@ import {
   listCustomers as listAllCustomers,
   updateCustomerById,
 } from "@/server/repositories/customers.repository";
+import { scoped } from "@/server/repositories/scope";
 import type {
   CreateCustomerInput,
   UpdateCustomerInput,
 } from "@/server/validation/customers";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
+import { toCustomerDto } from "./mappers";
 
-export async function listCustomers() {
-  return listAllCustomers();
+// Enterprise users see their enterprise's customers; DCA users only the
+// customers of cases they can see. Others' customers are not found (404).
+export async function listCustomers(user: AuthUser) {
+  const customers = await listAllCustomers(scoped(user));
+  return customers.map(toCustomerDto);
 }
 
-export async function getCustomer(id: string) {
-  const customer = await findCustomerWithCases(id);
+export async function getCustomer(user: AuthUser, id: string) {
+  const customer = await findCustomerWithCases(scoped(user), id);
   if (!customer) {
     throw notFound("Customer not found");
   }
@@ -38,6 +43,7 @@ export async function createCustomer(
   return db.transaction(async (tx) => {
     const newCustomer = await insertCustomer(
       {
+        enterpriseOrgId: admin.orgId,
         name: input.name,
         email: input.email || null,
         phone: input.phone || null,
@@ -84,7 +90,8 @@ export async function updateCustomer(
   id: string,
   input: UpdateCustomerInput
 ) {
-  const existingCustomer = await findCustomerById(id);
+  const scope = scoped(admin);
+  const existingCustomer = await findCustomerById(scope, id);
   if (!existingCustomer) {
     throw notFound("Customer not found");
   }
@@ -97,7 +104,7 @@ export async function updateCustomer(
   }
 
   return db.transaction(async (tx) => {
-    const updatedCustomer = await updateCustomerById(id, updateData, tx);
+    const updatedCustomer = await updateCustomerById(scope, id, updateData, tx);
 
     await recordActivity(
       {
@@ -126,14 +133,15 @@ export async function updateCustomer(
 // DELETE (admin)
 // ============================================
 export async function deleteCustomer(admin: AuthUser, id: string) {
-  const existingCustomer = await findCustomerById(id);
+  const scope = scoped(admin);
+  const existingCustomer = await findCustomerById(scope, id);
   if (!existingCustomer) {
     throw notFound("Customer not found");
   }
 
   await db.transaction(async (tx) => {
     // Cascades to the customer's cases
-    await deleteCustomerById(id, tx);
+    await deleteCustomerById(scope, id, tx);
 
     await recordActivity(
       {

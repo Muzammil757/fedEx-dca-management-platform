@@ -9,11 +9,12 @@ import {
   ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 
 // ============================================
 // TYPES
 // ============================================
-export type UserRole = "admin" | "dca";
+export type UserRole = "enterprise_admin" | "dca_manager" | "dca_agent";
 
 export interface User {
   id: string;
@@ -26,6 +27,9 @@ export interface User {
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
+  // Set when the session check failed for a reason other than "signed out"
+  // (server error, network); the user may still be signed in.
+  authError: string | null;
   isAuthenticated: boolean;
   isAdmin: boolean;
   isDca: boolean;
@@ -57,22 +61,30 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const router = useRouter();
 
-  // Fetch current user
+  // Fetch current user. Only a 401 means "signed out" (the API has cleared
+  // the cookies, so /login is reachable). Any other failure is an error:
+  // redirecting then would loop, because middleware still sees the cookies.
   const fetchUser = useCallback(async () => {
     try {
+      setAuthError(null);
       const response = await fetch("/api/auth/me");
-      
+
       if (response.ok) {
         const data = await response.json();
         setUser(data.user);
+      } else if (response.status === 401) {
+        setUser(null);
       } else {
         setUser(null);
+        setAuthError(`The server could not check your session (error ${response.status}).`);
       }
     } catch (error) {
       console.error("Failed to fetch user:", error);
       setUser(null);
+      setAuthError("The server could not be reached to check your session.");
     } finally {
       setIsLoading(false);
     }
@@ -103,7 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const next = getSafeNextPath();
         if (next) {
           router.push(next);
-        } else if (data.user.role === "admin") {
+        } else if (data.user.role === "enterprise_admin") {
           router.push("/");
         } else {
           router.push("/cases");
@@ -121,35 +133,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Logout
+  // Logout. The route clears both cookies even when the server fails, so
+  // go to /login whatever the response.
   const logout = async () => {
     try {
       setIsLoading(true);
-      
+
       await fetch("/api/auth/logout", {
         method: "POST",
       });
-      
-      setUser(null);
-      router.push("/login");
     } catch (error) {
       console.error("Logout error:", error);
     } finally {
+      setUser(null);
+      setAuthError(null);
       setIsLoading(false);
+      router.push("/login");
     }
   };
 
-  // Refresh user
+  // Refresh user (also the "Retry" of the session error screen)
   const refreshUser = async () => {
+    setIsLoading(true);
     await fetchUser();
   };
 
   const value: AuthContextType = {
     user,
     isLoading,
+    authError,
     isAuthenticated: !!user,
-    isAdmin: user?.role === "admin",
-    isDca: user?.role === "dca",
+    isAdmin: user?.role === "enterprise_admin",
+    isDca: user?.role === "dca_manager" || user?.role === "dca_agent",
     login,
     logout,
     refreshUser,
@@ -222,12 +237,13 @@ export function ProtectedRoute({
   children: ReactNode;
   requiredRole?: UserRole;
 }) {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, authError, refreshUser, logout } = useAuth();
   const router = useRouter();
   const [isRedirecting, setIsRedirecting] = useState(false);
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated && !isRedirecting) {
+    // Only a confirmed sign-out (401) goes to /login; see fetchUser.
+    if (!isLoading && !isAuthenticated && !authError && !isRedirecting) {
       setIsRedirecting(true);
       router.replace("/login");
     }
@@ -235,13 +251,13 @@ export function ProtectedRoute({
     if (!isLoading && isAuthenticated && requiredRole && user?.role !== requiredRole) {
       // Redirect to appropriate page based on actual role
       setIsRedirecting(true);
-      if (user?.role === "dca") {
+      if (user?.role === "dca_manager" || user?.role === "dca_agent") {
         router.replace("/cases");
       } else {
         router.replace("/");
       }
     }
-  }, [isLoading, isAuthenticated, user, requiredRole, router, isRedirecting]);
+  }, [isLoading, isAuthenticated, authError, user, requiredRole, router, isRedirecting]);
 
   // Show loading while checking auth OR while redirecting
   if (isLoading || isRedirecting) {
@@ -250,6 +266,24 @@ export function ProtectedRoute({
         <div className="flex flex-col items-center gap-4">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
           <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // The session check failed (server error or network): say so, never spin.
+  if (authError) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-background">
+        <div role="alert" className="flex max-w-sm flex-col items-center gap-4 text-center">
+          <p className="text-lg font-semibold">Could not load your session</p>
+          <p className="text-muted-foreground">{authError} Try again, or sign out and log in again.</p>
+          <div className="flex gap-3">
+            <Button onClick={() => refreshUser()}>Retry</Button>
+            <Button variant="outline" onClick={() => logout()}>
+              Sign out
+            </Button>
+          </div>
         </div>
       </div>
     );

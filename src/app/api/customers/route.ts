@@ -8,8 +8,8 @@ import {
 } from "@/server/services/customers.service";
 
 // GET all customers
-export const GET = withAuth("any", async () => {
-  const customers = await listCustomers();
+export const GET = withAuth("any", async ({ user }) => {
+  const customers = await listCustomers(user);
 
   return NextResponse.json({
     success: true,
@@ -18,7 +18,7 @@ export const GET = withAuth("any", async () => {
 });
 
 // CREATE new customer (Admin only)
-export const POST = withAuth(["admin"], async ({ request, user }) => {
+export const POST = withAuth(["enterprise_admin"], async ({ request, user }) => {
   const input = await parseBody(request, createCustomerBodySchema);
   const customer = await createCustomer(user, input);
 

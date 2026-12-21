@@ -1,6 +1,12 @@
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
-import type { User } from "@/lib/db/schema";
+import type {
+  DcaAgency,
+  Organization,
+  OrgType,
+  User,
+  UserRole,
+} from "@/lib/db/schema";
 import {
   findUserByEmail,
   updateLastLogin,
@@ -16,7 +22,9 @@ import { recordActivity } from "./audit.service";
 // ============================================
 // TYPES
 // ============================================
-export type UserRole = "admin" | "dca";
+export type { UserRole };
+
+export const DCA_ROLES = ["dca_manager", "dca_agent"] as const satisfies readonly UserRole[];
 
 export type AuthUser = {
   id: string;
@@ -24,7 +32,15 @@ export type AuthUser = {
   name: string;
   role: UserRole;
   phone: string | null;
+  orgId: string;
+  orgType: OrgType;
+  // The DCA agency of the user's org; null for enterprise users.
+  agencyId: string | null;
 };
+
+export function isDcaUser(user: Pick<AuthUser, "role">): boolean {
+  return user.role === "dca_manager" || user.role === "dca_agent";
+}
 
 export type Session = {
   user: AuthUser;
@@ -41,13 +57,18 @@ function generateToken(): string {
   return `${crypto.randomUUID()}-${crypto.randomUUID()}-${Date.now()}`;
 }
 
-function toAuthUser(user: User): AuthUser {
+function toAuthUser(
+  user: User & { org: Organization & { dcaAgency: DcaAgency | null } }
+): AuthUser {
   return {
     id: user.id,
     email: user.email,
     name: user.name,
-    role: user.role as UserRole,
+    role: user.role,
     phone: user.phone,
+    orgId: user.orgId,
+    orgType: user.org.type,
+    agencyId: user.org.dcaAgency?.id ?? null,
   };
 }
 

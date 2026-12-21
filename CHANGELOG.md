@@ -4,6 +4,36 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-21
+
+Phase 2: tenancy and roles. Each DCA user now receives only its own tenant's data.
+
+### Added
+- `organizations` table (`enterprise` or `dca`) and the `user_role` enum with three roles: `enterprise_admin`, `dca_manager` and `dca_agent`. Users, agencies, customers, cases, activity logs and the case archive carry their organization; cases also carry `assigned_agent_id`.
+- Migration `drizzle/0001_tenancy_orgs_roles.sql`, which converts existing data: it creates the FedEx enterprise and one DCA organization per agency, turns `admin` into `enterprise_admin` and `dca` into `dca_manager`, and fills every new column before making it NOT NULL. A pre-check stops it with a clear message (and changes nothing) if a DCA user has no agency or a role is unknown.
+- `scoped(user)` (`src/server/repositories/scope.ts`): every repository query on tenant data goes through it. An admin sees its enterprise, a manager its agency, an agent only the cases assigned to it. Customers, nested cases and activity rows are scoped through the same rules.
+- Signed role cookie `auth_role` (HMAC-SHA256 with Web Crypto, keyed by the new `AUTH_SECRET`). Middleware checks it on every page and sends tampered, expired or missing cookies to `/login`. `/dca-performance` is closed to agents, who are sent to `/cases`; the sidebar hides links a role cannot open.
+- Seeds: one enterprise and two agencies (Partner Collection Agency, Ridgeview Recovery Partners), each with a manager and agents (`src/lib/db/demo-accounts.json`, password `DEMO_PASSWORD`). Both seeds can be run again safely and never print passwords.
+- `npm run smoke` tenant-isolation suite: logs in as all five DCA users and checks their cases, customers, agencies, dashboard and activity against the admin's view; every other tenant's row returns 404.
+
+### Changed
+- `/api/app-data` is replaced by scoped endpoints that the pages now load in parallel: `/api/cases`, `/api/customers`, `/api/dca-agencies`, `/api/activity-logs` and `/api/dashboard`. DCA users may now read agencies and activity (scoped); agency and customer writes remain admin-only.
+- A case that belongs to another tenant returns 404 instead of 403. 403 remains for role and field rules.
+- Re-allocating a case to another agency clears its assigned agent.
+- Activity rows record the actor's organization and, for enterprise data, the owning enterprise.
+- The login page persona buttons fill in the email only.
+
+### Fixed
+- The app no longer stays on "Loading..." when the session check fails. A 401 goes to `/login`; any other failure shows an error screen with Retry and Sign out.
+- Sign out clears both auth cookies even when the database cannot be reached.
+
+### Security
+- Real passwords removed from `README.md` and `.env.example` (placeholders only). They are still in the git history, so the live demo passwords should be changed.
+
+### Upgrade note
+- Set `AUTH_SECRET` (32+ characters, a new value per environment) and `DEMO_PASSWORD` before deploying, then run `npm run db:migrate` and `npm run db:seed`.
+- Everyone has to sign in again: sessions from before 0.4.0 have no role cookie.
+
 ## [0.3.2] - 2026-12-20
 
 Security patch release before Phase 2. No behaviour changes in the app.
@@ -84,6 +114,7 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
+[0.4.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.2.0...v0.3.0

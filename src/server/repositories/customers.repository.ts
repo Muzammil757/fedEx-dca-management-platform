@@ -1,10 +1,12 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { customers, type NewCustomer } from "@/lib/db/schema";
+import type { Scope } from "./scope";
 import type { Executor } from "./types";
 
-export async function listCustomers() {
+export async function listCustomers(scope: Scope) {
   return db.query.customers.findMany({
+    where: scope.customers(),
     orderBy: [desc(customers.createdAt)],
     with: {
       createdByUser: {
@@ -18,11 +20,14 @@ export async function listCustomers() {
   });
 }
 
-export async function findCustomerWithCases(id: string) {
+// The customer's cases are filtered by the same scope: a DCA user sees only
+// the cases it may see, never other agencies' cases of the same customer.
+export async function findCustomerWithCases(scope: Scope, id: string) {
   return db.query.customers.findFirst({
-    where: eq(customers.id, id),
+    where: and(eq(customers.id, id), scope.customers()),
     with: {
       cases: {
+        where: scope.cases(),
         with: {
           dcaAgency: {
             columns: {
@@ -43,12 +48,13 @@ export async function findCustomerWithCases(id: string) {
   });
 }
 
-export async function findCustomerById(id: string) {
+export async function findCustomerById(scope: Scope, id: string) {
   return db.query.customers.findFirst({
-    where: eq(customers.id, id),
+    where: and(eq(customers.id, id), scope.customers()),
   });
 }
 
+// New customers are created by the service for the caller's own enterprise.
 export async function insertCustomer(
   values: NewCustomer,
   executor: Executor = db
@@ -58,6 +64,7 @@ export async function insertCustomer(
 }
 
 export async function updateCustomerById(
+  scope: Scope,
   id: string,
   values: Partial<NewCustomer>,
   executor: Executor = db
@@ -65,11 +72,17 @@ export async function updateCustomerById(
   const [updated] = await executor
     .update(customers)
     .set(values)
-    .where(eq(customers.id, id))
+    .where(and(eq(customers.id, id), scope.customers()))
     .returning();
   return updated;
 }
 
-export async function deleteCustomerById(id: string, executor: Executor = db) {
-  await executor.delete(customers).where(eq(customers.id, id));
+export async function deleteCustomerById(
+  scope: Scope,
+  id: string,
+  executor: Executor = db
+) {
+  await executor
+    .delete(customers)
+    .where(and(eq(customers.id, id), scope.customers()));
 }

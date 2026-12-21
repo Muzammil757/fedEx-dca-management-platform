@@ -74,7 +74,7 @@ export function Header() {
                     <span className={`inline-flex items-center mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium ${
                       isAdmin ? "bg-primary/10 text-primary" : "bg-blue-500/10 text-blue-600"
                     }`}>
-                      {isAdmin ? "Administrator" : "DCA Agent"}
+                      {isAdmin ? "Administrator" : user?.role === "dca_manager" ? "DCA Manager" : "DCA Agent"}
                     </span>
                   </div>
                   

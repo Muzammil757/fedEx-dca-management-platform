@@ -39,7 +39,7 @@ export const PATCH = withAuth<Params>(
 );
 
 // DELETE case (Admin only)
-export const DELETE = withAuth<Params>(["admin"], async ({ params, user }) => {
+export const DELETE = withAuth<Params>(["enterprise_admin"], async ({ params, user }) => {
   const { id } = parseParams(params, idParamsSchema);
   await deleteCase(user, id);
 

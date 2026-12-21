@@ -53,17 +53,40 @@ export const agencyStatusEnum = pgEnum("agency_status", [
   "terminated",
 ]);
 
+export const orgTypeEnum = pgEnum("org_type", ["enterprise", "dca"]);
+
+export const userRoleEnum = pgEnum("user_role", [
+  "enterprise_admin",
+  "dca_manager",
+  "dca_agent",
+]);
+
 // ============================================
-// USERS TABLE (Admin & DCA Agent)
+// ORGANIZATIONS TABLE (tenants: the enterprise and each DCA)
+// ============================================
+export const organizations = pgTable("organizations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 255 }).unique().notNull(),
+  type: orgTypeEnum("type").notNull(),
+  apiKeyHash: varchar("api_key_hash", { length: 255 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+});
+
+// ============================================
+// USERS TABLE
 // ============================================
 export const users = pgTable(
   "users",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .references(() => organizations.id)
+      .notNull(),
     email: varchar("email", { length: 255 }).unique().notNull(),
     passwordHash: varchar("password_hash", { length: 255 }).notNull(),
     name: varchar("name", { length: 255 }).notNull(),
-    role: varchar("role", { length: 20 }).notNull(), // 'admin' | 'dca'
+    role: userRoleEnum("role").notNull(),
     phone: varchar("phone", { length: 50 }),
     isActive: boolean("is_active").default(true),
     lastLogin: timestamp("last_login", { withTimezone: true }),
@@ -71,7 +94,10 @@ export const users = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
-  (table) => [index("idx_users_email").on(table.email)]
+  (table) => [
+    index("idx_users_email").on(table.email),
+    index("idx_users_org").on(table.orgId),
+  ]
 );
 
 // ============================================
@@ -103,6 +129,9 @@ export const customers = pgTable(
   "customers",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
     name: varchar("name", { length: 255 }).notNull(),
     email: varchar("email", { length: 255 }),
     phone: varchar("phone", { length: 50 }),
@@ -121,6 +150,7 @@ export const customers = pgTable(
   (table) => [
     index("idx_customers_name").on(table.name),
     index("idx_customers_phone").on(table.phone),
+    index("idx_customers_enterprise_org").on(table.enterpriseOrgId),
   ]
 );
 
@@ -131,7 +161,13 @@ export const dcaAgencies = pgTable(
   "dca_agencies",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id").references(() => users.id), // Links to DCA user account
+    // The DCA organization this agency profile belongs to (one per org).
+    orgId: uuid("org_id")
+      .references(() => organizations.id)
+      .unique()
+      .notNull(),
+    // Legacy link to one DCA user; kept, but scoping uses org_id.
+    userId: uuid("user_id").references(() => users.id),
     agencyName: varchar("agency_name", { length: 255 }).notNull(),
     contactEmail: varchar("contact_email", { length: 255 }),
     contactPhone: varchar("contact_phone", { length: 50 }),
@@ -165,6 +201,9 @@ export const cases = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     caseNumber: varchar("case_number", { length: 50 }).unique().notNull(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
     customerId: uuid("customer_id")
       .references(() => customers.id, { onDelete: "cascade" })
       .notNull(),
@@ -173,6 +212,8 @@ export const cases = pgTable(
     // Assignment tracking
     assignedBy: uuid("assigned_by").references(() => users.id),
     assignedAt: timestamp("assigned_at", { withTimezone: true }),
+    // The DCA agent who owns the case inside the agency.
+    assignedAgentId: uuid("assigned_agent_id").references(() => users.id),
 
     // Financial details
     originalAmount: decimal("original_amount", {
@@ -231,6 +272,8 @@ export const cases = pgTable(
     index("idx_cases_customer").on(table.customerId),
     index("idx_cases_sla").on(table.slaStatus),
     index("idx_cases_case_number").on(table.caseNumber),
+    index("idx_cases_enterprise_org").on(table.enterpriseOrgId),
+    index("idx_cases_agent").on(table.assignedAgentId),
   ]
 );
 
@@ -305,6 +348,14 @@ export const activityLogs = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").references(() => users.id),
+    // The actor's organization.
+    orgId: uuid("org_id")
+      .references(() => organizations.id)
+      .notNull(),
+    // The enterprise that owns the data (null for e.g. a DCA user's login).
+    enterpriseOrgId: uuid("enterprise_org_id").references(
+      () => organizations.id
+    ),
     userEmail: varchar("user_email", { length: 255 }), // Denormalized for quick access
     userRole: varchar("user_role", { length: 20 }),
     action: varchar("action", { length: 50 }).notNull(),
@@ -325,6 +376,8 @@ export const activityLogs = pgTable(
     index("idx_activity_logs_entity").on(table.entityType, table.entityId),
     index("idx_activity_logs_action").on(table.action),
     index("idx_activity_logs_created").on(table.createdAt),
+    index("idx_activity_logs_org").on(table.orgId),
+    index("idx_activity_logs_enterprise_org").on(table.enterpriseOrgId),
   ]
 );
 
@@ -385,6 +438,9 @@ export const paymentRecords = pgTable(
 export const completedCasesArchive = pgTable("completed_cases_archive", {
   id: uuid("id").primaryKey().defaultRandom(),
   originalCaseId: uuid("original_case_id"),
+  enterpriseOrgId: uuid("enterprise_org_id")
+    .references(() => organizations.id)
+    .notNull(),
   caseNumber: varchar("case_number", { length: 50 }).notNull(),
   customerName: varchar("customer_name", { length: 255 }),
   customerPhone: varchar("customer_phone", { length: 50 }),
@@ -406,7 +462,22 @@ export const completedCasesArchive = pgTable("completed_cases_archive", {
 // RELATIONS
 // ============================================
 
+export const organizationsRelations = relations(
+  organizations,
+  ({ many, one }) => ({
+    users: many(users),
+    dcaAgency: one(dcaAgencies, {
+      fields: [organizations.id],
+      references: [dcaAgencies.orgId],
+    }),
+  })
+);
+
 export const usersRelations = relations(users, ({ many, one }) => ({
+  org: one(organizations, {
+    fields: [users.orgId],
+    references: [organizations.id],
+  }),
   sessions: many(authSessions),
   activities: many(activityLogs),
   notes: many(caseNotes),
@@ -434,6 +505,10 @@ export const customersRelations = relations(customers, ({ many, one }) => ({
 
 export const dcaAgenciesRelations = relations(dcaAgencies, ({ many, one }) => ({
   cases: many(cases),
+  org: one(organizations, {
+    fields: [dcaAgencies.orgId],
+    references: [organizations.id],
+  }),
   user: one(users, {
     fields: [dcaAgencies.userId],
     references: [users.id],
@@ -452,6 +527,10 @@ export const casesRelations = relations(cases, ({ one, many }) => ({
   }),
   assignedByUser: one(users, {
     fields: [cases.assignedBy],
+    references: [users.id],
+  }),
+  assignedAgent: one(users, {
+    fields: [cases.assignedAgentId],
     references: [users.id],
   }),
   notes: many(caseNotes),
@@ -512,6 +591,11 @@ export const paymentRecordsRelations = relations(paymentRecords, ({ one }) => ({
 // ============================================
 // TYPE EXPORTS
 // ============================================
+export type Organization = typeof organizations.$inferSelect;
+export type NewOrganization = typeof organizations.$inferInsert;
+export type OrgType = (typeof orgTypeEnum.enumValues)[number];
+export type UserRole = (typeof userRoleEnum.enumValues)[number];
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 

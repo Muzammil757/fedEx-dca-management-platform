@@ -7,9 +7,9 @@ import {
   listAgencies,
 } from "@/server/services/dca-agencies.service";
 
-// GET all DCA agencies (Admin only)
-export const GET = withAuth(["admin"], async () => {
-  const agencies = await listAgencies();
+// GET agencies: enterprise users see all, DCA users only their own
+export const GET = withAuth("any", async ({ user }) => {
+  const agencies = await listAgencies(user);
 
   return NextResponse.json({
     success: true,
@@ -18,7 +18,7 @@ export const GET = withAuth(["admin"], async () => {
 });
 
 // CREATE new DCA agency (Admin only)
-export const POST = withAuth(["admin"], async ({ request, user }) => {
+export const POST = withAuth(["enterprise_admin"], async ({ request, user }) => {
   const input = await parseBody(request, createAgencyBodySchema);
   const agency = await createAgency(user, input);
 

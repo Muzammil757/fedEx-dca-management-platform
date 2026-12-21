@@ -1,10 +1,12 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dcaAgencies, type NewDcaAgency } from "@/lib/db/schema";
+import type { Scope } from "./scope";
 import type { Executor } from "./types";
 
-export async function listAgencies() {
+export async function listAgencies(scope: Scope) {
   return db.query.dcaAgencies.findMany({
+    where: scope.agencies(),
     orderBy: [desc(dcaAgencies.createdAt)],
     with: {
       user: {
@@ -23,9 +25,11 @@ export async function listAgencies() {
   });
 }
 
-export async function findAgencyWithDetails(id: string) {
+// Metrics come only through the scoped agency; its cases are filtered by
+// the caller's case scope (an enterprise sees only its own cases there).
+export async function findAgencyWithDetails(scope: Scope, id: string) {
   return db.query.dcaAgencies.findFirst({
-    where: eq(dcaAgencies.id, id),
+    where: and(eq(dcaAgencies.id, id), scope.agencies()),
     with: {
       user: {
         columns: {
@@ -37,6 +41,7 @@ export async function findAgencyWithDetails(id: string) {
         },
       },
       cases: {
+        where: scope.cases(),
         with: {
           customer: {
             columns: {
@@ -54,16 +59,9 @@ export async function findAgencyWithDetails(id: string) {
   });
 }
 
-export async function findAgencyById(id: string) {
+export async function findAgencyById(scope: Scope, id: string) {
   return db.query.dcaAgencies.findFirst({
-    where: eq(dcaAgencies.id, id),
-  });
-}
-
-// The agency a DCA user belongs to.
-export async function findAgencyByUserId(userId: string) {
-  return db.query.dcaAgencies.findFirst({
-    where: eq(dcaAgencies.userId, userId),
+    where: and(eq(dcaAgencies.id, id), scope.agencies()),
   });
 }
 
@@ -79,6 +77,7 @@ export async function insertAgency(
 }
 
 export async function updateAgencyById(
+  scope: Scope,
   id: string,
   values: Partial<NewDcaAgency>,
   executor: Executor = db
@@ -86,11 +85,17 @@ export async function updateAgencyById(
   const [updated] = await executor
     .update(dcaAgencies)
     .set(values)
-    .where(eq(dcaAgencies.id, id))
+    .where(and(eq(dcaAgencies.id, id), scope.agencies()))
     .returning();
   return updated;
 }
 
-export async function deleteAgencyById(id: string, executor: Executor = db) {
-  await executor.delete(dcaAgencies).where(eq(dcaAgencies.id, id));
+export async function deleteAgencyById(
+  scope: Scope,
+  id: string,
+  executor: Executor = db
+) {
+  await executor
+    .delete(dcaAgencies)
+    .where(and(eq(dcaAgencies.id, id), scope.agencies()));
 }

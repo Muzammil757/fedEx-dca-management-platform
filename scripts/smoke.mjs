@@ -1,13 +1,18 @@
 // HTTP smoke test against a running server, using the same calls the UI makes.
 // Usage: start the app (npm run dev), then: npm run smoke [-- baseUrl]
 // Credentials come from .env.local (ADMIN_EMAIL, ADMIN_PASSWORD, DCA_EMAIL,
-// DCA_PASSWORD), the same users db:seed creates. It creates one case and
-// deletes it again at the end.
+// DCA_PASSWORD, DEMO_PASSWORD), the same users db:seed creates; the demo
+// users' emails come from src/lib/db/demo-accounts.json. It creates one case
+// and deletes it again at the end. The isolation section logs in as all five
+// DCA users and checks that each sees exactly its tenant's cases, customers,
+// agencies and activity, and gets 404 for everything else.
+import { readFileSync } from "node:fs";
 import { config } from "dotenv";
 
 config({ path: ".env.local", quiet: true });
+const demo = JSON.parse(readFileSync("src/lib/db/demo-accounts.json", "utf8"));
 
-const REQUIRED_ENV = ["ADMIN_EMAIL", "ADMIN_PASSWORD", "DCA_EMAIL", "DCA_PASSWORD"];
+const REQUIRED_ENV = ["ADMIN_EMAIL", "ADMIN_PASSWORD", "DCA_EMAIL", "DCA_PASSWORD", "DEMO_PASSWORD"];
 const missing = REQUIRED_ENV.filter((name) => !process.env[name]);
 if (missing.length > 0) {
   console.error(`smoke: missing ${missing.join(", ")} in .env.local`);
@@ -39,17 +44,28 @@ async function req(method, url, { cookie, body, redirect = "manual" } = {}) {
   return { status: res.status, json, text, headers: res.headers };
 }
 
-async function login(email, password) {
-  const r = await req("POST", "/api/auth/login", { body: { email, password } });
-  const setCookie = r.headers.get("set-cookie") || "";
-  const m = setCookie.match(/auth_token=([^;]+)/);
-  return { r, cookie: m ? `auth_token=${m[1]}` : null };
+// Both cookies: the session (auth_token) and the signed role (auth_role).
+function cookiesFrom(headers) {
+  return Object.fromEntries(headers.getSetCookie().map((c) => c.split(";")[0].split("=")));
 }
 
-async function pages(role, cookie) {
+async function login(email, password) {
+  const r = await req("POST", "/api/auth/login", { body: { email, password } });
+  const jar = cookiesFrom(r.headers);
+  const cookie = jar.auth_token && jar.auth_role ? `auth_token=${jar.auth_token}; auth_role=${jar.auth_role}` : null;
+  return { r, cookie, jar };
+}
+
+// Pages a role may not open redirect to /cases (middleware.ts).
+async function pages(role, cookie, blocked = []) {
   for (const p of PAGES) {
     const r = await req("GET", p, { cookie });
-    check(`[${role}] page ${p} loads`, r.status === 200, `status=${r.status}`);
+    if (blocked.includes(p)) {
+      check(`[${role}] page ${p} redirects to /cases`, r.status === 307 && new URL(r.headers.get("location"), BASE).pathname === "/cases",
+        `status=${r.status} location=${r.headers.get("location")}`);
+    } else {
+      check(`[${role}] page ${p} loads`, r.status === 200, `status=${r.status}`);
+    }
   }
 }
 
@@ -71,17 +87,22 @@ const admin = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
 check("admin login", admin.r.status === 200 && !!admin.cookie, `status=${admin.r.status} role=${admin.r.json?.user?.role}`);
 const ac = admin.cookie;
 const me = await req("GET", "/api/auth/me", { cookie: ac });
-check("admin /api/auth/me", me.status === 200 && me.json?.user?.role === "admin");
+check("admin /api/auth/me", me.status === 200 && me.json?.user?.role === "enterprise_admin");
 await pages("admin", ac);
-for (const api of ["/api/app-data", "/api/dashboard", "/api/cases", "/api/customers", "/api/dca-agencies", "/api/activity-logs"]) {
+for (const api of ["/api/dashboard", "/api/cases", "/api/customers", "/api/dca-agencies", "/api/activity-logs"]) {
   const r = await req("GET", api, { cookie: ac });
   check(`[admin] GET ${api}`, r.status === 200, `status=${r.status}`);
 }
 
-const appData = (await req("GET", "/api/app-data", { cookie: ac })).json?.data;
-console.log("      casesByStatus:", JSON.stringify(appData?.casesByStatus));
-const customerId = appData?.customers?.[0]?.id;
-const agencyId = appData?.dcaAgencies?.[0]?.id;
+check("/api/app-data is gone (split into scoped endpoints)", (await req("GET", "/api/app-data", { cookie: ac })).status === 404);
+const adminCustomers = (await req("GET", "/api/customers", { cookie: ac })).json?.customers ?? [];
+const adminCases = (await req("GET", "/api/cases", { cookie: ac })).json?.cases ?? [];
+const adminDashboard = (await req("GET", "/api/dashboard", { cookie: ac })).json?.dashboard;
+console.log("      casesByStatus:", JSON.stringify(adminDashboard?.casesByStatus));
+const customerId = adminCustomers[0]?.id;
+// The DCA manager's own agency (the login response carries it).
+const dca = await login(process.env.DCA_EMAIL, process.env.DCA_PASSWORD);
+const agencyId = dca.r.json?.user?.agencyId;
 
 const created = await req("POST", "/api/cases", {
   cookie: ac,
@@ -112,11 +133,12 @@ const list = (await req("GET", "/api/cases", { cookie: ac })).json;
 check("GET /api/cases shape", list?.success === true && typeof list?.total === "number" && list?.cases?.[0]?.customer && "assignedByUser" in (list?.cases?.[0] ?? {}));
 check("GET /api/cases?status=negotiating filters in SQL",
   (await req("GET", "/api/cases?status=negotiating", { cookie: ac })).json?.cases?.every((c) => c.status === "negotiating") === true);
-check("app-data user shape", JSON.stringify(Object.keys(appData?.user ?? {}).sort()) === JSON.stringify(["email", "id", "name", "role"]),
-  `keys=${Object.keys(appData?.user ?? {})}`);
+const dashboardKeys = ["casesByPriority", "casesByStatus", "dashboardMetrics", "dcaPerformance", "slaMetrics"];
+check("GET /api/dashboard shape", JSON.stringify(Object.keys(adminDashboard ?? {}).sort()) === JSON.stringify(dashboardKeys),
+  `keys=${Object.keys(adminDashboard ?? {})}`);
 
 // invalid input -> 400
-const unassignedCase = appData?.cases?.find((c) => c.status === "unassigned" && !c.dcaAgencyId);
+const unassignedCase = adminCases.find((c) => c.status === "unassigned" && !c.dcaAgencyId);
 const bad = [
   ["POST", "/api/cases", { customerId, originalAmount: -5, overdueAmount: 10 }, "negative amount"],
   ["POST", "/api/cases", { originalAmount: 10, overdueAmount: 10 }, "missing customerId"],
@@ -150,19 +172,25 @@ check("allocate to unknown agency -> 400", ghostAgency.status === 400, `status=$
 
 // ---------- dca ----------
 console.log("== dca");
-const dca = await login(process.env.DCA_EMAIL, process.env.DCA_PASSWORD);
 check("dca login", dca.r.status === 200 && !!dca.cookie, `status=${dca.r.status} role=${dca.r.json?.user?.role}`);
 const dc = dca.cookie;
 await pages("dca", dc);
-const dcaAppData = await req("GET", "/api/app-data", { cookie: dc });
-check("[dca] GET /api/app-data", dcaAppData.status === 200);
 const dcaCases = await req("GET", "/api/cases", { cookie: dc });
 const ids = (dcaCases.json?.cases || []).map((c) => c.id);
 check("[dca] GET /api/cases includes newly allocated case", dcaCases.status === 200 && ids.includes(newCase?.id), `count=${ids.length}`);
 check("[dca] list excludes other cases", !ids.includes(unassignedCase?.id), `unassigned=${unassignedCase?.caseNumber}`);
-const dcaAppCases = dcaAppData.json?.data?.cases ?? [];
-check("[dca] app-data only own agency's cases", dcaAppCases.length > 0 && dcaAppCases.every((c) => c.dcaAgencyId === agencyId),
-  `count=${dcaAppCases.length}`);
+check("[dca] cases: only its own agency's", ids.length > 0 && dcaCases.json.cases.every((c) => c.dcaAgencyId === agencyId), `count=${ids.length}`);
+const dcaDashboard = await req("GET", "/api/dashboard", { cookie: dc });
+const dcaPerformance = dcaDashboard.json?.dashboard?.dcaPerformance ?? [];
+check("[dca] dashboard: only its own agency", dcaDashboard.status === 200 && dcaPerformance.length === 1 && dcaPerformance[0].agency.id === agencyId,
+  `agencies=${dcaPerformance.length}`);
+const dcaAgencyList = await req("GET", "/api/dca-agencies", { cookie: dc });
+check("[dca] agencies: only its own", dcaAgencyList.status === 200 && dcaAgencyList.json?.agencies?.length === 1 && dcaAgencyList.json.agencies[0].id === agencyId,
+  `count=${dcaAgencyList.json?.agencies?.length}`);
+check("[dca] read own agency", (await req("GET", `/api/dca-agencies/${agencyId}`, { cookie: dc })).status === 200);
+const dcaLogs = await req("GET", "/api/activity-logs", { cookie: dc });
+check("[dca] activity: only its own org's rows", dcaLogs.status === 200 && dcaLogs.json.logs.length > 0 && dcaLogs.json.logs.every((l) => l.userRole?.startsWith("dca")),
+  `roles=${[...new Set((dcaLogs.json?.logs ?? []).map((l) => l.userRole))]}`);
 
 // DCA: allowed update on own case
 const dcaStatus = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: dc, body: { status: "contacted", contactAttempts: 1 } });
@@ -171,8 +199,6 @@ check("[dca] status change on own case", dcaStatus.status === 200 && dcaStatus.j
 
 // DCA: restrictions
 const forbiddenChecks = [
-  ["GET", `/api/cases/${unassignedCase?.id}`, undefined, "read other case"],
-  ["PATCH", `/api/cases/${unassignedCase?.id}`, { status: "contacted" }, "update other case"],
   ["PATCH", `/api/cases/${newCase?.id}`, { priority: "low" }, "update disallowed field"],
   ["PATCH", `/api/cases/${newCase?.id}`, { dcaAgencyId: null }, "unassign own case"],
   ["POST", "/api/cases", { customerId, originalAmount: 1, overdueAmount: 1 }, "create case"],
@@ -180,17 +206,142 @@ const forbiddenChecks = [
   ["POST", "/api/customers", { name: "x" }, "create customer"],
   ["PATCH", `/api/customers/${customerId}`, { name: "x" }, "update customer"],
   ["DELETE", `/api/customers/${customerId}`, undefined, "delete customer"],
-  ["GET", "/api/dca-agencies", undefined, "list agencies"],
-  ["GET", `/api/dca-agencies/${agencyId}`, undefined, "read agency"],
   ["PATCH", `/api/dca-agencies/${agencyId}`, { status: "active" }, "update agency"],
-  ["GET", "/api/activity-logs", undefined, "activity logs"],
 ];
+// Another tenant's or another agency's case is never found: 404, not 403.
+for (const [method, url, body, label] of [
+  ["GET", `/api/cases/${unassignedCase?.id}`, undefined, "read other case"],
+  ["PATCH", `/api/cases/${unassignedCase?.id}`, { status: "contacted" }, "update other case"],
+]) {
+  const r = await req(method, url, { cookie: dc, body });
+  check(`[dca] 404: ${label}`, r.status === 404 && r.json?.code === "not_found", `status=${r.status} error=${r.json?.error}`);
+}
 for (const [method, url, body, label] of forbiddenChecks) {
   const r = await req(method, url, { cookie: dc, body });
   check(`[dca] 403: ${label}`, r.status === 403 && r.json?.code === "forbidden", `status=${r.status} error=${r.json?.error}`);
 }
 const stillThere = await req("GET", `/api/cases/${newCase?.id}`, { cookie: ac });
 check("case unchanged by forbidden DCA calls", stillThere.json?.case?.priority === "high" && stillThere.json?.case?.dcaAgencyId === agencyId);
+
+// ---------- middleware (pages) ----------
+console.log("== middleware");
+const agent = await login(demo.firstAgency.agents[0].email, process.env.DEMO_PASSWORD);
+check("agent login", agent.r.status === 200 && !!agent.cookie && agent.r.json?.user?.role === "dca_agent", `status=${agent.r.status}`);
+await pages("agent", agent.cookie, ["/dca-performance"]);
+
+const toLogin = (r) => r.status === 307 && new URL(r.headers.get("location"), BASE).pathname === "/login";
+const clearsBoth = (r) => {
+  const jar = cookiesFrom(r.headers);
+  return jar.auth_token === "" && jar.auth_role === "";
+};
+const anon = await req("GET", "/cases");
+check("signed out: /cases -> /login?next=/cases", toLogin(anon) && new URL(anon.headers.get("location"), BASE).searchParams.get("next") === "/cases",
+  `location=${anon.headers.get("location")}`);
+const sessionOnly = await req("GET", "/cases", { cookie: `auth_token=${agent.jar.auth_token}` });
+check("session without role cookie -> /login, cookies cleared", toLogin(sessionOnly) && clearsBoth(sessionOnly), `status=${sessionOnly.status}`);
+const [userId, , expires, signature] = agent.jar.auth_role.split(".");
+for (const [label, value] of [
+  ["role changed to enterprise_admin", `${userId}.enterprise_admin.${expires}.${signature}`],
+  ["expiry changed", `${userId}.dca_agent.${Number(expires) + 86400}.${signature}`],
+  ["signature changed", `${userId}.dca_agent.${expires}.${signature.slice(0, -2)}AA`],
+  ["garbage", "not-a-cookie"],
+]) {
+  const r = await req("GET", "/dca-performance", { cookie: `auth_token=${agent.jar.auth_token}; auth_role=${value}` });
+  check(`tampered role cookie (${label}) -> /login, cookies cleared`, toLogin(r) && clearsBoth(r), `status=${r.status} location=${r.headers.get("location")}`);
+}
+const signedInLogin = await req("GET", "/login", { cookie: dc });
+check("signed in: /login -> /", signedInLogin.status === 307 && new URL(signedInLogin.headers.get("location"), BASE).pathname === "/",
+  `status=${signedInLogin.status}`);
+
+// ---------- tenant isolation ----------
+// Ground truth is the admin's view (the enterprise sees every case). Each DCA
+// user must see exactly its share: a manager the whole agency, an agent only
+// the cases assigned to it. Everything else is 404, never 403.
+console.log("== isolation");
+const agent2 = await login(demo.firstAgency.agents[1].email, process.env.DEMO_PASSWORD);
+const managerB = await login(demo.secondAgency.manager.email, process.env.DEMO_PASSWORD);
+const agentB = await login(demo.secondAgency.agents[0].email, process.env.DEMO_PASSWORD);
+const tenants = [
+  ["manager A", dca], ["agent A1", agent], ["agent A2", agent2], ["manager B", managerB], ["agent B", agentB],
+].map(([name, session]) => ({ name, cookie: session.cookie, user: session.r.json?.user }));
+for (const t of tenants) check(`[${t.name}] login`, !!t.cookie && !!t.user?.agencyId, `role=${t.user?.role}`);
+check("managers A and B are in different agencies", tenants[0].user?.agencyId !== tenants[3].user?.agencyId);
+
+const allCases = (await req("GET", "/api/cases", { cookie: ac })).json?.cases ?? [];
+const allAgencies = (await req("GET", "/api/dca-agencies", { cookie: ac })).json?.agencies ?? [];
+const sameIds = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+const logIds = {};
+
+for (const t of tenants) {
+  const { name, cookie, user } = t;
+  const isAgent = user?.role === "dca_agent";
+  const mine = allCases.filter((c) => c.dcaAgencyId === user?.agencyId && (!isAgent || c.assignedAgentId === user?.id));
+  const others = allCases.filter((c) => !mine.includes(c));
+  const mineIds = mine.map((c) => c.id);
+  const myCustomerIds = [...new Set(mine.map((c) => c.customerId))];
+
+  // cases
+  const list = (await req("GET", "/api/cases", { cookie })).json?.cases ?? [];
+  check(`[${name}] cases list = ${isAgent ? "own assigned cases" : "whole agency"}`, mine.length > 0 && sameIds(list.map((c) => c.id), mineIds),
+    `got=${list.map((c) => c.caseNumber)} expected=${mine.map((c) => c.caseNumber)}`);
+  for (const c of mine) check(`[${name}] GET own case ${c.caseNumber}`, (await req("GET", `/api/cases/${c.id}`, { cookie })).status === 200);
+  for (const c of others) {
+    const read = await req("GET", `/api/cases/${c.id}`, { cookie });
+    // contactAttempts is a field DCA users may write; sending the current value changes nothing even on a leak.
+    const write = await req("PATCH", `/api/cases/${c.id}`, { cookie, body: { contactAttempts: c.contactAttempts } });
+    check(`[${name}] 404: GET + PATCH case ${c.caseNumber}`, read.status === 404 && write.status === 404,
+      `get=${read.status} patch=${write.status}`);
+  }
+  const dash = (await req("GET", "/api/dashboard", { cookie })).json?.dashboard;
+  check(`[${name}] dashboard counts only its cases`, dash?.dashboardMetrics?.totalCases === mine.length
+    && dash?.dcaPerformance?.every((p) => p.agency.id === user?.agencyId), `total=${dash?.dashboardMetrics?.totalCases}`);
+
+  // customers: only those with a visible case; nested cases scoped too
+  const customers = (await req("GET", "/api/customers", { cookie })).json?.customers ?? [];
+  check(`[${name}] customers list = customers of its cases`, sameIds(customers.map((c) => c.id), myCustomerIds),
+    `got=${customers.length} expected=${myCustomerIds.length}`);
+  for (const id of myCustomerIds) {
+    const r = await req("GET", `/api/customers/${id}`, { cookie });
+    const nested = r.json?.customer?.cases ?? [];
+    check(`[${name}] GET own customer, nested cases scoped`, r.status === 200 && nested.every((c) => mineIds.includes(c.id)),
+      `status=${r.status} nested=${nested.length}`);
+  }
+  for (const id of [...new Set(others.map((c) => c.customerId))].filter((id) => !myCustomerIds.includes(id))) {
+    const r = await req("GET", `/api/customers/${id}`, { cookie });
+    check(`[${name}] 404: GET other customer`, r.status === 404, `status=${r.status}`);
+  }
+
+  // agencies: only its own; nested cases scoped
+  const agencies = (await req("GET", "/api/dca-agencies", { cookie })).json?.agencies ?? [];
+  check(`[${name}] agencies list = own agency`, sameIds(agencies.map((a) => a.id), [user?.agencyId]), `count=${agencies.length}`);
+  const own = await req("GET", `/api/dca-agencies/${user?.agencyId}`, { cookie });
+  const ownNested = own.json?.agency?.cases ?? [];
+  check(`[${name}] GET own agency, nested cases scoped`, own.status === 200 && ownNested.every((c) => mineIds.includes(c.id)),
+    `status=${own.status} nested=${ownNested.length}`);
+  for (const a of allAgencies.filter((a) => a.id !== user?.agencyId)) {
+    const r = await req("GET", `/api/dca-agencies/${a.id}`, { cookie });
+    check(`[${name}] 404: GET agency ${a.agencyName}`, r.status === 404, `status=${r.status}`);
+  }
+
+  // activity: an agent sees only its own rows
+  const logs = (await req("GET", "/api/activity-logs?limit=500", { cookie })).json?.logs ?? [];
+  logIds[name] = logs;
+  check(`[${name}] activity list not empty`, logs.length > 0);
+  if (isAgent) check(`[${name}] activity: only its own rows`, logs.every((l) => l.userId === user?.id));
+  const asOther = await req("GET", `/api/activity-logs?userId=${tenants.find((o) => o.user?.agencyId !== user?.agencyId)?.user?.id}`, { cookie });
+  check(`[${name}] activity filtered by another agency's user is empty`, asOther.status === 200 && asOther.json?.logs?.length === 0,
+    `count=${asOther.json?.logs?.length}`);
+}
+const overlap = (a, b) => logIds[a].filter((l) => logIds[b].some((m) => m.id === l.id)).length;
+check("activity: managers A and B share no rows", overlap("manager A", "manager B") === 0);
+check("activity: agents A1 and A2 share no rows", overlap("agent A1", "agent A2") === 0);
+// The manager's list is capped at 500 rows, so compare only the period it covers.
+const managerSince = logIds["manager A"].at(-1)?.createdAt ?? "";
+const recentA1 = logIds["agent A1"].filter((l) => l.createdAt > managerSince);
+check("activity: agent A1's rows are within manager A's", recentA1.length > 0
+  && recentA1.every((l) => logIds["manager A"].some((m) => m.id === l.id)), `recent=${recentA1.length}`);
+const unchanged = (await req("GET", "/api/cases", { cookie: ac })).json?.cases ?? [];
+check("no case changed by the isolation checks", allCases.every((c) => unchanged.find((u) => u.id === c.id)?.updatedAt === c.updatedAt));
 
 // ---------- cleanup ----------
 console.log("== cleanup");
@@ -200,7 +351,7 @@ check("deleted case -> 404", (await req("GET", `/api/cases/${newCase?.id}`, { co
 
 // ---------- logout ----------
 console.log("== logout");
-for (const [role, cookie] of [["admin", ac], ["dca", dc]]) {
+for (const [role, cookie] of [["admin", ac], ["dca", dc], ["agent", agent.cookie], ...tenants.slice(2).map((t) => [t.name, t.cookie])]) {
   const out = await req("POST", "/api/auth/logout", { cookie });
   check(`[${role}] logout`, out.status === 200);
   check(`[${role}] session revoked`, (await req("GET", "/api/auth/me", { cookie })).status === 401);
