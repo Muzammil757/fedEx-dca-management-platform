@@ -199,13 +199,13 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [x] `middleware.ts` for page guards; a `withAuth(role)` wrapper for API routes
 - [x] First Drizzle migration with enums
 
-### Phase 2: Tenancy and roles — `v0.4.0`
+### Phase 2: Tenancy and roles — `v0.4.0` (done)
 
-- [ ] `organizations` table, `org_id` columns, three roles
-- [ ] One `scoped(user)` helper used by every repository query
-- [ ] Split `/api/app-data` into scoped endpoints so DCA users never receive other tenants' data
-- [ ] Tests: a DCA user cannot read, update or list another agency's cases
-- [ ] If the session check fails with a server error (500), the client shows an error or goes to `/login`, never "Loading..." forever
+- [x] `organizations` table, `org_id` columns, three roles
+- [x] One `scoped(user)` helper used by every repository query
+- [x] Split `/api/app-data` into scoped endpoints so DCA users never receive other tenants' data
+- [x] Tests: a DCA user cannot read, update or list another agency's cases
+- [x] If the session check fails with a server error (500), the client shows an error or goes to `/login`, never "Loading..." forever
 
 ### Phase 3: Case lifecycle — `v0.5.0`
 
