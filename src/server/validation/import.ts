@@ -1,27 +1,13 @@
 import { z } from "zod";
 import { casePriorityEnum } from "@/lib/db/schema";
 
-export const IMPORT_MAX_BYTES = 1024 * 1024;
-export const IMPORT_MAX_ROWS = 500;
-
-// CSV columns (header names are matched case-insensitively; spaces and
-// dashes count as underscores). Order does not matter.
-export const IMPORT_COLUMNS = [
-  "customer_name",
-  "customer_email",
-  "customer_phone",
-  "city",
-  "state",
-  "risk_level",
-  "original_amount",
-  "overdue_amount",
-  "due_date",
-  "priority",
-  "notes",
-] as const;
-export const IMPORT_REQUIRED_COLUMNS = ["customer_name", "original_amount", "overdue_amount"] as const;
-
-export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
+export {
+  IMPORT_COLUMNS,
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_ROWS,
+  IMPORT_REQUIRED_COLUMNS,
+  type ImportColumn,
+} from "@/lib/import/columns";
 
 const amount = z
   .string({ error: "is required" })

@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
+import { useAuth } from "@/lib/auth/auth-context";
 
 // Initial empty state - populated from backend
 type InsightCase = {
@@ -226,6 +227,10 @@ function getProbColor(prob: number) {
 export default function IntelligencePage() {
   // Backend data integration
   const { data, refresh } = useAppData();
+  // Role gating (PLAN section 6): legal action is admin-only; escalation is
+  // for admins and DCA managers.
+  const { user, isAdmin } = useAuth();
+  const canEscalate = isAdmin || user?.role === "dca_manager";
 
   // Compute dynamic insight from real data
   const computedInsight = useMemo(() => computeAiInsightState(data), [data]);
@@ -900,25 +905,29 @@ export default function IntelligencePage() {
                                   </Badge>
                                 ) : isCritical ? (
                                   <>
-                                    <Button 
-                                      size="sm" 
-                                      variant="destructive" 
+                                    {isAdmin && (
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
                                       className="text-xs h-8 font-bold"
                                       onClick={() => handleLegalAction(caseItem)}
                                     >
                                       <Gavel className="h-3 w-3 mr-1" />
                                       Legal Action
                                     </Button>
-                                    <Button 
-                                      size="sm" 
+                                    )}
+                                    {canEscalate && (
+                                    <Button
+                                      size="sm"
                                       className="text-xs h-8 font-bold bg-amber-500 hover:bg-amber-600"
                                       onClick={() => handleEscalate(caseItem)}
                                     >
                                       <Zap className="h-3 w-3 mr-1" />
                                       Escalate
                                     </Button>
+                                    )}
                                   </>
-                                ) : caseItem.importance === "warning" ? (
+                                ) : caseItem.importance === "warning" && canEscalate ? (
                                   <Button 
                                     size="sm" 
                                     className="text-xs h-8 font-bold bg-blue-500 hover:bg-blue-600"

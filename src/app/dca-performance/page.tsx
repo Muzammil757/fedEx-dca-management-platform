@@ -107,6 +107,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
+import { useAuth } from "@/lib/auth/auth-context";
 
 // Types
 interface DCA {
@@ -283,6 +284,9 @@ function getSlaColor(rate: number) {
 export default function DCAPerformancePage() {
   // Backend data integration
   const { data, isLoading: isDataLoading, refresh: refreshData } = useAppData();
+  // Managing agencies (reallocating, targets, pausing, flagging, deadlines)
+  // is an enterprise-admin action; DCA managers see their own figures only.
+  const { isAdmin } = useAuth();
 
   // Loading State
   const [isLoading, setIsLoading] = useState(true);
@@ -1278,6 +1282,8 @@ export default function DCAPerformancePage() {
                                       <Mail className="h-4 w-4 mr-2" />
                                       Contact DCA
                                     </DropdownMenuItem>
+                                    {isAdmin && (
+                                    <>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onClick={() => {
                                       setSelectedDCA(dca);
@@ -1330,6 +1336,8 @@ export default function DCAPerformancePage() {
                                         <Calendar className="h-4 w-4 mr-2" />
                                         Set Deadline
                                       </DropdownMenuItem>
+                                    )}
+                                    </>
                                     )}
                                   </DropdownMenuContent>
                                 </DropdownMenu>
@@ -1531,9 +1539,10 @@ export default function DCAPerformancePage() {
                             </Badge>
                           </div>
                           <div className="flex gap-2">
-                            <Button 
-                              size="sm" 
-                              variant="outline" 
+                            {isAdmin && (
+                            <Button
+                              size="sm"
+                              variant="outline"
                               className="h-7 text-xs flex-1"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1543,6 +1552,7 @@ export default function DCAPerformancePage() {
                             >
                               Reallocate
                             </Button>
+                            )}
                             <Button 
                               size="sm" 
                               variant="outline" 
@@ -1555,9 +1565,10 @@ export default function DCAPerformancePage() {
                             >
                               Contact
                             </Button>
-                            <Button 
-                              size="sm" 
-                              variant="outline" 
+                            {isAdmin && (
+                            <Button
+                              size="sm"
+                              variant="outline"
                               className="h-7 text-xs"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1566,6 +1577,7 @@ export default function DCAPerformancePage() {
                             >
                               <X className="h-3 w-3" />
                             </Button>
+                            )}
                           </div>
                           {dca.improvementDeadline && (
                             <p className="text-[10px] text-muted-foreground mt-2">
@@ -1806,6 +1818,8 @@ export default function DCAPerformancePage() {
                   </div>
 
                   <div className="border-t pt-4 flex flex-wrap gap-2">
+                    {isAdmin && (
+                    <>
                     <Button onClick={() => {
                       setShowDCADetails(false);
                       setShowReallocateDialog(true);
@@ -1828,6 +1842,8 @@ export default function DCAPerformancePage() {
                       <Target className="h-4 w-4 mr-2" />
                       Set Target
                     </Button>
+                    </>
+                    )}
                     <Button variant="outline" onClick={() => {
                       setShowDCADetails(false);
                       setShowContactDialog(true);

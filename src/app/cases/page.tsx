@@ -11,6 +11,8 @@ import {
   formatMoney,
   outstandingOf,
 } from "@/components/cases/case-display";
+import { AssignAgentControl } from "@/components/cases/assign-agent";
+import { ImportCasesDialog } from "@/components/cases/import-dialog";
 import { StatusActionButtons, StatusSelect } from "@/components/cases/status-actions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +64,7 @@ import {
   Plus,
   ExternalLink,
   Clock,
+  FileUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -121,6 +124,8 @@ export default function CasesPage() {
   const [isAllocationDialogOpen, setIsAllocationDialogOpen] = useState(false);
   const [selectedDcaId, setSelectedDcaId] = useState<string | null>(null);
   const [isAllocating, setIsAllocating] = useState(false);
+
+  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
 
   // Create Case modal state
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -368,10 +373,16 @@ export default function CasesPage() {
           </div>
           <div className="flex gap-3">
             {isAdmin && (
-              <Button className="bg-primary hover:bg-primary/90" onClick={() => setIsCreateDialogOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                Create Case
-              </Button>
+              <>
+                <Button className="bg-primary hover:bg-primary/90" onClick={() => setIsCreateDialogOpen(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Create Case
+                </Button>
+                <Button variant="outline" onClick={() => setIsImportDialogOpen(true)}>
+                  <FileUp className="mr-2 h-4 w-4" />
+                  Import CSV
+                </Button>
+              </>
             )}
             <Button variant="outline" onClick={exportToCSV} disabled={filteredAndSortedCases.length === 0}>
               <Download className="mr-2 h-4 w-4" />
@@ -820,6 +831,10 @@ export default function CasesPage() {
           </DialogContent>
         </Dialog>
 
+        {isAdmin && (
+          <ImportCasesDialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen} onImported={refresh} />
+        )}
+
         {/* Create Case Modal (admin) */}
         <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
           <DialogContent className="sm:max-w-[500px]">
@@ -1036,6 +1051,7 @@ function SelectedCasePanel({
 
       <div className="space-y-3">
         <StatusActionButtons c={c} onChanged={onChanged} />
+        <AssignAgentControl c={c} onChanged={onChanged} />
         <div className="flex gap-2">
           <Button asChild variant="outline" className="flex-1 text-[10px] font-bold uppercase tracking-wider h-9">
             <Link href={`/cases/${c.id}`}>

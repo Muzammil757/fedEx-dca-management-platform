@@ -80,6 +80,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
+import { useAuth } from "@/lib/auth/auth-context";
 
 // Helper to map backend stage to UI stage
 const mapStage = (stage: string): SLACase["stage"] => {
@@ -210,6 +211,10 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
   
   // Backend data integration
   const { data, isLoading: isDataLoading, refresh: refreshData } = useAppData();
+  // Role gating (PLAN section 6): escalate is for admins and DCA managers;
+  // legal action, SLA changes and resolving are enterprise-admin actions.
+  const { user, isAdmin } = useAuth();
+  const canEscalate = isAdmin || user?.role === "dca_manager";
   
   // Loading State
   const [isLoading, setIsLoading] = useState(true);
@@ -1113,10 +1118,12 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                   <span className="font-medium">{selectedCases.length} case(s) selected</span>
                 </div>
                 <div className="flex gap-2">
+                  {canEscalate && (
                   <Button variant="outline" size="sm" onClick={() => setShowBulkActionDialog(true)}>
                     <Zap className="h-4 w-4 mr-2" />
                     Bulk Actions
                   </Button>
+                  )}
                   <Button variant="outline" size="sm" onClick={() => { setSelectedCases([]); setSelectAll(false); }}>
                     Clear Selection
                   </Button>
@@ -1310,7 +1317,8 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                                   <Eye className="h-4 w-4 mr-2" />
                                   View Details
                                 </DropdownMenuItem>
-                                <DropdownMenuSeparator />
+                                {canEscalate && <DropdownMenuSeparator />}
+                                {canEscalate && (
                                 <DropdownMenuItem onClick={() => {
                                   setSelectedCase(caseItem);
                                   setShowEscalateDialog(true);
@@ -1318,6 +1326,9 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                                   <ArrowUpCircle className="h-4 w-4 mr-2" />
                                   Escalate
                                 </DropdownMenuItem>
+                                )}
+                                {isAdmin && (
+                                <>
                                 <DropdownMenuItem onClick={() => {
                                   setSelectedCase(caseItem);
                                   setShowLegalDialog(true);
@@ -1353,6 +1364,8 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                                   <CheckCircle className="h-4 w-4 mr-2" />
                                   Mark Resolved
                                 </DropdownMenuItem>
+                                </>
+                                )}
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </td>
@@ -1487,6 +1500,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                 </div>
 
                 <div className="border-t pt-4 flex flex-wrap gap-2">
+                  {canEscalate && (
                   <Button onClick={() => {
                     setShowCaseDetails(false);
                     setShowEscalateDialog(true);
@@ -1494,6 +1508,8 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                     <ArrowUpCircle className="h-4 w-4 mr-2" />
                     Escalate
                   </Button>
+                  )}
+                  {isAdmin && (
                   <Button variant="outline" onClick={() => {
                     setShowCaseDetails(false);
                     setShowExtendDialog(true);
@@ -1501,6 +1517,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                     <Calendar className="h-4 w-4 mr-2" />
                     Extend SLA
                   </Button>
+                  )}
                   <Button variant="outline" onClick={() => {
                     setShowCaseDetails(false);
                     setShowReminderDialog(true);
@@ -1733,9 +1750,13 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="escalate">Escalate All</SelectItem>
-                    <SelectItem value="extend">Extend SLA (48 hours)</SelectItem>
-                    <SelectItem value="pause">Pause SLA</SelectItem>
-                    <SelectItem value="assign">Reassign Cases</SelectItem>
+                    {isAdmin && (
+                      <>
+                        <SelectItem value="extend">Extend SLA (48 hours)</SelectItem>
+                        <SelectItem value="pause">Pause SLA</SelectItem>
+                        <SelectItem value="assign">Reassign Cases</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
