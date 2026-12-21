@@ -15,15 +15,17 @@ import { usePathname } from "next/navigation";
 import type { AppData, Case, CreateCaseInput } from "@/lib/data/types";
 import { useAuth } from "@/lib/auth/auth-context";
 
-// Update case input - allows partial updates
+// Fields PATCH /api/cases/:id accepts. Status changes, payments and contact
+// attempts have their own endpoints (src/lib/data/case-api.ts); the server
+// rejects status, paidAmount, isEscalated, stage, lastContact and
+// contactAttempts here.
 export interface UpdateCaseInput {
-  status?: string;
-  priority?: string;
+  priority?: "critical" | "high" | "medium" | "low";
   dcaAgencyId?: string | null;
-  stage?: string;
   notes?: string;
-  isEscalated?: boolean;
-  paidAmount?: string;
+  nextFollowUp?: string | null;
+  isPaused?: boolean;
+  pauseReason?: string | null;
 }
 
 interface AppDataContextType {
