@@ -1,7 +1,9 @@
 "use client";
 
 // Case detail: header with the amounts, status and the actions the user's
-// role allows; tabs for the timeline, notes, contact attempts and payments.
+// role allows; the engine's recovery outlook and, for the enterprise, why
+// the case went to its agency; tabs for the timeline, notes, contact
+// attempts and payments.
 // Every action is offered only when the shared workflow rules allow it
 // (src/lib/workflow/case-workflow.ts); the server enforces the same rules.
 import Link from "next/link";
@@ -18,14 +20,20 @@ import {
   Phone,
   PhoneCall,
   User,
+  UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { AssignAgentControl } from "@/components/cases/assign-agent";
 import {
+  AllocationDialog,
+  PriorityBadge,
+  ProbabilityCard,
+  WhyThisDcaPanel,
+} from "@/components/cases/engine-panels";
+import {
   FormError,
   ListState,
-  PRIORITY_STYLES,
   StatusBadge,
   formatDate,
   formatDateTime,
@@ -61,6 +69,7 @@ import type {
   TimelineItem,
 } from "@/lib/data/types";
 import {
+  canAllocate,
   canLogContact,
   canRecordPayment,
   canWritePrivateNote,
@@ -97,6 +106,7 @@ export default function CaseDetailPage() {
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
   const [version, setVersion] = useState(0);
+  const [allocating, setAllocating] = useState(false);
 
   const loadCase = useCallback(async () => {
     const result = await caseApi.get(id);
@@ -178,9 +188,7 @@ export default function CaseDetailPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="font-mono text-xl font-bold text-primary">{detail.caseNumber}</h1>
                   <StatusBadge status={detail.status} />
-                  <Badge variant="outline" className={`text-[10px] font-bold uppercase ${PRIORITY_STYLES[detail.priority]}`}>
-                    {detail.priority}
-                  </Badge>
+                  <PriorityBadge priority={detail.priority} score={detail.priorityScore} className="text-[10px]" />
                   {detail.isPaused && <Badge variant="outline">Paused</Badge>}
                 </div>
                 <p className="text-lg font-semibold text-foreground">{detail.customer.name}</p>
@@ -225,12 +233,24 @@ export default function CaseDetailPage() {
               <div className="space-y-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Actions</p>
                 <StatusActionButtons c={detail} onChanged={onChanged} />
+                {canAllocate(detail, actor) && (
+                  <Button size="sm" className="h-8 text-xs" onClick={() => setAllocating(true)}>
+                    <UserPlus className="mr-1 h-3.5 w-3.5" />
+                    {detail.status === "unassigned" ? "Allocate" : "Re-allocate"}
+                  </Button>
+                )}
                 <NoActionsHint detail={detail} actor={actor} />
               </div>
               <AssignAgentControl c={detail} onChanged={onChanged} />
             </div>
           </CardContent>
         </Card>
+
+        <ProbabilityCard caseId={detail.id} version={version} />
+        {actor.role === "enterprise_admin" && <WhyThisDcaPanel caseId={detail.id} version={version} />}
+        {canAllocate(detail, actor) && (
+          <AllocationDialog c={detail} open={allocating} onOpenChange={setAllocating} onDone={onChanged} />
+        )}
 
         <Tabs defaultValue="timeline" className="space-y-4">
           <TabsList>
