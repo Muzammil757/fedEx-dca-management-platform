@@ -1,0 +1,12 @@
+﻿Customer Name,Customer Email,Customer Phone,City,State,Risk Level,Original Amount,Overdue Amount,Due Date,Priority,Notes
+"Smoke Import, Ltd",smoke-import-1@example.test,+91 90000 00001,Pune,MH,high,15000,12000.50,2026-10-01,high,"Said ""call after 5pm"", then hung up"
+Smoke Import Two,smoke-import-2@example.test,,Chennai,TN,low,8000,8000,2026-11-15,low,"Multi-line
+note inside quotes"
+Smoke Import One Again,SMOKE-IMPORT-1@example.test,,,,,500,500,,,matches the first customer by email
+Bad Amount Co,smoke-import-bad1@example.test,,,,,abc,100,,,
+,smoke-import-bad2@example.test,,,,,100,100,,,
+Bad Priority,smoke-import-bad3@example.test,,,,,100,100,2026-01-01,urgent,
+Bad Date,smoke-import-bad4@example.test,,,,,100,100,2026-13-45,,
+Too Few Fields,smoke-import-bad5@example.test,100
+
+

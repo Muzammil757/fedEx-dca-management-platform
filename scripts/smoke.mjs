@@ -129,7 +129,7 @@ check("audit rows for create + assign",
 
 // response shapes the pages read
 const one = await req("GET", `/api/cases/${newCase?.id}`, { cookie: ac });
-check("GET /api/cases/:id shape", one.status === 200 && one.json?.success === true && Array.isArray(one.json?.case?.notes)
+check("GET /api/cases/:id shape", one.status === 200 && one.json?.success === true && Array.isArray(one.json?.case?.caseNotes)
   && Array.isArray(one.json?.case?.payments) && one.json?.case?.customer?.id === customerId && one.json?.case?.dcaAgency?.id === agencyId);
 const list = (await req("GET", "/api/cases", { cookie: ac })).json;
 check("GET /api/cases shape", list?.success === true && typeof list?.total === "number" && list?.cases?.[0]?.customer && "assignedByUser" in (list?.cases?.[0] ?? {}));
@@ -476,8 +476,8 @@ const mgrNotes = (await req("GET", `${caseUrl}/notes`, { cookie: mgrA.cookie }))
 check("[admin] sees both notes", adminNotes.length === 2 && adminNotes.some((n) => n.isPrivate), `count=${adminNotes.length}`);
 check("[manager A] does not see the private note", mgrNotes.length === 1 && mgrNotes.every((n) => !n.isPrivate), `count=${mgrNotes.length}`);
 const mgrDetail = (await req("GET", caseUrl, { cookie: mgrA.cookie })).json?.case;
-check("[manager A] case detail hides the private note, lists contacts", mgrDetail?.notes?.length === 1 && mgrDetail?.contacts?.length === 2,
-  `notes=${mgrDetail?.notes?.length} contacts=${mgrDetail?.contacts?.length}`);
+check("[manager A] case detail hides the private note, lists contacts", mgrDetail?.caseNotes?.length === 1 && mgrDetail?.contacts?.length === 2,
+  `notes=${mgrDetail?.caseNotes?.length} contacts=${mgrDetail?.contacts?.length}`);
 const mgrTimeline = (await req("GET", `${caseUrl}/timeline`, { cookie: mgrA.cookie })).json?.items ?? [];
 const kinds = new Set(mgrTimeline.map((i) => i.kind));
 check("[manager A] timeline has events, notes and contacts, newest first",
@@ -624,12 +624,89 @@ for (const [to, reason] of [["escalated"], ["legal_review"], ["written_off", "sm
 const closedAssign = await assign(mgrA.cookie, agentA2.user?.id);
 check("assign on a written-off case -> 409", closedAssign.status === 409, `status=${closedAssign.status}`);
 
+// ---------- CSV import ----------
+// scripts/fixtures/import-edge-cases.csv: UTF-8 BOM, CRLF line endings, a
+// quoted field with a comma, escaped quotes, a quoted line break, an email
+// matched case-insensitively, five invalid rows and trailing empty lines.
+console.log("== import");
+const upload = async (cookie, name, content) => {
+  const form = new FormData();
+  form.append("file", new Blob([content], { type: "text/csv" }), name);
+  const res = await fetch(BASE + "/api/cases/import", { method: "POST", headers: { cookie }, body: form });
+  const text = await res.text();
+  let json; try { json = JSON.parse(text); } catch { /* not json */ }
+  return { status: res.status, json, text };
+};
+const fixture = readFileSync("scripts/fixtures/import-edge-cases.csv");
+check("fixture bytes intact (BOM, CRLF, trailing empty lines)",
+  fixture[0] === 0xef && fixture[1] === 0xbb && fixture[2] === 0xbf && fixture.toString("utf8").endsWith("\r\n\r\n\r\n") && fixture.includes("\r\n"));
+const imported = await upload(ac, "import-edge-cases.csv", fixture);
+const report = imported.json?.batch;
+check("import -> 201, 3 rows in, 5 rejected", imported.status === 201 && report?.rowsOk === 3 && report?.rowsFailed === 5 && imported.json?.caseIds?.length === 3,
+  `status=${imported.status} ok=${report?.rowsOk} failed=${report?.rowsFailed} error=${imported.json?.error}`);
+const rejectedLines = (report?.errors ?? []).map((e) => e.line);
+check("report lists the rejected lines 6-10", JSON.stringify(rejectedLines) === "[6,7,8,9,10]", `lines=${rejectedLines}`);
+const reason = (line) => (report?.errors ?? []).find((e) => e.line === line)?.errors?.join("; ") ?? "";
+for (const [line, word] of [[6, "original_amount"], [7, "customer_name"], [8, "priority"], [9, "due_date"], [10, "fields"]]) {
+  check(`report: line ${line} names ${word}`, reason(line).includes(word), reason(line));
+}
+check("two customers created (the third row matches the first by email)", imported.json?.customersCreated === 2, `created=${imported.json?.customersCreated}`);
+const importedCases = await Promise.all((imported.json?.caseIds ?? []).map(async (id) => (await req("GET", `/api/cases/${id}`, { cookie: ac })).json?.case));
+smokeCases.push(...(imported.json?.caseIds ?? []));
+const smokeCustomers = [...new Set(importedCases.map((c) => c?.customerId))];
+const byName = (name) => importedCases.find((c) => c?.customer?.name === name);
+const ltd = byName("Smoke Import, Ltd");
+check("quoted comma kept in the customer name", !!ltd);
+check("escaped quotes kept in the notes", ltd?.notes === 'Said "call after 5pm", then hung up', `notes=${JSON.stringify(ltd?.notes)}`);
+check("amounts and priority read", ltd?.overdueAmount === "12000.50" && ltd?.originalAmount === "15000.00" && ltd?.priority === "high",
+  `overdue=${ltd?.overdueAmount} priority=${ltd?.priority}`);
+const two = byName("Smoke Import Two");
+check("quoted line break kept in the notes", /Multi-line\r?\nnote inside quotes/.test(two?.notes ?? ""), `notes=${JSON.stringify(two?.notes)}`);
+const again = importedCases.find((c) => c?.notes === "matches the first customer by email");
+check("email matched case-insensitively to the same customer", !!again && again.customerId === ltd?.customerId);
+check("imported cases are unassigned, in the admin's enterprise", importedCases.every((c) => c?.status === "unassigned" && c?.dcaAgencyId === null));
+check("[manager A] cannot see imported (unassigned) cases", (await req("GET", `/api/cases/${ltd?.id}`, { cookie: mgrA.cookie })).status === 404);
+const reimport = await upload(ac, "existing.csv", "customer_name,customer_email,original_amount,overdue_amount\nSmoke Import Two,smoke-import-2@example.test,10,10\n");
+smokeCases.push(...(reimport.json?.caseIds ?? []));
+const reCase = (await req("GET", `/api/cases/${reimport.json?.caseIds?.[0]}`, { cookie: ac })).json?.case;
+check("existing customer matched by email from the database", reimport.status === 201 && reimport.json?.customersCreated === 0 && reCase?.customerId === two?.customerId,
+  `status=${reimport.status} created=${reimport.json?.customersCreated}`);
+const batches = await req("GET", "/api/import-batches", { cookie: ac });
+check("[admin] import history includes the report", batches.status === 200 && batches.json?.batches?.some((b) => b.id === report?.id && b.errors.length === 5));
+for (const [label, cookie] of [["manager A", mgrA.cookie], ["agent A1", agentA1.cookie]]) {
+  check(`[${label}] import history -> 403`, (await req("GET", "/api/import-batches", { cookie })).status === 403);
+  const r = await upload(cookie, "x.csv", "customer_name,original_amount,overdue_amount\nX,1,1\n");
+  check(`[${label}] import -> 403`, r.status === 403, `status=${r.status}`);
+}
+const header = "customer_name,original_amount,overdue_amount\n";
+const tooMany = header + Array.from({ length: 501 }, (_, i) => `Row ${i},1,1`).join("\n");
+for (const [label, content] of [
+  ["empty file", ""],
+  ["header only", header],
+  ["unknown column", "customer_name,original_amount,overdue_amount,colour\nX,1,1,red\n"],
+  ["missing required column", "customer_name,original_amount\nX,1\n"],
+  ["duplicate column", "customer_name,customer_name,original_amount,overdue_amount\nX,Y,1,1\n"],
+  ["unterminated quote", header + '"Never closed,1,1\n'],
+  ["stray quote in a field", header + 'Bad"Quote,1,1\n'],
+  ["501 rows", tooMany],
+  ["over 1 MB", header + "x".repeat(1024 * 1024 + 10)],
+]) {
+  const r = await upload(ac, "bad.csv", content);
+  check(`import 400: ${label}`, r.status === 400 && r.json?.code === "bad_request" && !r.json?.batch, `status=${r.status} error=${r.json?.error}`);
+}
+const notMultipart = await req("POST", "/api/cases/import", { cookie: ac, body: { file: "x" } });
+check("import 400: JSON instead of multipart", notMultipart.status === 400, `status=${notMultipart.status}`);
+
 // ---------- cleanup ----------
 console.log("== cleanup");
 for (const id of smokeCases) {
   const removed = await req("DELETE", `/api/cases/${id}`, { cookie: ac });
   check("admin deletes a smoke-test case", removed.status === 200, `status=${removed.status}`);
   check("deleted case -> 404", (await req("GET", `/api/cases/${id}`, { cookie: ac })).status === 404);
+}
+for (const id of smokeCustomers) {
+  const r = await req("DELETE", `/api/customers/${id}`, { cookie: ac });
+  check("admin deletes an imported smoke customer", r.status === 200, `status=${r.status}`);
 }
 const archiveLeft = ((await req("GET", "/api/cases/archive", { cookie: ac })).json?.archived ?? []).filter((a) => smokeCases.includes(a.caseId));
 check("deleting a case removes its archive row", archiveLeft.length === 0, `left=${archiveLeft.length}`);

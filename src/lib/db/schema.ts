@@ -604,7 +604,7 @@ export const casesRelations = relations(cases, ({ one, many }) => ({
     fields: [cases.assignedAgentId],
     references: [users.id],
   }),
-  notes: many(caseNotes),
+  caseNotes: many(caseNotes),
   alerts: many(slaAlerts),
   payments: many(paymentRecords),
   contacts: many(contactAttempts),

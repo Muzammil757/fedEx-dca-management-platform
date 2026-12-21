@@ -16,6 +16,7 @@ import {
   contactAttempts,
   customers,
   dcaAgencies,
+  importBatches,
   paymentRecords,
   users,
   type UserRole,
@@ -89,6 +90,11 @@ export function scoped(user: ScopeUser) {
 
     payments(): SQL {
       return caseChild(paymentRecords.caseId);
+    },
+
+    // Import batches belong to the enterprise that imported them.
+    importBatches(): SQL {
+      return isAdmin ? eq(importBatches.enterpriseOrgId, user.orgId) : none;
     },
 
     // Users of the caller's own organization (a manager's agents).

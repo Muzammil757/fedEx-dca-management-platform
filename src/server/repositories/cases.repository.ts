@@ -65,7 +65,7 @@ export async function findCaseWithDetails(scope: Scope, id: string) {
         },
         orderBy: (attempts, { desc }) => [desc(attempts.attemptedAt)],
       },
-      notes: {
+      caseNotes: {
         where: scope.caseNotes(),
         with: {
           author: {
@@ -111,6 +111,11 @@ export async function findCaseForUpdate(scope: Scope, id: string, tx: Tx) {
 export async function insertCase(values: NewCase, executor: Executor = db) {
   const [created] = await executor.insert(cases).values(values).returning();
   return created;
+}
+
+export async function insertCases(values: NewCase[], executor: Executor = db) {
+  if (values.length === 0) return [];
+  return executor.insert(cases).values(values).returning({ id: cases.id });
 }
 
 export async function updateCaseById(
