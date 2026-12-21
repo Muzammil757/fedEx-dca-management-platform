@@ -382,6 +382,17 @@ async function seedDemoData() {
       }
     }
 
+    // Due dates: each demo case falls due agingDays before the run, so the
+    // engine measures real ageing. Only cases without a due date are set,
+    // so a rerun (or a date edited in the app) is left alone.
+    for (const { caseNumber, agingDays } of caseData) {
+      const due = new Date(now.getTime() - (agingDays ?? 0) * 24 * 60 * 60 * 1000);
+      await db
+        .update(schema.cases)
+        .set({ dueDate: due.toISOString().slice(0, 10) })
+        .where(and(eq(schema.cases.caseNumber, caseNumber), isNull(schema.cases.dueDate)));
+    }
+
     // Alerts and payments for cases created in this run
     const alerts = [
       ["DCA-2026-001", "warning", "Case DCA-2026-001 is approaching SLA deadline."],
