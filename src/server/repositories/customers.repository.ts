@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { customers, type NewCustomer } from "@/lib/db/schema";
 import type { Scope } from "./scope";
@@ -61,6 +61,21 @@ export async function insertCustomer(
 ) {
   const [created] = await executor.insert(customers).values(values).returning();
   return created;
+}
+
+// Customers the user may see whose email matches one of the given
+// lower-case emails (CSV import matches customers by email).
+export async function findCustomersByEmails(scope: Scope, lowerEmails: string[]) {
+  if (lowerEmails.length === 0) return [];
+  return db
+    .select({ id: customers.id, email: customers.email })
+    .from(customers)
+    .where(and(scope.customers(), inArray(sql`lower(${customers.email})`, lowerEmails)));
+}
+
+export async function insertCustomers(values: NewCustomer[], executor: Executor = db) {
+  if (values.length === 0) return [];
+  return executor.insert(customers).values(values).returning({ id: customers.id });
 }
 
 export async function updateCustomerById(

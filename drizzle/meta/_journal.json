@@ -15,6 +15,13 @@
       "when": 1797783500171,
       "tag": "0001_tenancy_orgs_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797840373708,
+      "tag": "0002_case_lifecycle",
+      "breakpoints": true
     }
   ]
 }

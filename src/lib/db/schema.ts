@@ -55,6 +55,23 @@ export const agencyStatusEnum = pgEnum("agency_status", [
 
 export const orgTypeEnum = pgEnum("org_type", ["enterprise", "dca"]);
 
+export const contactChannelEnum = pgEnum("contact_channel", [
+  "call",
+  "email",
+  "visit",
+]);
+
+export const contactOutcomeEnum = pgEnum("contact_outcome", [
+  "reached",
+  "no_answer",
+  "promise_to_pay",
+  "refused",
+  "dispute",
+  "wrong_contact",
+]);
+
+export const importSourceEnum = pgEnum("import_source", ["csv", "api"]);
+
 export const userRoleEnum = pgEnum("user_role", [
   "enterprise_admin",
   "dca_manager",
@@ -258,6 +275,9 @@ export const cases = pgTable(
     nextFollowUp: timestamp("next_follow_up", { withTimezone: true }),
     contactAttempts: integer("contact_attempts").default(0),
 
+    // Set when the case is closed (archived); see docs/PLAN.md section 6.
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+
     // Meta
     notes: text("notes"),
     tags: jsonb("tags").default([]),
@@ -433,6 +453,57 @@ export const paymentRecords = pgTable(
 );
 
 // ============================================
+// CONTACT ATTEMPTS TABLE (scoped through the parent case)
+// ============================================
+export const contactAttempts = pgTable(
+  "contact_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    caseId: uuid("case_id")
+      .references(() => cases.id, { onDelete: "cascade" })
+      .notNull(),
+    agentId: uuid("agent_id")
+      .references(() => users.id)
+      .notNull(),
+    channel: contactChannelEnum("channel").notNull(),
+    outcome: contactOutcomeEnum("outcome").notNull(),
+    notes: text("notes"),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index("idx_contact_attempts_case").on(table.caseId),
+    index("idx_contact_attempts_agent").on(table.agentId),
+  ]
+);
+
+// ============================================
+// IMPORT BATCHES TABLE (case intake audit)
+// ============================================
+export const importBatches = pgTable(
+  "import_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
+    source: importSourceEnum("source").notNull(),
+    fileName: varchar("file_name", { length: 255 }),
+    rowsOk: integer("rows_ok").notNull().default(0),
+    rowsFailed: integer("rows_failed").notNull().default(0),
+    // [{ row, errors: string[] }] for the rejected rows
+    errors: jsonb("errors").notNull().default([]),
+    createdBy: uuid("created_by")
+      .references(() => users.id)
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index("idx_import_batches_enterprise_org").on(table.enterpriseOrgId),
+  ]
+);
+
+// ============================================
 // COMPLETED CASES ARCHIVE TABLE
 // ============================================
 export const completedCasesArchive = pgTable("completed_cases_archive", {
@@ -533,9 +604,10 @@ export const casesRelations = relations(cases, ({ one, many }) => ({
     fields: [cases.assignedAgentId],
     references: [users.id],
   }),
-  notes: many(caseNotes),
+  caseNotes: many(caseNotes),
   alerts: many(slaAlerts),
   payments: many(paymentRecords),
+  contacts: many(contactAttempts),
 }));
 
 export const dcaPerformanceMetricsRelations = relations(
@@ -588,6 +660,27 @@ export const paymentRecordsRelations = relations(paymentRecords, ({ one }) => ({
   }),
 }));
 
+export const contactAttemptsRelations = relations(
+  contactAttempts,
+  ({ one }) => ({
+    case: one(cases, {
+      fields: [contactAttempts.caseId],
+      references: [cases.id],
+    }),
+    agent: one(users, {
+      fields: [contactAttempts.agentId],
+      references: [users.id],
+    }),
+  })
+);
+
+export const importBatchesRelations = relations(importBatches, ({ one }) => ({
+  createdByUser: one(users, {
+    fields: [importBatches.createdBy],
+    references: [users.id],
+  }),
+}));
+
 // ============================================
 // TYPE EXPORTS
 // ============================================
@@ -616,3 +709,14 @@ export type NewActivityLog = typeof activityLogs.$inferInsert;
 
 export type PaymentRecord = typeof paymentRecords.$inferSelect;
 export type NewPaymentRecord = typeof paymentRecords.$inferInsert;
+
+export type ContactAttempt = typeof contactAttempts.$inferSelect;
+export type NewContactAttempt = typeof contactAttempts.$inferInsert;
+export type ContactChannel = (typeof contactChannelEnum.enumValues)[number];
+export type ContactOutcome = (typeof contactOutcomeEnum.enumValues)[number];
+
+export type CompletedCaseArchive = typeof completedCasesArchive.$inferSelect;
+export type NewCompletedCaseArchive = typeof completedCasesArchive.$inferInsert;
+
+export type ImportBatch = typeof importBatches.$inferSelect;
+export type NewImportBatch = typeof importBatches.$inferInsert;

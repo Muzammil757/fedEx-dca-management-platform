@@ -57,6 +57,7 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
+import { useAuth } from "@/lib/auth/auth-context";
 
 // Format currency helper
 function formatCurrency(amount: number): string {
@@ -405,6 +406,9 @@ function getImportanceStyles(importance: string) {
 export default function HomePage() {
   const router = useRouter();
   const { data, isLoading: isDataLoading, refresh } = useAppData();
+  // Legal escalation and allocation are enterprise actions (docs/PLAN.md
+  // section 6); DCA users do not see those buttons.
+  const { isAdmin } = useAuth();
   const [userName, setUserName] = useState("");
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -911,6 +915,7 @@ export default function HomePage() {
                                   {customer.status === "Legal Escalation" || customer.status === "Allocated" || customer.status === "Fast Track" ? (
                                     <span className="text-[10px] text-muted-foreground italic">Action taken</span>
                                   ) : customer.priority === "high" ? (
+                                    isAdmin ? (
                                     <>
                                       <Button 
                                         size="sm" 
@@ -936,6 +941,9 @@ export default function HomePage() {
                                         Best DCA
                                       </Button>
                                     </>
+                                    ) : (
+                                      <span className="text-[10px] text-muted-foreground italic">—</span>
+                                    )
                                   ) : customer.priority === "medium" ? (
                                     <Button 
                                       size="sm" 
@@ -948,7 +956,7 @@ export default function HomePage() {
                                       <MessageSquare className="h-3 w-3 mr-1" />
                                       Negotiate
                                     </Button>
-                                  ) : (
+                                  ) : isAdmin ? (
                                     <Button 
                                       size="sm" 
                                       variant="outline"
@@ -960,6 +968,8 @@ export default function HomePage() {
                                     >
                                       Allocate
                                     </Button>
+                                  ) : (
+                                    <span className="text-[10px] text-muted-foreground italic">—</span>
                                   )}
                                 </div>
                               </td>

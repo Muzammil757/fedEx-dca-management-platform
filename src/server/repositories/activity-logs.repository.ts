@@ -42,3 +42,16 @@ export async function listActivityLogs(
     },
   });
 }
+
+// Audit rows about one case, for its timeline (scope.caseTimeline decides
+// which orgs' rows a DCA user sees).
+export async function listCaseAuditRows(scope: Scope, caseId: string) {
+  return db.query.activityLogs.findMany({
+    where: and(eq(activityLogs.entityId, caseId), scope.caseTimeline()),
+    orderBy: [desc(activityLogs.createdAt)],
+    limit: 200,
+    with: {
+      user: { columns: { id: true, name: true, role: true } },
+    },
+  });
+}

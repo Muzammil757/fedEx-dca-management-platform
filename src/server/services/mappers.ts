@@ -2,11 +2,25 @@
 // Moved unchanged from the old /api/app-data route.
 import type {
   ActivityLog,
+  CaseNote as CaseNoteRow,
+  CompletedCaseArchive as ArchiveRow,
+  ContactAttempt as ContactAttemptRow,
+  PaymentRecord as PaymentRow,
   Case as CaseRow,
   Customer as CustomerRow,
   DcaAgency as AgencyRow,
 } from "@/lib/db/schema";
-import type { Activity, Case, Customer, DcaAgency } from "@/lib/data/types";
+import type {
+  Activity,
+  ArchivedCase,
+  Case,
+  CaseNote,
+  ContactAttempt,
+  Customer,
+  DcaAgency,
+  PaymentRecord,
+  PersonRef,
+} from "@/lib/data/types";
 
 const iso = (value: Date | null | undefined) =>
   value?.toISOString() || new Date().toISOString();
@@ -63,6 +77,7 @@ export function toCaseDto(
     assignedBy: c.assignedBy,
     assignedAt: c.assignedAt?.toISOString() || null,
     assignedAgentId: c.assignedAgentId,
+    closedAt: c.closedAt?.toISOString() ?? null,
     originalAmount: c.originalAmount,
     overdueAmount: c.overdueAmount,
     paidAmount: c.paidAmount || "0",
@@ -107,5 +122,65 @@ export function toActivityDto(a: ActivityLog): Activity {
     oldValues: a.oldValues as Record<string, unknown> | null,
     newValues: a.newValues as Record<string, unknown> | null,
     createdAt: iso(a.createdAt),
+  };
+}
+
+type PersonRow = { id: string; name: string; role: PersonRef["role"] } | null | undefined;
+
+export const toPersonRef = (p: PersonRow): PersonRef | null =>
+  p ? { id: p.id, name: p.name, role: p.role } : null;
+
+export function toNoteDto(n: CaseNoteRow & { author?: PersonRow }): CaseNote {
+  return {
+    id: n.id,
+    caseId: n.caseId,
+    content: n.content,
+    noteType: (n.noteType ?? "general") as CaseNote["noteType"],
+    isPrivate: n.isPrivate ?? false,
+    createdAt: iso(n.createdAt),
+    author: toPersonRef(n.author),
+  };
+}
+
+export function toContactDto(c: ContactAttemptRow & { agent?: PersonRow }): ContactAttempt {
+  return {
+    id: c.id,
+    caseId: c.caseId,
+    channel: c.channel,
+    outcome: c.outcome,
+    notes: c.notes,
+    attemptedAt: iso(c.attemptedAt),
+    agent: toPersonRef(c.agent),
+  };
+}
+
+export function toPaymentDto(p: PaymentRow & { recordedByUser?: PersonRow }): PaymentRecord {
+  return {
+    id: p.id,
+    caseId: p.caseId,
+    amount: p.amount,
+    paymentDate: iso(p.paymentDate),
+    paymentMethod: p.paymentMethod,
+    referenceNumber: p.referenceNumber,
+    notes: p.notes,
+    recordedBy: toPersonRef(p.recordedByUser),
+    createdAt: iso(p.createdAt),
+  };
+}
+
+export function toArchivedCaseDto(a: ArchiveRow): ArchivedCase {
+  return {
+    id: a.id,
+    caseId: a.originalCaseId,
+    caseNumber: a.caseNumber,
+    customerName: a.customerName,
+    dcaAgencyId: a.dcaAgencyId,
+    dcaAgencyName: a.dcaAgencyName,
+    resolutionType: a.resolutionType as ArchivedCase["resolutionType"],
+    originalAmount: a.originalAmount,
+    recoveredAmount: a.recoveredAmount,
+    recoveryPercentage: a.recoveryPercentage,
+    totalDays: a.totalDays,
+    closedAt: a.closedAt?.toISOString() ?? null,
   };
 }

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { cases, type NewCase } from "@/lib/db/schema";
 import type { ListCasesQuery } from "@/server/validation/cases";
 import type { Scope } from "./scope";
-import type { Executor } from "./types";
+import type { Executor, Tx } from "./types";
 
 function filterConditions(filters: ListCasesQuery): SQL[] {
   const conditions: SQL[] = [];
@@ -36,7 +36,8 @@ export async function listCases(scope: Scope, filters: ListCasesQuery) {
   });
 }
 
-// Notes, payments and alerts come only through the scoped case.
+// Notes, contacts, payments and alerts come only through the scoped case,
+// and each child list is scoped again (private notes are enterprise-only).
 export async function findCaseWithDetails(scope: Scope, id: string) {
   return db.query.cases.findFirst({
     where: and(eq(cases.id, id), scope.cases()),
@@ -50,7 +51,22 @@ export async function findCaseWithDetails(scope: Scope, id: string) {
           email: true,
         },
       },
-      notes: {
+      assignedAgent: {
+        columns: {
+          id: true,
+          name: true,
+          role: true,
+        },
+      },
+      contacts: {
+        where: scope.contactAttempts(),
+        with: {
+          agent: { columns: { id: true, name: true, role: true } },
+        },
+        orderBy: (attempts, { desc }) => [desc(attempts.attemptedAt)],
+      },
+      caseNotes: {
+        where: scope.caseNotes(),
         with: {
           author: {
             columns: {
@@ -63,6 +79,7 @@ export async function findCaseWithDetails(scope: Scope, id: string) {
         orderBy: (notes, { desc }) => [desc(notes.createdAt)],
       },
       payments: {
+        where: scope.payments(),
         orderBy: (payments, { desc }) => [desc(payments.paymentDate)],
       },
       alerts: {
@@ -79,10 +96,26 @@ export async function findCaseById(scope: Scope, id: string) {
   });
 }
 
+// Inside a transaction: reads the case and locks its row until commit, so
+// concurrent status changes and payments on the same case run one at a time.
+export async function findCaseForUpdate(scope: Scope, id: string, tx: Tx) {
+  const [row] = await tx
+    .select()
+    .from(cases)
+    .where(and(eq(cases.id, id), scope.cases()))
+    .for("update");
+  return row;
+}
+
 // New cases are created by the service for the caller's own enterprise.
 export async function insertCase(values: NewCase, executor: Executor = db) {
   const [created] = await executor.insert(cases).values(values).returning();
   return created;
+}
+
+export async function insertCases(values: NewCase[], executor: Executor = db) {
+  if (values.length === 0) return [];
+  return executor.insert(cases).values(values).returning({ id: cases.id });
 }
 
 export async function updateCaseById(

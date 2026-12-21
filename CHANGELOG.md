@@ -4,6 +4,55 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-21
+
+Phase 3: case lifecycle. Cases move through the SOP workflow from PLAN section 6, enforced on the server, with notes, contact attempts, payments, agent assignment and CSV import.
+
+### Added
+- Status workflow (`src/lib/workflow/case-workflow.ts`), shared by the server and the UI. `POST /api/cases/:id/status` changes status under a row lock.
+  - A move the workflow does not allow returns 409 `invalid_transition`; a role that may not make the move gets 403; a missing required reason gets 400.
+  - Resolving by hand is admin-only and needs a reason. So do write-off and reopening.
+  - Closing writes the case to `completed_cases_archive` and sets `closed_at`.
+- Case detail page `/cases/:id`:
+  - Header with customer, agency, agent, the overdue, paid and outstanding amounts, a status badge and only the actions the user's role allows.
+  - Timeline, Notes, Contacts and Payments tabs.
+- Notes: `GET/POST /api/cases/:id/notes`. Private notes are written and read by admins only.
+- Contact attempts: `GET/POST /api/cases/:id/contacts`, logged by the case's agency (its manager or the assigned agent). The first reached contact moves an `allocated` case to `contacted`.
+- Case timeline: `GET /api/cases/:id/timeline` merges activity, notes, contacts and payments.
+- Payments: `GET/POST /api/cases/:id/payments`.
+  - The payment row, the case's paid amount, the activity row and any automatic resolution are written in one transaction, under a row lock.
+  - Paying more than the outstanding amount returns 409 with `outstanding`.
+  - A case resolves automatically when fully paid.
+- Agent assignment: `GET /api/agents` and `PUT /api/cases/:id/assignee`. A DCA manager assigns their agency's open cases to their own agents.
+- CSV import (admin): `POST /api/cases/import` and `GET /api/import-batches`.
+  - The RFC 4180 parser handles quoted commas, escaped quotes, CRLF, a UTF-8 BOM and trailing empty lines.
+  - Limits are 1 MB and 500 rows. Valid rows are imported in one transaction and customers are matched by email.
+  - Each upload returns a per-row report and is recorded in `import_batches`.
+  - The Cases page has an Import CSV dialog with a template download.
+- `GET /api/cases/archive` feeds the Cases page "Completed Cases" list.
+- Migration `drizzle/0002_case_lifecycle.sql`: `contact_attempts`, `import_batches`, enums `contact_channel`, `contact_outcome` and `import_source`, and `cases.closed_at`. Cases that were already closed get `closed_at` from their last update.
+- The demo seed adds contact attempts and notes (including one admin-only private note) to the demo cases. Rerunning it is safe.
+- `npm run smoke`: 420 checks, including:
+  - every transition rule (409/403/400);
+  - overpayment, concurrent payments and auto-resolve;
+  - close and archive;
+  - agent assignment;
+  - a CSV edge-case fixture;
+  - isolation checks for every new endpoint across all five DCA users.
+
+### Changed
+- `PATCH /api/cases/:id` no longer accepts `status`, `paidAmount` or other derived fields (400 with a hint). Use the status and payments endpoints. DCA users may change only `notes` and `nextFollowUp`.
+- Cases page:
+  - The status dropdown offers only the transitions the user may make, including for `unassigned` cases.
+  - "Selected Case Details" shows the selected case.
+  - "Completed Cases" shows archived cases instead of sample data.
+  - Create Case, Import CSV and Allocate are admin-only.
+- The dashboard, SLA monitoring, DCA performance and AI insights pages hide actions the role cannot perform, instead of letting them fail. Allocation, legal action, SLA changes, resolving and agency management are admin-only; escalation is for admins and DCA managers.
+- Deleting a case also removes its archive row.
+
+### Upgrade note
+- Run `npm run db:migrate` (applies 0002) before or during the deploy. The migration only adds objects, so 0.4.0 keeps working while it runs. No new environment variables.
+
 ## [0.4.0] - 2026-12-21
 
 Phase 2: tenancy and roles. Each DCA user now receives only its own tenant's data.
@@ -114,6 +163,7 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
+[0.5.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.0...v0.3.1

@@ -3,7 +3,8 @@
  *
  * Idempotent: customers are matched by email and cases by case number, so a
  * second run adds only what is missing. Alerts and payments are added only
- * for cases created in this run. Demo cases are spread over both agencies
+ * for cases created in this run; contact attempts and notes for demo cases
+ * that have none yet. Demo cases are spread over both agencies
  * and their agents, so tenant isolation can be checked:
  *   first agency:  001 -> agent 1, 002 -> agent 2, 003 -> manager only
  *   second agency: 005 -> its agent, 006 -> manager only
@@ -379,6 +380,97 @@ async function seedDemoData() {
       }
     }
 
+    // Contact attempts and notes (Phase 3). Added per case only while the
+    // case has none, so a rerun, or a case already worked in the UI, is left
+    // alone. The outcomes fit each case's seeded status: allocated cases have
+    // no reached contact yet, and the counts match cases.contactAttempts.
+    const daysAgo = (d: number) => new Date(now.getTime() - d * 24 * 60 * 60 * 1000);
+    const caseRows = await db.query.cases.findMany({
+      where: inArray(schema.cases.caseNumber, caseData.map((c) => c.caseNumber)),
+    });
+    const caseIdOf = (caseNumber: string) =>
+      caseRows.find((c) => c.caseNumber === caseNumber)?.id;
+
+    type Channel = (typeof schema.contactChannelEnum.enumValues)[number];
+    type Outcome = (typeof schema.contactOutcomeEnum.enumValues)[number];
+    const contacts: Record<string, [string, Channel, Outcome, number, string][]> = {
+      "DCA-2026-001": [
+        [firstAgent1, "call", "no_answer", 6, "No answer on mobile."],
+        [firstAgent1, "email", "no_answer", 4, "Reminder email sent, no reply."],
+        [firstAgent1, "call", "no_answer", 1, "Voicemail left."],
+      ],
+      "DCA-2026-002": [
+        [firstAgent2, "call", "reached", 10, "Customer confirmed the debt."],
+        [firstAgent2, "call", "promise_to_pay", 3, "Agreed to pay in two parts."],
+      ],
+      "DCA-2026-003": [
+        [firstManager.email, "call", "no_answer", 40, "No answer."],
+        [firstManager.email, "call", "no_answer", 33, "No answer."],
+        [firstManager.email, "email", "no_answer", 26, "Statement emailed."],
+        [firstManager.email, "visit", "wrong_contact", 19, "Address on file is outdated."],
+        [firstManager.email, "call", "refused", 12, "Customer refused to discuss."],
+        [firstManager.email, "email", "no_answer", 5, "Final notice emailed."],
+      ],
+      "DCA-2026-005": [
+        [secondAgent, "call", "reached", 9, "Spoke to the finance team."],
+        [secondAgent, "email", "dispute", 4, "Customer disputes two invoices."],
+      ],
+    };
+    const notes: Record<string, [string, string, string, boolean][]> = {
+      "DCA-2026-001": [
+        [firstAgent1, "general", "Customer usually answers after 6 pm.", false],
+      ],
+      "DCA-2026-002": [
+        [firstAgent2, "payment", "Second part of the settlement due next week.", false],
+      ],
+      "DCA-2026-003": [
+        [firstManager.email, "escalation", "Escalated after six attempts without a reply.", false],
+        [adminUser.email, "legal", "Admin only: prepare for legal review if no reply in 7 days.", true],
+      ],
+      "DCA-2026-005": [
+        [secondAgent, "contact", "Itemised statement requested by the customer.", false],
+      ],
+    };
+    const people = await db.query.users.findMany({
+      where: inArray(schema.users.email, [
+        ...new Set([...Object.values(contacts), ...Object.values(notes)].flat().map((r) => r[0])),
+      ]),
+    });
+    const userIdOf = (email: string) => people.find((p) => p.email === email)!.id;
+
+    let seededContacts = 0;
+    let seededNotes = 0;
+    await db.transaction(async (tx) => {
+      for (const [caseNumber, rows] of Object.entries(contacts)) {
+        const caseId = caseIdOf(caseNumber);
+        if (!caseId) continue;
+        const has = await tx.query.contactAttempts.findFirst({
+          where: eq(schema.contactAttempts.caseId, caseId),
+        });
+        if (has) continue;
+        await tx.insert(schema.contactAttempts).values(
+          rows.map(([email, channel, outcome, ago, text]) => ({
+            caseId, agentId: userIdOf(email), channel, outcome, notes: text, attemptedAt: daysAgo(ago),
+          }))
+        );
+        seededContacts += rows.length;
+      }
+      for (const [caseNumber, rows] of Object.entries(notes)) {
+        const caseId = caseIdOf(caseNumber);
+        if (!caseId) continue;
+        const has = await tx.query.caseNotes.findFirst({
+          where: eq(schema.caseNotes.caseId, caseId),
+        });
+        if (has) continue;
+        await tx.insert(schema.caseNotes).values(
+          rows.map(([email, noteType, content, isPrivate]) => ({
+            caseId, authorId: userIdOf(email), noteType, content, isPrivate,
+          }))
+        );
+        seededNotes += rows.length;
+      }
+    });
+
     // One metrics period for the first agency, if it has none
     const hasMetrics = await db.query.dcaPerformanceMetrics.findFirst({
       where: eq(schema.dcaPerformanceMetrics.dcaAgencyId, agencies.first.id),
@@ -406,7 +498,10 @@ async function seedDemoData() {
       });
     }
 
-    console.log(`✅ Demo data ready: ${created.size} new case(s), ${customers.size} customers checked.`);
+    console.log(
+      `✅ Demo data ready: ${created.size} new case(s), ${customers.size} customers checked, ` +
+        `${seededContacts} contact attempt(s) and ${seededNotes} note(s) added.`
+    );
     await client.end();
   } catch (error) {
     console.error("❌ Demo seed failed:", error);

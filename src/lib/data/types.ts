@@ -4,6 +4,8 @@
  */
 
 import type {
+  ContactChannel,
+  ContactOutcome,
   agencyStatusEnum,
   casePriorityEnum,
   caseStageEnum,
@@ -55,6 +57,7 @@ export interface Case {
   assignedBy: string | null;
   assignedAt: string | null;
   assignedAgentId: string | null;
+  closedAt: string | null;
   originalAmount: string;
   overdueAmount: string;
   paidAmount: string;
@@ -100,19 +103,70 @@ export interface Activity {
   createdAt: string;
 }
 
+// People shown next to notes, contacts, payments and timeline entries.
+export interface PersonRef {
+  id: string;
+  name: string;
+  role: UserRole;
+}
+
 export interface CaseNote {
   id: string;
   caseId: string;
-  authorId: string;
   content: string;
-  noteType: "general" | "call" | "email" | "payment" | "escalation";
+  noteType: "general" | "contact" | "payment" | "escalation" | "legal" | "system";
   isPrivate: boolean;
   createdAt: string;
-  author?: {
-    name: string;
-    email: string;
-    role: string;
-  };
+  author: PersonRef | null;
+}
+
+export interface ContactAttempt {
+  id: string;
+  caseId: string;
+  channel: ContactChannel;
+  outcome: ContactOutcome;
+  notes: string | null;
+  attemptedAt: string;
+  agent: PersonRef | null;
+}
+
+export interface PaymentRecord {
+  id: string;
+  caseId: string;
+  amount: string;
+  paymentDate: string;
+  paymentMethod: string | null;
+  referenceNumber: string | null;
+  notes: string | null;
+  recordedBy: PersonRef | null;
+  createdAt: string;
+}
+
+// A closed case, as written to completed_cases_archive when it was closed.
+export interface ArchivedCase {
+  id: string;
+  caseId: string | null;
+  caseNumber: string;
+  customerName: string | null;
+  dcaAgencyId: string | null;
+  dcaAgencyName: string | null;
+  resolutionType: "full_payment" | "partial_settlement" | null;
+  originalAmount: string | null;
+  recoveredAmount: string | null;
+  recoveryPercentage: string | null;
+  totalDays: number | null;
+  closedAt: string | null;
+}
+
+// One entry of a case's timeline: audit events, notes, contacts and payments
+// merged and sorted newest first.
+export interface TimelineItem {
+  id: string;
+  kind: "event" | "note" | "contact" | "payment";
+  at: string;
+  actor: PersonRef | null;
+  summary: string;
+  details: Record<string, unknown> | null;
 }
 
 // ============================================
