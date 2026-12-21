@@ -166,6 +166,30 @@ export function allowedTransitions(
   ).map((rule) => ({ to: rule.to, reasonRequired: Boolean(rule.reasonRequired) }));
 }
 
+// Other case actions, mirroring the services' checks, so the UI shows a
+// control only when the server will accept it (docs/PLAN.md section 6).
+
+// Contact attempts: the case's agency (manager or assigned agent), open cases.
+export const canLogContact = (c: WorkflowCase, actor: WorkflowActor) =>
+  isOpenStatus(c.status) && holdsCase(actor, c);
+
+// Payments: the case's agency or the admin, on an open case with an agency.
+export const canRecordPayment = (c: WorkflowCase, actor: WorkflowActor) =>
+  isOpenStatus(c.status) &&
+  c.dcaAgencyId !== null &&
+  (actor.role === "enterprise_admin" || holdsCase(actor, c));
+
+// Agent assignment: the manager of the case's agency, open cases.
+export const canAssignAgent = (c: WorkflowCase, actor: WorkflowActor) =>
+  isOpenStatus(c.status) && actor.role === "dca_manager" && holdsCase(actor, c);
+
+// Allocation to an agency: the admin, open cases.
+export const canAllocate = (c: WorkflowCase, actor: WorkflowActor) =>
+  isOpenStatus(c.status) && actor.role === "enterprise_admin";
+
+// Private notes: the enterprise only.
+export const canWritePrivateNote = (actor: WorkflowActor) => actor.role === "enterprise_admin";
+
 // Derived fields kept in step with the status.
 export const isEscalatedStatus = (status: CaseStatus) =>
   status === "escalated" || status === "legal_review";

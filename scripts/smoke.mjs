@@ -128,6 +128,7 @@ check("audit rows for create + assign",
   ["create", "assign"].every((a) => forCase.includes(a)), `actions=${forCase.join(",")}`);
 
 // response shapes the pages read
+check("[admin] case detail page /cases/:id loads", (await req("GET", `/cases/${newCase?.id}`, { cookie: ac })).status === 200);
 const one = await req("GET", `/api/cases/${newCase?.id}`, { cookie: ac });
 check("GET /api/cases/:id shape", one.status === 200 && one.json?.success === true && Array.isArray(one.json?.case?.caseNotes)
   && Array.isArray(one.json?.case?.payments) && one.json?.case?.customer?.id === customerId && one.json?.case?.dcaAgency?.id === agencyId);

@@ -22,6 +22,9 @@ export interface User {
   name: string;
   role: UserRole;
   phone: string | null;
+  // The DCA agency of a DCA user (null for the enterprise); the case
+  // workflow rules need it (src/lib/workflow/case-workflow.ts).
+  agencyId: string | null;
 }
 
 interface AuthContextType {
