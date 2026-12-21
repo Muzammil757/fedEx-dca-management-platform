@@ -154,6 +154,23 @@ Unassigned cases sorted by priority (highest first), assigned one by one while a
 
 Seed: about 3 DCAs and 250 historical resolved cases with realistic patterns. Vitest covers smoothing on small segments, probability bounds, priority ordering, capacity limits, skipping paused agencies, and deterministic batch allocation.
 
+### Engine decisions (Phase 4)
+
+- **Pure engine.** `src/server/engine/` takes plain data and the current time as arguments: no database calls, no `Date.now()`, no ML library. Services load the data and write the results.
+- **Training data.** Only final cases count: `closed` and `written_off`. Recovered = closed with paid ≥ 80% of the overdue amount. Historical ageing is measured at allocation (`assigned_at` − due date; `created_at` if never allocated); open cases use ageing today. Agency rates R(a,s) are smoothed toward the segment rate with α = 10.
+- **Probability inputs.** The amount used is the outstanding amount (overdue − paid). No credit score adds 0. `promises` = `promise_to_pay` outcomes in the last 30 days; `failedStreak` = trailing `no_answer` and `wrong_contact` attempts. The result is clamped to [0.01, 0.99]. Adjustments are applied in a fixed order (credit, promises, failed streak); each is explained in log-odds and as the change in percentage points it causes, e.g. "Credit score 720 → +7 pts".
+- **Priority.** "SLA at risk" = `sla_status` at-risk or breached. The score is the percentile of the raw value among the enterprise's open cases; the label comes from it: ≥ 90 critical, ≥ 70 high, ≥ 30 medium, else low. The label replaces the manual priority: `PATCH` and create no longer take `priority`, and the CSV `priority` column is ignored with a note in the import report.
+- **SLA(a).** Share of the agency's cases closed in the last 90 days whose `sla_status` was not breached, smoothed toward the overall rate (α = 10). Replaced by the policy-based figure in Phase 5.
+- **Recompute.** Runs on case creation, import, contact attempt, payment and allocation. The event's transaction updates that case's probability; right after commit, a re-rank (under a per-enterprise advisory lock) recomputes the percentiles from stored columns and updates only the cases whose score or label changed. Recomputing inside the event transaction could deadlock concurrent payments. A full recompute is available as `POST /api/engine/recompute` (admin) and as `npm run engine:recompute`, which runs the same service directly against the database (`DIRECT_URL`, else `DATABASE_URL`, from `.env.local` or the environment), so a release needs no admin session.
+- **Scope.** Recompute needs enterprise-wide history even when an agent logs a contact, so the engine services use `enterpriseScope(enterpriseOrgId)`: the same reach as that enterprise's admin, used only inside engine services and never returned to the client. The user receives only its own case's new values.
+- **Allocation.** Auto-allocation applies only to `unassigned` cases. Any manual choice is an override and needs a reason; the engine's score table is still stored, so the audit shows the recommendation next to the choice. Overriding to a paused, inactive or suspended agency returns 409; overriding past the case cap is allowed. If no agency is eligible the case stays unassigned and the report says why. Allocation moves to `POST /api/cases/:id/allocate` (`auto`, `override`, `unassign` with reason, only from `allocated`); `PATCH` and create no longer take `dcaAgencyId`, so new cases start unassigned. Batch allocation: `POST /api/allocations/batch` with optional `caseIds`.
+- **Concurrency and determinism.** Allocation locks the chosen agency row and recounts its load, so concurrent allocations cannot pass a cap. Batch allocation locks the cases and eligible agencies in one transaction, processes cases by priority score then case number, and breaks ties by lower load then agency id.
+- **Visibility.** "Why this DCA?" (`GET /api/cases/:id/allocation`) is admin-only, since it shows every agency's rates and load; DCA users get 403. The probability explanation (`GET /api/cases/:id/score`) is visible to anyone who can see the case.
+- **Audit.** Contact and payment audit rows include the new probability; each allocation (auto or override) records its own row and a batch adds one summary row; a full recompute records one row. The re-rank alone records none (derived values).
+- **Data model (migration `0003`, additive).** `dca_agencies.max_active_cases` (default 50) and `specializations` (array, backfilled from `specialization`; `both` → consumer and commercial; the service keeps both columns in step); `customers.segment` (`consumer` | `commercial`, default `consumer`); `cases.recovery_probability` and `cases.priority_score` (nullable until the first recompute); `allocation_decisions` (case, enterprise, chosen agency, method `auto` | `override`, scores jsonb, probability and priority at decision time, reason, batch id, decided by). `cases.ai_probability` stays in the table but is no longer used; `ai_next_action` and `ai_est_resolution` are left for Phase 6.
+- **Seed.** A third agency (Northstar Collections, with a manager in `demo-accounts.json`), customer segments, agency caps and specializations, and 250 historical cases `HIST-0001`–`HIST-0250` from a seeded random generator, closed over the last 12 months (recovered ones with a payment and an archive row). The seed is idempotent and ends with a full recompute.
+- **Tests.** Vitest (`npm test`, also run by `npm run check`) covers the 5.5 list.
+
 ## 6. SOP workflow and SLA rules
 
 The service layer rejects any transition not listed. Role checks: only admins write off or reopen; only the assigned DCA moves a case from Allocated to Contacted.
@@ -256,6 +273,11 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [ ] Single and batch auto-allocation with `allocation_decisions`
 - [ ] Override with reason; "Why this DCA?" panel
 - [ ] Realistic seed history; Vitest unit tests
+- [ ] Recompute on creation, import, contact, payment and allocation; `npm run engine:recompute` and `POST /api/engine/recompute`
+- [ ] Probability explanation on the case detail page (log-odds and percentage points per adjustment)
+- [ ] Engine probability and priority replace the seeded and random `aiProbability` in the UI
+- [ ] Agency case cap and specializations; customer segment
+- [ ] Smoke checks for every new endpoint, including tenant isolation
 
 ### Phase 5: SLA and automation — `v0.7.0`
 
