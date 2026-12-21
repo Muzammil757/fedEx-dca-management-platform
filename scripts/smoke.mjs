@@ -5,7 +5,9 @@
 // users' emails come from src/lib/db/demo-accounts.json. It creates one case
 // and deletes it again at the end. The isolation section logs in as all five
 // DCA users and checks that each sees exactly its tenant's cases, customers,
-// agencies and activity, and gets 404 for everything else.
+// agencies and activity, and gets 404 for everything else. Of the 250
+// historical cases (HIST-*) only a sample is probed per user. The engine
+// section checks scoring, allocation, batch allocation and recompute.
 import { readFileSync } from "node:fs";
 import { config } from "dotenv";
 
@@ -106,14 +108,27 @@ const agencyId = dca.r.json?.user?.agencyId;
 
 const created = await req("POST", "/api/cases", {
   cookie: ac,
-  body: { customerId, originalAmount: 50000, overdueAmount: 42000, priority: "high", notes: "smoke test" },
+  body: { customerId, originalAmount: 50000, overdueAmount: 42000, notes: "smoke test" },
 });
 const newCase = created.json?.case;
 check("create case -> 201, unassigned", created.status === 201 && newCase?.status === "unassigned",
   `status=${created.status} caseStatus=${newCase?.status} stage=${newCase?.stage}`);
+check("new case is scored on creation (probability, priority score and label)",
+  newCase?.recoveryProbability !== null && Number(newCase?.recoveryProbability) > 0 && Number.isInteger(newCase?.priorityScore)
+  && ["critical", "high", "medium", "low"].includes(newCase?.priority),
+  `p=${newCase?.recoveryProbability} score=${newCase?.priorityScore} label=${newCase?.priority}`);
 
-const allocated = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: ac, body: { dcaAgencyId: agencyId } });
-check("allocate case -> 200, allocated", allocated.status === 200 && allocated.json?.case?.status === "allocated",
+// Allocation is POST /api/cases/:id/allocate; a chosen agency is an override with a reason.
+const allocate = (cookie, id, body) => req("POST", `/api/cases/${id}/allocate`, { cookie, body });
+const override = (id, toAgency, reason = "smoke test") => allocate(ac, id, { mode: "override", agencyId: toAgency, reason });
+// Cases for later sections: created unassigned, then allocated by override.
+const createAllocated = async (body, toAgency) => {
+  const c = (await req("POST", "/api/cases", { cookie: ac, body })).json?.case;
+  return (await override(c?.id, toAgency)).json?.case ?? c;
+};
+const allocated = await override(newCase?.id, agencyId);
+check("allocate case (override with reason) -> 200, allocated", allocated.status === 200 && allocated.json?.case?.status === "allocated"
+  && allocated.json?.decision?.method === "override" && allocated.json?.decision?.reason === "smoke test",
   `status=${allocated.status} caseStatus=${allocated.json?.case?.status} agency=${allocated.json?.case?.dcaAgencyId === agencyId}`);
 
 // Status changes go through POST /api/cases/:id/status (src/lib/workflow/case-workflow.ts).
@@ -121,6 +136,10 @@ const setStatus = (cookie, id, status, reason) =>
   req("POST", `/api/cases/${id}/status`, { cookie, body: reason ? { status, reason } : { status } });
 const viaPatch = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: ac, body: { status: "negotiating" } });
 check("PATCH with status -> 400 (status has its own endpoint)", viaPatch.status === 400 && viaPatch.json?.code === "bad_request", `status=${viaPatch.status}`);
+for (const [label, body] of [["agency", { dcaAgencyId: agencyId }], ["agency removal", { dcaAgencyId: null }], ["priority", { priority: "low" }]]) {
+  const r = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: ac, body });
+  check(`PATCH with ${label} -> 400 (engine / allocate endpoint)`, r.status === 400 && r.json?.code === "bad_request", `status=${r.status}`);
+}
 
 const logs = (await req("GET", "/api/activity-logs?limit=10", { cookie: ac })).json?.logs || [];
 const forCase = logs.filter((l) => l.entityId === newCase?.id).map((l) => l.action);
@@ -151,7 +170,17 @@ const bad = [
   ["PATCH", `/api/cases/${newCase?.id}`, { contactAttempts: 1 }, "contactAttempts via PATCH"],
   ["POST", `/api/cases/${newCase?.id}/status`, { status: "active" }, "old status spelling"],
   ["POST", `/api/cases/${newCase?.id}/status`, {}, "status missing"],
-  ["PATCH", `/api/cases/${newCase?.id}`, { priority: "urgent" }, "unknown priority"],
+  ["PATCH", `/api/cases/${newCase?.id}`, { priority: "urgent" }, "priority via PATCH"],
+  ["POST", "/api/cases", { customerId, originalAmount: 10, overdueAmount: 10, priority: "high" }, "priority on create"],
+  ["POST", "/api/cases", { customerId, originalAmount: 10, overdueAmount: 10, dcaAgencyId: agencyId }, "agency on create"],
+  ["POST", `/api/cases/${newCase?.id}/allocate`, {}, "allocate without mode"],
+  ["POST", `/api/cases/${newCase?.id}/allocate`, { mode: "magic" }, "unknown allocation mode"],
+  ["POST", `/api/cases/${newCase?.id}/allocate`, { mode: "override", agencyId }, "override without reason"],
+  ["POST", `/api/cases/${newCase?.id}/allocate`, { mode: "override", agencyId, reason: "  " }, "override with blank reason"],
+  ["POST", `/api/cases/${newCase?.id}/allocate`, { mode: "unassign" }, "unassign without reason"],
+  ["POST", "/api/allocations/batch", { caseIds: [] }, "batch with empty caseIds"],
+  ["POST", "/api/allocations/batch", { caseIds: ["not-a-uuid"] }, "batch with a malformed case id"],
+  ["GET", "/api/cases/not-a-uuid/score", undefined, "score of a malformed case id"],
   ["GET", "/api/cases/not-a-uuid", undefined, "malformed case id"],
   ["GET", "/api/cases?status=bogus", undefined, "bad status filter"],
   ["GET", "/api/activity-logs?limit=abc", undefined, "bad limit"],
@@ -170,11 +199,12 @@ for (const [method, url, body] of [
   ["POST", `/api/cases/${ghost}/status`, { status: "contacted" }],
   ["GET", `/api/customers/${ghost}`], ["PATCH", `/api/customers/${ghost}`, { name: "x" }],
   ["GET", `/api/dca-agencies/${ghost}`], ["DELETE", `/api/dca-agencies/${ghost}`],
+  ["POST", `/api/cases/${ghost}/allocate`, { mode: "auto" }], ["GET", `/api/cases/${ghost}/allocation`], ["GET", `/api/cases/${ghost}/score`],
 ]) {
   const r = await req(method, url, { cookie: ac, body });
   check(`404: ${method} ${url.replace(ghost, ":unknown")}`, r.status === 404 && r.json?.code === "not_found", `status=${r.status} error=${r.json?.error}`);
 }
-const ghostAgency = await req("PATCH", `/api/cases/${newCase?.id}`, { cookie: ac, body: { dcaAgencyId: ghost } });
+const ghostAgency = await override(newCase?.id, ghost);
 check("allocate to unknown agency -> 400", ghostAgency.status === 400, `status=${ghostAgency.status} error=${ghostAgency.json?.error}`);
 
 // ---------- dca ----------
@@ -208,8 +238,12 @@ check("[dca] PATCH notes on own case", dcaNotes.status === 200, `status=${dcaNot
 
 // DCA: restrictions
 const forbiddenChecks = [
-  ["PATCH", `/api/cases/${newCase?.id}`, { priority: "low" }, "update disallowed field"],
-  ["PATCH", `/api/cases/${newCase?.id}`, { dcaAgencyId: null }, "unassign own case"],
+  ["PATCH", `/api/cases/${newCase?.id}`, { slaStatus: "breached" }, "update disallowed field"],
+  ["POST", `/api/cases/${newCase?.id}/allocate`, { mode: "unassign", reason: "x" }, "unassign own case"],
+  ["POST", `/api/cases/${newCase?.id}/allocate`, { mode: "auto" }, "auto-allocate"],
+  ["GET", `/api/cases/${newCase?.id}/allocation`, undefined, "read allocation decisions (Why this DCA?)"],
+  ["POST", "/api/allocations/batch", {}, "batch allocation"],
+  ["POST", "/api/engine/recompute", undefined, "full recompute"],
   ["POST", "/api/cases", { customerId, originalAmount: 1, overdueAmount: 1 }, "create case"],
   ["DELETE", `/api/cases/${newCase?.id}`, undefined, "delete case"],
   ["POST", "/api/customers", { name: "x" }, "create customer"],
@@ -231,7 +265,10 @@ for (const [method, url, body, label] of forbiddenChecks) {
   check(`[dca] 403: ${label}`, r.status === 403 && r.json?.code === "forbidden", `status=${r.status} error=${r.json?.error}`);
 }
 const stillThere = await req("GET", `/api/cases/${newCase?.id}`, { cookie: ac });
-check("case unchanged by forbidden DCA calls", stillThere.json?.case?.priority === "high" && stillThere.json?.case?.dcaAgencyId === agencyId);
+check("case unchanged by forbidden DCA calls", stillThere.json?.case?.slaStatus !== "breached" && stillThere.json?.case?.dcaAgencyId === agencyId
+  && stillThere.json?.case?.status === "contacted");
+const dcaScore = await req("GET", `/api/cases/${newCase?.id}/score`, { cookie: dc });
+check("[dca] GET score explanation of own case -> 200", dcaScore.status === 200 && dcaScore.json?.score?.caseId === newCase?.id, `status=${dcaScore.status}`);
 
 // ---------- middleware (pages) ----------
 console.log("== middleware");
@@ -271,8 +308,9 @@ console.log("== isolation");
 const agent2 = await login(demo.firstAgency.agents[1].email, process.env.DEMO_PASSWORD);
 const managerB = await login(demo.secondAgency.manager.email, process.env.DEMO_PASSWORD);
 const agentB = await login(demo.secondAgency.agents[0].email, process.env.DEMO_PASSWORD);
+const managerC = await login(demo.thirdAgency.manager.email, process.env.DEMO_PASSWORD);
 const tenants = [
-  ["manager A", dca], ["agent A1", agent], ["agent A2", agent2], ["manager B", managerB], ["agent B", agentB],
+  ["manager A", dca], ["agent A1", agent], ["agent A2", agent2], ["manager B", managerB], ["agent B", agentB], ["manager C", managerC],
 ].map(([name, session]) => ({ name, cookie: session.cookie, user: session.r.json?.user }));
 for (const t of tenants) check(`[${t.name}] login`, !!t.cookie && !!t.user?.agencyId, `role=${t.user?.role}`);
 check("managers A and B are in different agencies", tenants[0].user?.agencyId !== tenants[3].user?.agencyId);
@@ -280,6 +318,10 @@ check("managers A and B are in different agencies", tenants[0].user?.agencyId !=
 const allCases = (await req("GET", "/api/cases", { cookie: ac })).json?.cases ?? [];
 const allAgencies = (await req("GET", "/api/dca-agencies", { cookie: ac })).json?.agencies ?? [];
 const sameIds = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+// Every non-historical case, plus the first few historical ones (HIST-*).
+const isHistory = (c) => c.caseNumber.startsWith("HIST-");
+const sample = (list, n = 3) => [...list.filter((c) => !isHistory(c)), ...list.filter(isHistory).slice(0, n)];
+check("historical cases are seeded (npm run db:seed-demo)", allCases.filter(isHistory).length >= 250, `count=${allCases.filter(isHistory).length}`);
 const logIds = {};
 
 for (const t of tenants) {
@@ -289,16 +331,20 @@ for (const t of tenants) {
   const others = allCases.filter((c) => !mine.includes(c));
   const mineIds = mine.map((c) => c.id);
   const myCustomerIds = [...new Set(mine.map((c) => c.customerId))];
+  const mineSample = sample(mine);
+  const othersSample = sample(others);
 
   // cases
   const list = (await req("GET", "/api/cases", { cookie })).json?.cases ?? [];
   check(`[${name}] cases list = ${isAgent ? "own assigned cases" : "whole agency"}`, mine.length > 0 && sameIds(list.map((c) => c.id), mineIds),
     `got=${list.map((c) => c.caseNumber)} expected=${mine.map((c) => c.caseNumber)}`);
-  for (const c of mine) {
-    const reads = await Promise.all(["", "/notes", "/contacts", "/timeline", "/payments"].map((p) => req("GET", `/api/cases/${c.id}${p}`, { cookie })));
-    check(`[${name}] GET own case ${c.caseNumber} + notes, contacts, timeline, payments`, reads.every((r) => r.status === 200), `statuses=${reads.map((r) => r.status)}`);
+  for (const c of mineSample) {
+    const reads = await Promise.all(["", "/notes", "/contacts", "/timeline", "/payments", "/score"].map((p) => req("GET", `/api/cases/${c.id}${p}`, { cookie })));
+    check(`[${name}] GET own case ${c.caseNumber} + notes, contacts, timeline, payments, score`, reads.every((r) => r.status === 200), `statuses=${reads.map((r) => r.status)}`);
+    const allocation = await req("GET", `/api/cases/${c.id}/allocation`, { cookie });
+    check(`[${name}] 403: Why this DCA? on own case ${c.caseNumber} (admin only)`, allocation.status === 403, `status=${allocation.status}`);
   }
-  for (const c of others) {
+  for (const c of othersSample) {
     const read = await req("GET", `/api/cases/${c.id}`, { cookie });
     // notes is a field DCA users may write; sending the current value changes nothing even on a leak.
     const write = await req("PATCH", `/api/cases/${c.id}`, { cookie, body: { notes: c.notes } });
@@ -314,12 +360,13 @@ for (const t of tenants) {
       req("POST", `/api/cases/${c.id}/contacts`, { cookie, body: { channel: "call", outcome: "no_answer" } }),
       req("GET", `/api/cases/${c.id}/payments`, { cookie }),
       req("POST", `/api/cases/${c.id}/payments`, { cookie, body: { amount: "0.01", paymentMethod: "cash" } }),
+      req("GET", `/api/cases/${c.id}/score`, { cookie }),
     ]);
     if (!isAgent) {
       const assign = await req("POST", `/api/cases/${c.id}/assignee`, { cookie, body: { agentId: null } });
       check(`[${name}] 404: assign an agent on case ${c.caseNumber}`, assign.status === 404, `status=${assign.status}`);
     }
-    check(`[${name}] 404: notes, contacts, timeline, payments (read + write) on case ${c.caseNumber}`, children.every((r) => r.status === 404),
+    check(`[${name}] 404: notes, contacts, timeline, payments (read + write), score on case ${c.caseNumber}`, children.every((r) => r.status === 404),
       `statuses=${children.map((r) => r.status)}`);
   }
   const dash = (await req("GET", "/api/dashboard", { cookie })).json?.dashboard;
@@ -330,13 +377,13 @@ for (const t of tenants) {
   const customers = (await req("GET", "/api/customers", { cookie })).json?.customers ?? [];
   check(`[${name}] customers list = customers of its cases`, sameIds(customers.map((c) => c.id), myCustomerIds),
     `got=${customers.length} expected=${myCustomerIds.length}`);
-  for (const id of myCustomerIds) {
+  for (const id of [...new Set(mineSample.map((c) => c.customerId))]) {
     const r = await req("GET", `/api/customers/${id}`, { cookie });
     const nested = r.json?.customer?.cases ?? [];
     check(`[${name}] GET own customer, nested cases scoped`, r.status === 200 && nested.every((c) => mineIds.includes(c.id)),
       `status=${r.status} nested=${nested.length}`);
   }
-  for (const id of [...new Set(others.map((c) => c.customerId))].filter((id) => !myCustomerIds.includes(id))) {
+  for (const id of [...new Set(othersSample.map((c) => c.customerId))].filter((id) => !myCustomerIds.includes(id))) {
     const r = await req("GET", `/api/customers/${id}`, { cookie });
     check(`[${name}] 404: GET other customer`, r.status === 404, `status=${r.status}`);
   }
@@ -379,10 +426,7 @@ check("no case changed by the isolation checks", allCases.every((c) => unchanged
 // missing reason, 404 for another tenant.
 console.log("== workflow");
 const [mgrA, , , mgrB] = tenants;
-const wf = (await req("POST", "/api/cases", {
-  cookie: ac,
-  body: { customerId, dcaAgencyId: agencyId, originalAmount: 1000, overdueAmount: 1000, priority: "low", notes: "smoke test workflow" },
-})).json?.case;
+const wf = await createAllocated({ customerId, originalAmount: 1000, overdueAmount: 1000, notes: "smoke test workflow" }, agencyId);
 check("workflow case created allocated", wf?.status === "allocated", `status=${wf?.status}`);
 const smokeCases = [newCase?.id, wf?.id];
 const step = async (label, who, status, reason, expected, expectedStatus) => {
@@ -415,7 +459,7 @@ await step("[admin] escalated -> legal_review", ac, "legal_review", undefined, 2
 await step("[manager A] legal_review -> negotiating (no such step)", mgrA.cookie, "negotiating", undefined, 409);
 await step("[admin] legal_review -> written_off without reason", ac, "written_off", undefined, 400);
 await step("[admin] legal_review -> written_off", ac, "written_off", "smoke test write-off", 200, "written_off");
-const realloc = await req("PATCH", `/api/cases/${wf?.id}`, { cookie: ac, body: { dcaAgencyId: mgrB.user?.agencyId } });
+const realloc = await override(wf?.id, mgrB.user?.agencyId);
 check("allocate a written-off case -> 409", realloc.status === 409 && realloc.json?.code === "invalid_transition", `status=${realloc.status}`);
 await step("[manager A] reopen (admin only)", mgrA.cookie, "allocated", "x", 403);
 await step("[admin] reopen to unassigned while it has an agency", ac, "unassigned", "x", 409);
@@ -428,9 +472,9 @@ const writeOff = wfLogs.find((l) => l.entityId === wf?.id && l.action === "write
 check("write-off audit row keeps the reason", writeOff?.newValues?.reason === "smoke test write-off", `action=${writeOff?.action}`);
 check("reopen audit row", wfLogs.some((l) => l.entityId === wf?.id && l.action === "reopen"));
 await step("[manager A] allocated -> contacted after reopen", mgrA.cookie, "contacted", undefined, 200, "contacted");
-const unassignContacted = await req("PATCH", `/api/cases/${wf?.id}`, { cookie: ac, body: { dcaAgencyId: null } });
+const unassignContacted = await allocate(ac, wf?.id, { mode: "unassign", reason: "smoke test" });
 check("unassign after contact -> 409", unassignContacted.status === 409 && unassignContacted.json?.code === "invalid_transition", `status=${unassignContacted.status}`);
-const moved = await req("PATCH", `/api/cases/${wf?.id}`, { cookie: ac, body: { dcaAgencyId: mgrB.user?.agencyId } });
+const moved = await override(wf?.id, mgrB.user?.agencyId);
 check("re-allocate to agency B resets to allocated", moved.status === 200 && moved.json?.case?.status === "allocated" && moved.json?.case?.assignedAgentId === null,
   `status=${moved.status} caseStatus=${moved.json?.case?.status}`);
 check("[manager A] loses the re-allocated case", (await req("GET", `/api/cases/${wf?.id}`, { cookie: mgrA.cookie })).status === 404);
@@ -438,10 +482,7 @@ await step("[manager B] allocated -> contacted on the re-allocated case", mgrB.c
 
 // ---------- notes, contact attempts, timeline ----------
 console.log("== case activity");
-const act = (await req("POST", "/api/cases", {
-  cookie: ac,
-  body: { customerId, dcaAgencyId: agencyId, originalAmount: 2000, overdueAmount: 2000, priority: "low", notes: "smoke test activity" },
-})).json?.case;
+const act = await createAllocated({ customerId, originalAmount: 2000, overdueAmount: 2000, notes: "smoke test activity" }, agencyId);
 smokeCases.push(act?.id);
 const caseUrl = `/api/cases/${act?.id}`;
 const contact = (cookie, body) => req("POST", `${caseUrl}/contacts`, { cookie, body });
@@ -452,6 +493,23 @@ check("[manager A] log no_answer -> 201, case stays allocated", noAnswer.status 
 const reached = await contact(mgrA.cookie, { channel: "visit", outcome: "promise_to_pay" });
 check("[manager A] first reached contact moves allocated -> contacted", reached.status === 201 && reached.json?.caseStatus === "contacted",
   `status=${reached.status} caseStatus=${reached.json?.caseStatus}`);
+const pNoAnswer = Number(noAnswer.json?.scores?.recoveryProbability);
+const pPromise = Number(reached.json?.scores?.recoveryProbability);
+check("contact responses carry the case's new probability and priority", pNoAnswer > 0 && Number.isInteger(reached.json?.scores?.priorityScore),
+  `scores=${JSON.stringify(reached.json?.scores)}`);
+check("a promise to pay raises the probability after a failed contact", pPromise > pNoAnswer, `no_answer=${pNoAnswer} promise=${pPromise}`);
+const actScore = (await req("GET", `${caseUrl}/score`, { cookie: mgrA.cookie })).json?.score;
+const adj = Object.fromEntries((actScore?.probability?.adjustments ?? []).map((a) => [a.factor, a]));
+check("score explanation: base segment and the three adjustments in order", actScore?.open === true && typeof actScore?.probability?.base?.segment?.label === "string"
+  && (actScore?.probability?.adjustments ?? []).map((a) => a.factor).join() === "credit,promises,failed_streak",
+  `factors=${(actScore?.probability?.adjustments ?? []).map((a) => a.factor)}`);
+check("score explanation counts the promise and no failed streak", adj.promises?.value === 1 && adj.failed_streak?.value === 0 && adj.promises?.points > 0
+  && /pts$/.test(adj.promises?.text ?? ""), JSON.stringify(adj.promises));
+check("score explanation matches the stored probability", Math.abs(Number(actScore?.recoveryProbability) - actScore?.probability?.probability) < 0.00005,
+  `stored=${actScore?.recoveryProbability} explained=${actScore?.probability?.probability}`);
+const contactLogs = (await req("GET", "/api/activity-logs?limit=20&action=contact", { cookie: ac })).json?.logs ?? [];
+check("contact audit rows include the new probability", contactLogs.filter((l) => l.newValues?.caseId === act?.id).every((l) => typeof l.newValues?.recoveryProbability === "string")
+  && contactLogs.some((l) => l.newValues?.caseId === act?.id));
 const adminContact = await contact(ac, { channel: "call", outcome: "reached" });
 check("[admin] log contact -> 403 (agency only)", adminContact.status === 403, `status=${adminContact.status}`);
 for (const [label, body] of [
@@ -497,10 +555,7 @@ check("note on a written-off case is still allowed", (await note(mgrA.cookie, { 
 
 // ---------- payments, close and archive ----------
 console.log("== payments");
-const pc = (await req("POST", "/api/cases", {
-  cookie: ac,
-  body: { customerId, dcaAgencyId: agencyId, originalAmount: 1200, overdueAmount: 1000, priority: "low", notes: "smoke test payments" },
-})).json?.case;
+const pc = await createAllocated({ customerId, originalAmount: 1200, overdueAmount: 1000, notes: "smoke test payments" }, agencyId);
 smokeCases.push(pc?.id);
 const payUrl = `/api/cases/${pc?.id}/payments`;
 const pay = (cookie, amount, extra = {}) => req("POST", payUrl, { cookie, body: { amount, paymentMethod: "upi", ...extra } });
@@ -509,6 +564,8 @@ const first = await pay(ac, 100);
 check("[admin] payment of 100 -> 201", first.status === 201 && first.json?.case?.paidAmount === "100.00" && first.json?.payment?.amount === "100.00",
   `status=${first.status} paid=${first.json?.case?.paidAmount}`);
 check("[manager B] payment on agency A's case -> 404", (await pay(mgrB.cookie, 1)).status === 404);
+const firstPayLog = ((await req("GET", "/api/activity-logs?limit=10&action=payment", { cookie: ac })).json?.logs ?? []).find((l) => l.newValues?.caseId === pc?.id);
+check("payment audit row includes the new probability", typeof firstPayLog?.newValues?.recoveryProbability === "string", JSON.stringify(firstPayLog?.newValues ?? null));
 for (const [label, amount, extra] of [
   ["zero amount", 0], ["negative amount", -5], ["three decimals", "10.123"], ["text amount", "ten"],
   ["unknown method", 10, { paymentMethod: "crypto" }],
@@ -578,10 +635,7 @@ for (const [label, cookie] of [["admin", ac], ["agent A1", agentA1.cookie]]) {
   const r = await agentList(cookie);
   check(`[${label}] GET /api/agents -> 403`, r.status === 403, `status=${r.status}`);
 }
-const ag = (await req("POST", "/api/cases", {
-  cookie: ac,
-  body: { customerId, dcaAgencyId: agencyId, originalAmount: 500, overdueAmount: 500, priority: "low", notes: "smoke test agents" },
-})).json?.case;
+const ag = await createAllocated({ customerId, originalAmount: 500, overdueAmount: 500, notes: "smoke test agents" }, agencyId);
 smokeCases.push(ag?.id);
 const agUrl = `/api/cases/${ag?.id}`;
 const assign = (cookie, agentId) => req("POST", `${agUrl}/assignee`, { cookie, body: { agentId } });
@@ -625,6 +679,90 @@ for (const [to, reason] of [["escalated"], ["legal_review"], ["written_off", "sm
 const closedAssign = await assign(mgrA.cookie, agentA2.user?.id);
 check("assign on a written-off case -> 409", closedAssign.status === 409, `status=${closedAssign.status}`);
 
+// ---------- engine: scoring, allocation, recompute ----------
+// docs/PLAN.md section 5. Two fresh unassigned cases go through auto,
+// override, unassign and batch allocation; a paused agency created here is
+// refused for overrides and skipped by auto-allocation.
+console.log("== engine");
+const engineCase = async (notes) => {
+  const c = (await req("POST", "/api/cases", { cookie: ac, body: { customerId, originalAmount: 30000, overdueAmount: 30000, notes } })).json?.case;
+  smokeCases.push(c?.id);
+  return c;
+};
+const e1 = await engineCase("smoke test engine 1");
+const e2 = await engineCase("smoke test engine 2");
+const paused = (await req("POST", "/api/dca-agencies", { cookie: ac, body: { agencyName: "Smoke Paused Agency", status: "paused", specializations: ["consumer"] } })).json?.agency;
+check("[admin] create a paused agency for the checks", !!paused?.id && paused?.status === "paused" && paused?.specialization === "consumer",
+  `status=${paused?.status} specialization=${paused?.specialization}`);
+const agencyCount = (await req("GET", "/api/dca-agencies", { cookie: ac })).json?.agencies?.length;
+
+const auto1 = await allocate(ac, e1?.id, { mode: "auto" });
+const table = auto1.json?.decision?.scores ?? [];
+const best = table.filter((s) => s.eligible).sort((a, b) => b.fit - a.fit)[0];
+check("auto-allocate -> 200, allocated to the best eligible fit", auto1.status === 200 && auto1.json?.allocated === true
+  && auto1.json?.case?.status === "allocated" && auto1.json?.case?.dcaAgencyId === best?.agencyId && auto1.json?.decision?.method === "auto"
+  && auto1.json?.decision?.chosenAgencyName === best?.agencyName,
+  `status=${auto1.status} chosen=${auto1.json?.decision?.chosenAgencyName} best=${best?.agencyName}`);
+check("decision stores the score table for every agency", table.length === agencyCount
+  && table.every((s) => ["recoveryRate", "slaCompliance", "specializationMatch", "capacityHeadroom", "fit", "load", "capacity"].every((k) => typeof s[k] === "number")),
+  `rows=${table.length} agencies=${agencyCount}`);
+check("the paused agency is in the table but not eligible", table.some((s) => s.agencyId === paused?.id && !s.eligible && s.ineligibleReason === "not_active"));
+const auto1Again = await allocate(ac, e1?.id, { mode: "auto" });
+check("auto-allocate an allocated case -> 409", auto1Again.status === 409 && auto1Again.json?.code === "invalid_transition", `status=${auto1Again.status}`);
+const toPaused = await override(e1?.id, paused?.id);
+check("override to a paused agency -> 409", toPaused.status === 409 && toPaused.json?.code === "conflict", `status=${toPaused.status} error=${toPaused.json?.error}`);
+const sameAgency = await override(e1?.id, auto1.json?.case?.dcaAgencyId);
+check("override to the agency it already has -> 409", sameAgency.status === 409, `status=${sameAgency.status}`);
+const other = table.find((s) => s.agencyId !== auto1.json?.case?.dcaAgencyId && s.status === "active");
+const overridden = await override(e1?.id, other?.agencyId, "smoke: customer asked for this agency");
+check("override with a reason -> 200, allocated to the chosen agency", overridden.status === 200 && overridden.json?.case?.dcaAgencyId === other?.agencyId
+  && overridden.json?.decision?.method === "override" && overridden.json?.decision?.reason === "smoke: customer asked for this agency"
+  && overridden.json?.decision?.scores?.length === agencyCount, `status=${overridden.status}`);
+const why = await req("GET", `/api/cases/${e1?.id}/allocation`, { cookie: ac });
+check("[admin] Why this DCA?: both decisions, newest first, with scores", why.status === 200 && why.json?.decisions?.length === 2
+  && why.json.decisions[0].method === "override" && why.json.decisions[1].method === "auto" && why.json.decisions[0].decidedBy?.role === "enterprise_admin"
+  && why.json.decisions[0].chosenAgencyName === other?.agencyName, `count=${why.json?.decisions?.length}`);
+const unassign = await allocate(ac, e1?.id, { mode: "unassign", reason: "smoke test" });
+check("unassign with a reason -> 200, unassigned", unassign.status === 200 && unassign.json?.case?.status === "unassigned" && unassign.json?.case?.dcaAgencyId === null,
+  `status=${unassign.status}`);
+check("unassign an unassigned case -> 409", (await allocate(ac, e1?.id, { mode: "unassign", reason: "x" })).status === 409);
+const engineLogs = (await req("GET", "/api/activity-logs?limit=50", { cookie: ac })).json?.logs ?? [];
+const e1Logs = engineLogs.filter((l) => l.entityId === e1?.id);
+check("audit: an assign row per allocation (override keeps its reason) and an unassign row",
+  e1Logs.filter((l) => l.action === "assign").length === 2 && e1Logs.some((l) => l.action === "assign" && l.newValues?.reason === "smoke: customer asked for this agency")
+  && e1Logs.some((l) => l.action === "unassign" && l.newValues?.reason === "smoke test"), `actions=${e1Logs.map((l) => l.action)}`);
+
+const batch = await req("POST", "/api/allocations/batch", { cookie: ac, body: { caseIds: [e1?.id, e2?.id, wf?.id] } });
+const batchIds = (batch.json?.allocated ?? []).map((a) => a.caseId);
+check("batch: the two unassigned cases allocated, the other case skipped", batch.status === 200 && sameIds(batchIds, [e1?.id, e2?.id])
+  && batch.json?.skipped?.length === 1 && batch.json.skipped[0].caseId === wf?.id && !!batch.json?.batchId, `status=${batch.status} body=${JSON.stringify(batch.json).slice(0, 200)}`);
+const e2Why = (await req("GET", `/api/cases/${e2?.id}/allocation`, { cookie: ac })).json?.decisions ?? [];
+check("batch decisions share the batch id", e2Why[0]?.batchId === batch.json?.batchId && e2Why[0]?.method === "auto");
+const batchLogs = (await req("GET", "/api/activity-logs?limit=20&action=batch_allocate", { cookie: ac })).json?.logs ?? [];
+check("audit: one batch summary row", batchLogs.filter((l) => l.entityId === batch.json?.batchId).length === 1);
+const emptyBatch = await req("POST", "/api/allocations/batch", { cookie: ac, body: { caseIds: [e1?.id] } });
+check("batch with nothing unassigned -> 200, nothing allocated", emptyBatch.status === 200 && emptyBatch.json?.allocated?.length === 0 && emptyBatch.json?.batchId === null,
+  `status=${emptyBatch.status}`);
+
+const recompute = await req("POST", "/api/engine/recompute", { cookie: ac });
+const summary = recompute.json?.summary;
+check("[admin] full recompute -> 200 with a summary", recompute.status === 200 && summary?.openCases > 0 && summary?.trainingCases >= 250,
+  JSON.stringify(summary ?? null));
+const recomputeLogs = (await req("GET", "/api/activity-logs?limit=5&action=recompute", { cookie: ac })).json?.logs ?? [];
+check("audit: the recompute records one row", recomputeLogs[0]?.entityType === "engine" && recomputeLogs[0]?.newValues?.openCases === summary?.openCases);
+const recomputedAgain = (await req("POST", "/api/engine/recompute", { cookie: ac })).json?.summary;
+check("a second recompute changes nothing", recomputedAgain?.probabilitiesChanged === 0 && recomputedAgain?.ranksChanged === 0, JSON.stringify(recomputedAgain ?? null));
+const LABEL = (score) => (score >= 90 ? "critical" : score >= 70 ? "high" : score >= 30 ? "medium" : "low");
+const openNow = ((await req("GET", "/api/cases", { cookie: ac })).json?.cases ?? []).filter((c) =>
+  ["unassigned", "allocated", "contacted", "negotiating", "payment_plan", "escalated", "legal_review"].includes(c.status));
+check("every open case has a probability in [0.01, 0.99], a score and the label that matches it",
+  openNow.length > 0 && openNow.every((c) => Number(c.recoveryProbability) >= 0.01 && Number(c.recoveryProbability) <= 0.99
+    && Number.isInteger(c.priorityScore) && c.priority === LABEL(c.priorityScore)),
+  openNow.filter((c) => c.priority !== LABEL(c.priorityScore)).map((c) => `${c.caseNumber}:${c.priorityScore}/${c.priority}`).join(" "));
+check("the highest open priority score is 100", Math.max(...openNow.map((c) => c.priorityScore)) === 100);
+const closedScore = (await req("GET", `/api/cases/${allCases.find(isHistory)?.id}/score`, { cookie: ac })).json?.score;
+check("score of a closed case: stored values, no explanation", closedScore?.open === false && closedScore?.probability === null);
+
 // ---------- CSV import ----------
 // scripts/fixtures/import-edge-cases.csv: UTF-8 BOM, CRLF line endings, a
 // quoted field with a comma, escaped quotes, a quoted line break, an email
@@ -648,7 +786,7 @@ check("import -> 201, 3 rows in, 5 rejected", imported.status === 201 && report?
 const rejectedLines = (report?.errors ?? []).map((e) => e.line);
 check("report lists the rejected lines 6-10", JSON.stringify(rejectedLines) === "[6,7,8,9,10]", `lines=${rejectedLines}`);
 const reason = (line) => (report?.errors ?? []).find((e) => e.line === line)?.errors?.join("; ") ?? "";
-for (const [line, word] of [[6, "original_amount"], [7, "customer_name"], [8, "priority"], [9, "due_date"], [10, "fields"]]) {
+for (const [line, word] of [[6, "original_amount"], [7, "customer_name"], [8, "risk_level"], [9, "due_date"], [10, "fields"]]) {
   check(`report: line ${line} names ${word}`, reason(line).includes(word), reason(line));
 }
 check("two customers created (the third row matches the first by email)", imported.json?.customersCreated === 2, `created=${imported.json?.customersCreated}`);
@@ -659,8 +797,10 @@ const byName = (name) => importedCases.find((c) => c?.customer?.name === name);
 const ltd = byName("Smoke Import, Ltd");
 check("quoted comma kept in the customer name", !!ltd);
 check("escaped quotes kept in the notes", ltd?.notes === 'Said "call after 5pm", then hung up', `notes=${JSON.stringify(ltd?.notes)}`);
-check("amounts and priority read", ltd?.overdueAmount === "12000.50" && ltd?.originalAmount === "15000.00" && ltd?.priority === "high",
-  `overdue=${ltd?.overdueAmount} priority=${ltd?.priority}`);
+check("amounts read", ltd?.overdueAmount === "12000.50" && ltd?.originalAmount === "15000.00", `overdue=${ltd?.overdueAmount}`);
+check("import report notes that the priority column is ignored", (imported.json?.notes ?? []).some((n) => n.includes("priority")), JSON.stringify(imported.json?.notes));
+check("imported cases are scored by the engine", importedCases.every((c) => c?.recoveryProbability !== null && Number.isInteger(c?.priorityScore)),
+  importedCases.map((c) => `${c?.recoveryProbability}/${c?.priorityScore}/${c?.priority}`).join(" "));
 const two = byName("Smoke Import Two");
 check("quoted line break kept in the notes", /Multi-line\r?\nnote inside quotes/.test(two?.notes ?? ""), `notes=${JSON.stringify(two?.notes)}`);
 const again = importedCases.find((c) => c?.notes === "matches the first customer by email");
@@ -709,6 +849,8 @@ for (const id of smokeCustomers) {
   const r = await req("DELETE", `/api/customers/${id}`, { cookie: ac });
   check("admin deletes an imported smoke customer", r.status === 200, `status=${r.status}`);
 }
+const removedAgency = await req("DELETE", `/api/dca-agencies/${paused?.id}`, { cookie: ac });
+check("admin deletes the paused smoke agency", removedAgency.status === 200, `status=${removedAgency.status}`);
 const archiveLeft = ((await req("GET", "/api/cases/archive", { cookie: ac })).json?.archived ?? []).filter((a) => smokeCases.includes(a.caseId));
 check("deleting a case removes its archive row", archiveLeft.length === 0, `left=${archiveLeft.length}`);
 
