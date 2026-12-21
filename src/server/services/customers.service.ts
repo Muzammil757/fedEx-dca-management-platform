@@ -54,6 +54,7 @@ export async function createCustomer(
         pincode: input.pincode || null,
         creditScore: input.creditScore ?? null,
         riskLevel: input.riskLevel || null,
+        segment: input.segment ?? "consumer",
         notes: input.notes || null,
         createdBy: admin.id,
       },
@@ -73,6 +74,7 @@ export async function createCustomer(
           email: newCustomer.email,
           phone: newCustomer.phone,
           riskLevel: newCustomer.riskLevel,
+          segment: newCustomer.segment,
         },
       },
       tx
@@ -119,6 +121,7 @@ export async function updateCustomer(
           email: existingCustomer.email,
           phone: existingCustomer.phone,
           riskLevel: existingCustomer.riskLevel,
+          segment: existingCustomer.segment,
         },
         newValues: updateData,
       },
