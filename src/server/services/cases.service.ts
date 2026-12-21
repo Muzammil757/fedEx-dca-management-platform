@@ -1,10 +1,8 @@
 import { db } from "@/lib/db";
 import type { NewCase } from "@/lib/db/schema";
-import { isOpenStatus, stageFor } from "@/lib/workflow/case-workflow";
 import {
   badRequest,
   forbidden,
-  invalidTransition,
   notFound,
 } from "@/server/errors";
 import {
@@ -17,7 +15,6 @@ import {
   updateCaseById,
 } from "@/server/repositories/cases.repository";
 import { findCustomerById } from "@/server/repositories/customers.repository";
-import { findAgencyById } from "@/server/repositories/dca-agencies.repository";
 import { deleteArchiveRowsForCase } from "@/server/repositories/archive.repository";
 import { scoped } from "@/server/repositories/scope";
 import {
@@ -29,6 +26,7 @@ import {
 import { isDcaUser, type AuthUser } from "./auth.service";
 import { recordActivity, type ActivityAction } from "./audit.service";
 import { toCaseDto } from "./mappers";
+import { rerankAfterCommit, scoreCasesInTx } from "./scoring.service";
 
 // ============================================
 // HELPERS
@@ -64,38 +62,29 @@ export async function getCase(user: AuthUser, id: string) {
 // ============================================
 // CREATE (admin): for the admin's own enterprise, with its own customer
 // ============================================
+// New cases start unassigned (allocation: POST /api/cases/:id/allocate).
+// The engine scores the case in the same transaction and re-ranks the
+// enterprise's open cases right after commit.
 export async function createCase(admin: AuthUser, input: CreateCaseInput) {
   const scope = scoped(admin);
   if (!(await findCustomerById(scope, input.customerId))) {
     throw badRequest("Customer not found");
   }
-  if (
-    input.dcaAgencyId &&
-    !(await findAgencyById(scope, input.dcaAgencyId))
-  ) {
-    throw badRequest("DCA agency not found");
-  }
 
   const caseNumber = generateCaseNumber();
-  const isAssigned = Boolean(input.dcaAgencyId);
-  const initialStatus = isAssigned ? "allocated" : "unassigned";
 
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const newCase = await insertCase(
       {
         caseNumber,
         enterpriseOrgId: admin.orgId,
         customerId: input.customerId,
-        dcaAgencyId: input.dcaAgencyId || null,
-        assignedBy: isAssigned ? admin.id : null,
-        assignedAt: isAssigned ? new Date() : null,
         originalAmount: input.originalAmount,
         overdueAmount: input.overdueAmount,
         paidAmount: "0",
         interestRate: input.interestRate ?? null,
         penaltyAmount: input.penaltyAmount ?? null,
-        status: initialStatus,
-        priority: input.priority || "medium",
+        status: "unassigned",
         agingDays: input.agingDays || 0,
         dueDate: input.dueDate || null,
         slaDeadline: input.slaDeadline ?? null,
@@ -106,6 +95,7 @@ export async function createCase(admin: AuthUser, input: CreateCaseInput) {
       },
       tx
     );
+    const probability = (await scoreCasesInTx(admin.orgId, [newCase.id], tx)).get(newCase.id);
 
     await recordActivity(
       {
@@ -118,39 +108,27 @@ export async function createCase(admin: AuthUser, input: CreateCaseInput) {
         newValues: {
           caseNumber,
           customerId: input.customerId,
-          dcaAgencyId: input.dcaAgencyId,
           originalAmount: input.originalAmount,
           overdueAmount: input.overdueAmount,
-          status: initialStatus,
-          priority: input.priority,
+          status: "unassigned",
+          recoveryProbability: probability,
         },
       },
       tx
     );
 
-    if (isAssigned) {
-      await recordActivity(
-        {
-          user: admin,
-          action: "assign",
-          entityType: "case",
-          entityId: newCase.id,
-          entityName: caseNumber,
-          description: `Assigned case ${caseNumber} to DCA`,
-          newValues: { dcaAgencyId: input.dcaAgencyId },
-        },
-        tx
-      );
-    }
-
     return newCase;
   });
+
+  await rerankAfterCommit(admin.orgId);
+  return (await findCaseById(scope, created.id)) ?? created;
 }
 
 // ============================================
-// UPDATE (admin: case fields and allocation; DCA: own cases, nextFollowUp and
-// notes only). The status, paid amount and contact fields are not editable
-// here (see validation/cases.ts). Allocation rules: docs/PLAN.md section 6.
+// UPDATE (admin: case fields; DCA: own cases, nextFollowUp and notes only).
+// The status, paid amount, contact fields, priority and agency are not
+// editable here (see validation/cases.ts); allocation is in
+// allocation.service.ts.
 // ============================================
 export async function updateCase(
   user: AuthUser,
@@ -189,48 +167,9 @@ export async function updateCase(
       throw badRequest("The overdue amount cannot be less than the amount already paid");
     }
 
-    const assignmentChanged =
-      input.dcaAgencyId !== undefined &&
-      input.dcaAgencyId !== existingCase.dcaAgencyId;
-
-    if (assignmentChanged) {
-      if (!isOpenStatus(existingCase.status)) {
-        throw invalidTransition(
-          `A ${existingCase.status} case cannot be allocated`
-        );
-      }
-      // A new agency starts without an agent; the old agency's agent loses it.
-      updateData.assignedAgentId = null;
-      if (input.dcaAgencyId) {
-        if (!(await findAgencyById(scope, input.dcaAgencyId))) {
-          throw badRequest("DCA agency not found");
-        }
-        // The new agency has to make first contact again.
-        updateData.assignedBy = user.id;
-        updateData.assignedAt = new Date();
-        updateData.status = "allocated";
-      } else {
-        if (existingCase.status !== "allocated") {
-          throw invalidTransition(
-            "Only an allocated case without contact can be unassigned"
-          );
-        }
-        updateData.assignedBy = null;
-        updateData.assignedAt = null;
-        updateData.status = "unassigned";
-      }
-      updateData.stage = stageFor(updateData.status, existingCase.stage);
-      updateData.isEscalated = false;
-    }
-
     let action: ActivityAction = "update";
     let description = `Updated case: ${existingCase.caseNumber}`;
-    if (assignmentChanged) {
-      action = input.dcaAgencyId ? "assign" : "unassign";
-      description = input.dcaAgencyId
-        ? `Assigned case ${existingCase.caseNumber} to DCA`
-        : `Unassigned case ${existingCase.caseNumber}`;
-    } else if (
+    if (
       input.isPaused !== undefined &&
       input.isPaused !== existingCase.isPaused
     ) {
