@@ -49,6 +49,7 @@ import {
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
 import { useAuth } from "@/lib/auth/auth-context";
+import { probabilityPercent } from "@/components/cases/engine-panels";
 
 // Initial empty state - populated from backend
 type InsightCase = {
@@ -87,18 +88,21 @@ function computeAiSummary(data: ReturnType<typeof useAppData>["data"]) {
     };
   }
   
-  const cases = data.cases;
-  const highConfidence = cases.filter(c => (c.aiProbability ?? 0) >= 80).length;
-  const mediumConfidence = cases.filter(c => (c.aiProbability ?? 0) >= 50 && (c.aiProbability ?? 0) < 80).length;
-  const lowConfidence = cases.filter(c => (c.aiProbability ?? 0) < 50).length;
+  // The engine's recovery probability (0–100); cases it has not scored
+  // are left out.
+  const cases = data.cases
+    .map(c => ({ c, p: probabilityPercent(c.recoveryProbability) }))
+    .filter((x): x is { c: typeof x.c; p: number } => x.p !== null);
+  const highConfidence = cases.filter(x => x.p >= 80).length;
+  const mediumConfidence = cases.filter(x => x.p >= 50 && x.p < 80).length;
+  const lowConfidence = cases.filter(x => x.p < 50).length;
   
-  const totalProb = cases.reduce((sum, c) => sum + (c.aiProbability ?? 50), 0);
+  const totalProb = cases.reduce((sum, x) => sum + x.p, 0);
   const avgRecoveryProb = cases.length > 0 ? totalProb / cases.length : 0;
   
   // Predicted recovery based on probability-weighted amounts
-  const predictedRecovery = cases.reduce((sum, c) => {
-    const prob = (c.aiProbability ?? 50) / 100;
-    return sum + parseFloat(c.overdueAmount || "0") * prob;
+  const predictedRecovery = cases.reduce((sum, x) => {
+    return sum + parseFloat(x.c.overdueAmount || "0") * (x.p / 100);
   }, 0) / 1000000; // in millions
   
   return {
@@ -121,12 +125,13 @@ function computeAiInsightState(data: ReturnType<typeof useAppData>["data"]) {
     };
   }
   
-  const lowConfidenceCases = data.cases.filter(c => (c.aiProbability ?? 50) < 50);
+  const scored = data.cases.filter(c => probabilityPercent(c.recoveryProbability) !== null);
+  const lowConfidenceCases = scored.filter(c => probabilityPercent(c.recoveryProbability)! < 50);
   const lowConfidenceAmount = lowConfidenceCases.reduce((sum, c) => sum + parseFloat(c.overdueAmount || "0"), 0);
   const criticalCases = data.cases.filter(c => c.priority === "critical" || c.slaStatus === "breached");
   
-  const avgProb = data.cases.length > 0 
-    ? data.cases.reduce((sum, c) => sum + (c.aiProbability ?? 50), 0) / data.cases.length 
+  const avgProb = scored.length > 0 
+    ? scored.reduce((sum, c) => sum + probabilityPercent(c.recoveryProbability)!, 0) / scored.length 
     : 0;
   
   if (lowConfidenceCases.length > 0 && lowConfidenceAmount > 100000) {
@@ -257,14 +262,15 @@ export default function IntelligencePage() {
   // Transform backend data when available
   useEffect(() => {
     if (data?.cases && data.cases.length > 0) {
-      const transformedCases: InsightCase[] = data.cases.map(c => ({
+      // Cases the engine has scored, with its recovery probability.
+      const transformedCases: InsightCase[] = data.cases.filter(c => c.recoveryProbability !== null).map(c => ({
         id: c.caseNumber,
         customer: c.customer?.name || "Unknown",
         customerEmail: c.customer?.email || "",
         customerPhone: c.customer?.phone || "",
         amount: parseFloat(c.overdueAmount),
-        prob: c.aiProbability ?? Math.floor(Math.random() * 40 + 40),
-        importance: getImportanceFromProbability(c.aiProbability ?? 50),
+        prob: probabilityPercent(c.recoveryProbability) ?? 0,
+        importance: getImportanceFromProbability(probabilityPercent(c.recoveryProbability) ?? 0),
         riskFactors: c.customer?.riskLevel 
           ? [{ factor: `Risk level: ${c.customer.riskLevel}`, severity: c.customer.riskLevel === "critical" ? "critical" : c.customer.riskLevel === "high" ? "high" : "medium" }]
           : [{ factor: "Standard risk", severity: "low" as const }],

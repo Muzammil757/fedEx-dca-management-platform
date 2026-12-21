@@ -57,6 +57,7 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
+import { probabilityPercent } from "@/components/cases/engine-panels";
 import { useAuth } from "@/lib/auth/auth-context";
 
 // Format currency helper
@@ -315,10 +316,12 @@ function computeKpiBreakdowns(data: ReturnType<typeof useAppData>["data"]): Reco
   if (casesByAmount["20k_50k"].length > 0) overdueBreakdown.push({ label: "₹20K - ₹50K", value: formatAmount(sumAmount(casesByAmount["20k_50k"])) });
   if (casesByAmount.under20k.length > 0) overdueBreakdown.push({ label: "< ₹20K", value: formatAmount(sumAmount(casesByAmount.under20k)) });
   
-  // Expected recoveries by probability
-  const highProbCases = data.cases?.filter(c => (c.aiProbability ?? 0) >= 80) || [];
-  const medProbCases = data.cases?.filter(c => (c.aiProbability ?? 0) >= 50 && (c.aiProbability ?? 0) < 80) || [];
-  const lowProbCases = data.cases?.filter(c => (c.aiProbability ?? 0) < 50) || [];
+  // Expected recoveries by the engine's recovery probability (cases it has
+  // not scored are left out)
+  const probOf = (c: (typeof data.cases)[number]) => probabilityPercent(c.recoveryProbability);
+  const highProbCases = data.cases?.filter(c => (probOf(c) ?? -1) >= 80) || [];
+  const medProbCases = data.cases?.filter(c => { const p = probOf(c); return p !== null && p >= 50 && p < 80; }) || [];
+  const lowProbCases = data.cases?.filter(c => { const p = probOf(c); return p !== null && p < 50; }) || [];
   
   const totalRecovered = data.dashboardMetrics?.totalRecovered || 0;
   
