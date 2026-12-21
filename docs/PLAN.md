@@ -282,7 +282,13 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 **Phase 4 progress (21 Dec 2026):**
 - Steps 1–3 are done: the decisions are recorded (`4d0d711`), Vitest is set up (`c64ca29`), and migration `0003` is in (`2568f5e`).
 - Migration `0003` is applied to dev.
-- Next is step 4: the pure engine modules in `src/server/engine/`.
+- Step 4 is done: the pure engine modules (`segments`, `model`, `probability`, `priority`, `allocation`) are in `src/server/engine/`.
+- Step 5 is done: 39 Vitest tests cover the 5.5 list.
+- Step 6 is done: `scoring.service.ts` updates the probability inside the create, import, contact, payment and allocation transactions and re-ranks after commit. `POST /api/engine/recompute`, `npm run engine:recompute` and `GET /api/cases/:id/score` are in.
+- Step 7 is done: `POST /api/cases/:id/allocate` (`auto`, `override`, `unassign`), `POST /api/allocations/batch` and `GET /api/cases/:id/allocation` are in. `PATCH` and create no longer take `priority` or `dcaAgencyId`. Agencies take `maxActiveCases` and `specializations`; customers take `segment`.
+- Step 8 is done: the seed adds Northstar Collections and 250 historical cases, then runs a full recompute. It is applied to dev and is idempotent.
+- `npm run smoke` covers every new endpoint, including tenant isolation.
+- Stop 2: all APIs and the seed are in. Next is the UI: allocation dialog, "Why this DCA?" panel, probability explanation, and engine values replacing `aiProbability`.
 
 ### Phase 5: SLA and automation — `v0.7.0`
 
