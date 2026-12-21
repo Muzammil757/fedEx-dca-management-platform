@@ -138,6 +138,7 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
           city: row.city ?? null,
           state: row.state ?? null,
           riskLevel: row.risk_level ?? null,
+          segment: row.segment ?? "consumer",
           createdBy: admin.id,
         },
       });

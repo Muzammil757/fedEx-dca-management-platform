@@ -27,21 +27,22 @@ import {
 } from "@/components/ui/table";
 import { caseApi, type ImportReport } from "@/lib/data/case-api";
 import {
-  IMPORT_COLUMNS,
   IMPORT_MAX_BYTES,
   IMPORT_MAX_ROWS,
   IMPORT_REQUIRED_COLUMNS,
+  IMPORT_TEMPLATE_COLUMNS,
 } from "@/lib/import/columns";
 import { FormError, ListState, formatDateTime } from "./case-display";
 
 // Two example rows: a quoted name with a comma, and the minimum columns.
+// In IMPORT_TEMPLATE_COLUMNS order.
 const TEMPLATE_ROWS = [
-  ['"Acme Traders, Pvt Ltd"', "accounts@acme.example", "+91 98000 00000", "Mumbai", "MH", "medium", "150000", "125000.50", "2026-09-30", "high", '"Asked for a call back, after 5pm"'],
-  ["Ravi Kumar", "", "", "", "", "", "20000", "20000", "", "", ""],
+  ['"Acme Traders, Pvt Ltd"', "accounts@acme.example", "+91 98000 00000", "Mumbai", "MH", "medium", "commercial", "150000", "125000.50", "2026-09-30", '"Asked for a call back, after 5pm"'],
+  ["Ravi Kumar", "", "", "", "", "", "", "20000", "20000", "", ""],
 ];
 
 function downloadTemplate() {
-  const csv = [IMPORT_COLUMNS.join(","), ...TEMPLATE_ROWS.map((r) => r.join(","))].join("\r\n") + "\r\n";
+  const csv = [IMPORT_TEMPLATE_COLUMNS.join(","), ...TEMPLATE_ROWS.map((r) => r.join(","))].join("\r\n") + "\r\n";
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   const a = document.createElement("a");
   a.href = url;
@@ -124,7 +125,8 @@ export function ImportCasesDialog({
           </DialogTitle>
           <DialogDescription>
             Up to {IMPORT_MAX_ROWS} rows and 1 MB per file. Required columns: {IMPORT_REQUIRED_COLUMNS.join(", ")}.
-            Customers are matched by email; imported cases start unassigned. Valid rows are imported and
+            Customers are matched by email (segment, consumer or commercial, applies to new customers); imported
+            cases start unassigned and the engine sets their priority. Valid rows are imported and
             invalid rows are listed with the reason.
           </DialogDescription>
         </DialogHeader>

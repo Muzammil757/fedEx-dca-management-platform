@@ -818,6 +818,16 @@ smokeCases.push(...(reimport.json?.caseIds ?? []));
 const reCase = (await req("GET", `/api/cases/${reimport.json?.caseIds?.[0]}`, { cookie: ac })).json?.case;
 check("existing customer matched by email from the database", reimport.status === 201 && reimport.json?.customersCreated === 0 && reCase?.customerId === two?.customerId,
   `status=${reimport.status} created=${reimport.json?.customersCreated}`);
+const segmentImport = await upload(ac, "segment.csv",
+  "customer_name,customer_email,segment,original_amount,overdue_amount\nSmoke Segment,smoke-segment@example.test,commercial,10,10\nSmoke Bad Segment,,retail,10,10\n");
+smokeCases.push(...(segmentImport.json?.caseIds ?? []));
+const segmentCase = (await req("GET", `/api/cases/${segmentImport.json?.caseIds?.[0]}`, { cookie: ac })).json?.case;
+if (segmentCase?.customerId) smokeCustomers.push(segmentCase.customerId);
+const segmentCustomer = (await req("GET", `/api/customers/${segmentCase?.customerId}`, { cookie: ac })).json?.customer;
+check("import: the segment column sets a new customer's segment; an unknown segment is rejected",
+  segmentImport.status === 201 && segmentImport.json?.batch?.rowsOk === 1 && segmentCustomer?.segment === "commercial"
+  && (segmentImport.json?.batch?.errors?.[0]?.errors ?? []).some((e) => e.includes("segment")),
+  `status=${segmentImport.status} segment=${segmentCustomer?.segment} errors=${JSON.stringify(segmentImport.json?.batch?.errors)}`);
 const batches = await req("GET", "/api/import-batches", { cookie: ac });
 check("[admin] import history includes the report", batches.status === 200 && batches.json?.batches?.some((b) => b.id === report?.id && b.errors.length === 5));
 for (const [label, cookie] of [["manager A", mgrA.cookie], ["agent A1", agentA1.cookie]]) {

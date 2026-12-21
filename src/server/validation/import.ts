@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { customerSegmentEnum } from "@/lib/db/schema";
 
 export {
   IMPORT_COLUMNS,
@@ -21,6 +22,8 @@ export const importRowSchema = z.object({
   city: z.string().max(100).optional(),
   state: z.string().max(100).optional(),
   risk_level: z.enum(["low", "medium", "high", "critical"], { error: "must be low, medium, high or critical" }).optional(),
+  // A new customer's segment (default consumer); existing customers keep theirs.
+  segment: z.enum(customerSegmentEnum.enumValues, { error: "must be consumer or commercial" }).optional(),
   original_amount: amount,
   overdue_amount: amount,
   due_date: z.iso.date("must be a date as YYYY-MM-DD").optional(),

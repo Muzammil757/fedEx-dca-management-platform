@@ -9,12 +9,17 @@ export const IMPORT_COLUMNS = [
   "city",
   "state",
   "risk_level",
+  "segment",
   "original_amount",
   "overdue_amount",
   "due_date",
   "priority",
   "notes",
 ] as const;
+
+// The template leaves out columns the import accepts but ignores
+// (priority: the engine computes it).
+export const IMPORT_TEMPLATE_COLUMNS = IMPORT_COLUMNS.filter((column) => column !== "priority");
 
 export const IMPORT_REQUIRED_COLUMNS = ["customer_name", "original_amount", "overdue_amount"] as const;
 
