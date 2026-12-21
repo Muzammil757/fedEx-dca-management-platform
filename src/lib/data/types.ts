@@ -295,8 +295,6 @@ export interface CreateCaseInput {
   customerId: string;
   originalAmount: number;
   overdueAmount: number;
-  priority?: CasePriority;
-  dcaAgencyId?: string;
   dueDate?: string;
   notes?: string;
 }

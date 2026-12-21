@@ -5,18 +5,26 @@ import Link from "next/link";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
   ListState,
-  PRIORITY_STYLES,
   StatusBadge,
   formatDate,
   formatMoney,
   outstandingOf,
 } from "@/components/cases/case-display";
 import { AssignAgentControl } from "@/components/cases/assign-agent";
+import {
+  AllocationDialog,
+  BatchResultsDialog,
+  PriorityBadge,
+  ProbabilityMeter,
+  formatProbability,
+  probabilityPercent,
+} from "@/components/cases/engine-panels";
 import { ImportCasesDialog } from "@/components/cases/import-dialog";
 import { StatusActionButtons, StatusSelect } from "@/components/cases/status-actions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -65,10 +73,11 @@ import {
   ExternalLink,
   Clock,
   FileUp,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth-context";
-import { caseApi } from "@/lib/data/case-api";
+import { caseApi, type BatchReport } from "@/lib/data/case-api";
 import { useAppData } from "@/lib/data/app-data-context";
 import type { ArchivedCase, Case } from "@/lib/data/types";
 import { canAllocate, type WorkflowActor } from "@/lib/workflow/case-workflow";
@@ -95,18 +104,21 @@ type CaseItem = {
   overdueAmount: number;
   agingDays: number;
   dca: string;
-  aiProbability: number;
+  // Engine values: recovery probability 0–100 and priority score 0–100,
+  // null until the case is scored.
+  probability: number | null;
   priority: "critical" | "high" | "medium" | "low";
+  priorityScore: number | null;
   slaStatus: string;
 };
 
-type SortKey = "overdueAmount" | "agingDays" | "priority" | "aiProbability";
+type SortKey = "overdueAmount" | "agingDays" | "priority" | "probability";
 type SortDirection = "asc" | "desc";
 
 const ITEMS_PER_PAGE = 5;
 
 export default function CasesPage() {
-  const { data, isLoading, refresh, createCase, updateCase } = useAppData();
+  const { data, isLoading, refresh, createCase } = useAppData();
   const { user } = useAuth();
   const actor: WorkflowActor | null = user
     ? { id: user.id, role: user.role, agencyId: user.agencyId ?? null }
@@ -122,8 +134,11 @@ export default function CasesPage() {
   const [sortConfig, setSortConfig] = useState<{ key: SortKey; direction: SortDirection } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [isAllocationDialogOpen, setIsAllocationDialogOpen] = useState(false);
-  const [selectedDcaId, setSelectedDcaId] = useState<string | null>(null);
-  const [isAllocating, setIsAllocating] = useState(false);
+
+  // Batch auto-allocation (admin): cases ticked in the table, and the report.
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
+  const [batchRunning, setBatchRunning] = useState<"all" | "selected" | null>(null);
+  const [batchReport, setBatchReport] = useState<BatchReport | null>(null);
 
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
 
@@ -134,8 +149,6 @@ export default function CasesPage() {
     customerId: "",
     originalAmount: "",
     overdueAmount: "",
-    priority: "medium" as "low" | "medium" | "high" | "critical",
-    dcaAgencyId: "",
     notes: "",
   });
 
@@ -164,8 +177,9 @@ export default function CasesPage() {
         overdueAmount: parseFloat(c.overdueAmount),
         agingDays: c.agingDays,
         dca: c.dcaAgency?.agencyName || "Unassigned",
-        aiProbability: c.aiProbability ?? Math.floor(Math.random() * 40 + 50),
+        probability: probabilityPercent(c.recoveryProbability),
         priority: c.priority,
+        priorityScore: c.priorityScore,
         slaStatus: c.slaStatus?.toLowerCase().replace("_", "-") || "on-track",
       })),
     [data?.cases]
@@ -173,20 +187,6 @@ export default function CasesPage() {
 
   const selectedCase: Case | null =
     data?.cases.find((c) => c.id === selectedCaseId) ?? data?.cases[0] ?? null;
-
-  // Agencies the admin can allocate to
-  const activeDcaPartners = useMemo(
-    () =>
-      (data?.dcaAgencies ?? [])
-        .filter((d) => d.status === "active")
-        .map((d) => ({
-          id: d.id,
-          name: d.agencyName,
-          rate: parseInt(d.performanceTarget) || 75,
-          specialisation: d.specialization || "General Collections",
-        })),
-    [data?.dcaAgencies]
-  );
 
   // Filter and sort cases
   const filteredAndSortedCases = useMemo(() => {
@@ -208,13 +208,13 @@ export default function CasesPage() {
       filtered = filtered.filter((c) => c.slaStatus === slaFilter);
     }
     if (sortConfig) {
+      // Unscored cases (null) sort as -1, so they come last when descending.
       filtered.sort((a, b) => {
-        let aVal: number = a[sortConfig.key] as number;
-        let bVal: number = b[sortConfig.key] as number;
+        let aVal: number = (a[sortConfig.key] as number | null) ?? -1;
+        let bVal: number = (b[sortConfig.key] as number | null) ?? -1;
         if (sortConfig.key === "priority") {
-          const priorityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
-          aVal = priorityOrder[a.priority];
-          bVal = priorityOrder[b.priority];
+          aVal = a.priorityScore ?? -1;
+          bVal = b.priorityScore ?? -1;
         }
         return sortConfig.direction === "asc" ? aVal - bVal : bVal - aVal;
       });
@@ -244,15 +244,16 @@ export default function CasesPage() {
 
   // Export to CSV
   const exportToCSV = () => {
-    const headers = ["Case ID", "Customer", "Amount", "Aging Days", "DCA", "AI Probability", "Priority", "SLA Status", "Case Status"];
+    const headers = ["Case ID", "Customer", "Amount", "Aging Days", "DCA", "Recovery Probability", "Priority", "Priority Score", "SLA Status", "Case Status"];
     const rows = filteredAndSortedCases.map((c) => [
       c.id,
       `"${c.customer.replace(/"/g, '""')}"`,
       c.overdueAmount,
       c.agingDays,
       `"${c.dca.replace(/"/g, '""')}"`,
-      `${c.aiProbability}%`,
+      c.probability === null ? "" : `${c.probability}%`,
       c.priority,
+      c.priorityScore ?? "",
       c.slaStatus,
       c.raw.status,
     ]);
@@ -275,23 +276,40 @@ export default function CasesPage() {
     await refresh();
   }, [refresh]);
 
-  // Allocation (admin): PATCH dcaAgencyId; the server resets the status to
-  // allocated and clears the agent.
-  const handleConfirmAllocation = async () => {
-    if (!selectedCase || !selectedDcaId) return;
-    const agency = activeDcaPartners.find((d) => d.id === selectedDcaId);
-    setIsAllocating(true);
-    const result = await updateCase(selectedCase.id, { dcaAgencyId: selectedDcaId });
-    setIsAllocating(false);
-
-    if (result.success) {
-      toast.success(`${selectedCase.caseNumber} allocated to ${agency?.name ?? "the agency"}`);
-      setIsAllocationDialogOpen(false);
-      setSelectedDcaId(null);
-    } else {
-      toast.error("Could not allocate the case", { description: result.error });
+  // Batch auto-allocation (admin): every unassigned case, or the ticked
+  // ones (cases that are not unassigned are skipped by the server).
+  const unassignedCount = cases.filter((c) => c.raw.status === "unassigned").length;
+  const runBatch = async (which: "all" | "selected") => {
+    setBatchRunning(which);
+    const result = await caseApi.batchAllocate(which === "selected" ? [...checkedIds] : undefined);
+    setBatchRunning(null);
+    if (!result.ok) {
+      toast.error("Auto-allocation failed", { description: result.error });
+      return;
     }
+    setBatchReport(result.data);
+    setCheckedIds(new Set());
+    await refresh();
   };
+
+  const toggleChecked = (id: string) =>
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const pageIds = paginatedCases.map((c) => c.raw.id);
+  const pageChecked = pageIds.length > 0 && pageIds.every((id) => checkedIds.has(id));
+  const togglePage = () =>
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (pageChecked) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
 
   const handleCreateCase = async () => {
     if (!createForm.customerId) {
@@ -308,8 +326,6 @@ export default function CasesPage() {
       customerId: createForm.customerId,
       originalAmount: parseFloat(createForm.originalAmount),
       overdueAmount: parseFloat(createForm.overdueAmount),
-      priority: createForm.priority,
-      dcaAgencyId: createForm.dcaAgencyId || undefined,
       notes: createForm.notes || undefined,
     });
     setIsCreating(false);
@@ -323,8 +339,6 @@ export default function CasesPage() {
         customerId: "",
         originalAmount: "",
         overdueAmount: "",
-        priority: "medium",
-        dcaAgencyId: "",
         notes: "",
       });
     } else {
@@ -374,6 +388,15 @@ export default function CasesPage() {
           <div className="flex gap-3">
             {isAdmin && (
               <>
+                <Button
+                  variant="outline"
+                  onClick={() => runBatch("all")}
+                  disabled={!!batchRunning || unassignedCount === 0}
+                  title={unassignedCount === 0 ? "No unassigned cases" : "Allocate every unassigned case to its best-fit agency"}
+                >
+                  <Sparkles className="mr-2 h-4 w-4" />
+                  {batchRunning === "all" ? "Allocating..." : `Auto-allocate unassigned (${unassignedCount})`}
+                </Button>
                 <Button className="bg-primary hover:bg-primary/90" onClick={() => setIsCreateDialogOpen(true)}>
                   <Plus className="mr-2 h-4 w-4" />
                   Create Case
@@ -443,6 +466,24 @@ export default function CasesPage() {
           </div>
         </div>
 
+        {isAdmin && checkedIds.size > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3">
+            <p className="text-sm">
+              <span className="font-semibold">{checkedIds.size}</span> case{checkedIds.size === 1 ? "" : "s"} selected.{" "}
+              <span className="text-muted-foreground">Only unassigned ones are auto-allocated; the rest are skipped.</span>
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setCheckedIds(new Set())} disabled={!!batchRunning}>
+                Clear
+              </Button>
+              <Button size="sm" onClick={() => runBatch("selected")} disabled={!!batchRunning}>
+                <Sparkles className="mr-1 h-4 w-4" />
+                {batchRunning === "selected" ? "Allocating..." : "Auto-allocate selected"}
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 p-4" style={{ backgroundColor: "#76ABDF" }}>
           <Card className="xl:col-span-2 bg-white border-border shadow-sm overflow-hidden">
             <CardHeader className="border-b border-border bg-secondary/10 pb-4">
@@ -460,6 +501,11 @@ export default function CasesPage() {
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow className="border-border hover:bg-transparent">
+                    {isAdmin && (
+                      <TableHead className="w-8 py-4">
+                        <Checkbox checked={pageChecked} onCheckedChange={togglePage} aria-label="Select the cases on this page" />
+                      </TableHead>
+                    )}
                     <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Case ID</TableHead>
                     <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Customer</TableHead>
                     <TableHead
@@ -481,10 +527,11 @@ export default function CasesPage() {
                     <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Agency</TableHead>
                     <TableHead
                       className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-center cursor-pointer hover:text-primary"
-                      onClick={() => handleSort("aiProbability")}
+                      onClick={() => handleSort("probability")}
+                      title="Engine's chance of recovery"
                     >
                       <span className="flex items-center justify-center">
-                        AI Prob. {getSortIcon("aiProbability")}
+                        Recovery {getSortIcon("probability")}
                       </span>
                     </TableHead>
                     <TableHead
@@ -503,14 +550,14 @@ export default function CasesPage() {
                   {tableLoading &&
                     Array.from({ length: ITEMS_PER_PAGE }, (_, i) => (
                       <TableRow key={`loading-${i}`} className="border-border">
-                        <TableCell colSpan={9} className="py-3">
+                        <TableCell colSpan={isAdmin ? 10 : 9} className="py-3">
                           <Skeleton className="h-8 w-full" />
                         </TableCell>
                       </TableRow>
                     ))}
                   {!tableLoading && paginatedCases.length === 0 && (
                     <TableRow className="border-border hover:bg-transparent">
-                      <TableCell colSpan={9} className="py-12 text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={isAdmin ? 10 : 9} className="py-12 text-center text-sm text-muted-foreground">
                         {cases.length === 0
                           ? user?.role === "dca_agent"
                             ? "No cases are assigned to you yet."
@@ -529,6 +576,15 @@ export default function CasesPage() {
                         className={`border-border cursor-pointer transition-colors hover:bg-slate-50 ${isSelected ? "bg-sky-50/50" : ""}`}
                         onClick={() => setSelectedCaseId(caseItem.raw.id)}
                       >
+                        {isAdmin && (
+                          <TableCell className="py-4" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={checkedIds.has(caseItem.raw.id)}
+                              onCheckedChange={() => toggleChecked(caseItem.raw.id)}
+                              aria-label={`Select ${caseItem.id}`}
+                            />
+                          </TableCell>
+                        )}
                         <TableCell className="font-bold text-primary py-4 text-xs">
                           <Link
                             href={`/cases/${caseItem.raw.id}`}
@@ -549,19 +605,10 @@ export default function CasesPage() {
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground font-semibold py-4">{caseItem.dca}</TableCell>
                         <TableCell className="text-center py-4">
-                          <div className="flex flex-col items-center gap-1">
-                            <span className={`text-[10px] font-bold ${caseItem.aiProbability > 70 ? "text-emerald-600" : "text-amber-600"}`}>
-                              {caseItem.aiProbability}%
-                            </span>
-                            <div className="w-10 h-1 bg-slate-100 rounded-full overflow-hidden">
-                              <div className={`h-full ${caseItem.aiProbability > 70 ? "bg-emerald-500" : "bg-amber-500"}`} style={{ width: `${caseItem.aiProbability}%` }} />
-                            </div>
-                          </div>
+                          <ProbabilityMeter value={caseItem.raw.recoveryProbability} />
                         </TableCell>
                         <TableCell className="text-center py-4">
-                          <Badge variant="outline" className={`text-[9px] font-bold uppercase tracking-tighter ${PRIORITY_STYLES[caseItem.priority]}`}>
-                            {caseItem.priority}
-                          </Badge>
+                          <PriorityBadge priority={caseItem.priority} score={caseItem.priorityScore} />
                         </TableCell>
                         <TableCell className="text-center py-4">
                           <Badge variant="outline" className={`text-[9px] font-bold uppercase tracking-tighter ${sla.style}`}>
@@ -651,10 +698,7 @@ export default function CasesPage() {
                   <SelectedCasePanel
                     c={selectedCase}
                     showAllocate={showAllocate}
-                    onAllocate={() => {
-                      setSelectedDcaId(selectedCase.dcaAgencyId);
-                      setIsAllocationDialogOpen(true);
-                    }}
+                    onAllocate={() => setIsAllocationDialogOpen(true)}
                     onChanged={onCaseChanged}
                   />
                 )}
@@ -748,88 +792,16 @@ export default function CasesPage() {
           </CardContent>
         </Card>
 
-        {/* Allocation Dialog (admin) */}
-        <Dialog open={isAllocationDialogOpen} onOpenChange={(open) => !isAllocating && setIsAllocationDialogOpen(open)}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle className="text-lg font-bold flex items-center gap-2">
-                <UserPlus className="h-5 w-5 text-primary" />
-                Allocate Case to DCA
-              </DialogTitle>
-              {selectedCase?.dcaAgencyId && (
-                <DialogDescription>
-                  Moving the case to another agency resets its status to Allocated and removes its agent.
-                </DialogDescription>
-              )}
-            </DialogHeader>
-            {selectedCase && (
-              <div className="space-y-4">
-                <div className="p-4 rounded-lg bg-slate-50 border border-border/50">
-                  <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Case Details</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Detail label="Case ID" value={selectedCase.caseNumber} tone="text-primary" />
-                    <Detail label="Customer" value={selectedCase.customer?.name ?? "—"} />
-                    <Detail label="Outstanding" value={formatMoney(outstandingOf(selectedCase))} tone="text-rose-600" />
-                    <Detail label="Current DCA" value={selectedCase.dcaAgency?.agencyName ?? "Unassigned"} />
-                  </div>
-                </div>
-
-                <div>
-                  <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">Select DCA Partner</p>
-                  {activeDcaPartners.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No active agencies.</p>
-                  ) : (
-                    <div className="space-y-2 max-h-[250px] overflow-y-auto">
-                      {activeDcaPartners.map((dca) => {
-                        const isCurrent = dca.id === selectedCase.dcaAgencyId;
-                        const isChosen = dca.id === selectedDcaId;
-                        return (
-                          <button
-                            type="button"
-                            key={dca.id}
-                            disabled={isCurrent}
-                            onClick={() => setSelectedDcaId(dca.id)}
-                            className={`flex w-full items-center justify-between p-3 rounded-lg border text-left transition-all group ${
-                              isChosen && !isCurrent
-                                ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                                : "border-border/50 hover:border-primary/30 hover:bg-primary/[0.02]"
-                            } disabled:cursor-not-allowed disabled:opacity-60`}
-                          >
-                            <div>
-                              <p className="text-sm font-bold text-foreground group-hover:text-primary">
-                                {dca.name} {isCurrent && <span className="text-xs font-normal text-muted-foreground">(current)</span>}
-                              </p>
-                              <p className="text-xs text-muted-foreground">{dca.specialisation}</p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-primary">{dca.rate}%</span>
-                              <div className="h-2 w-8 rounded-full bg-slate-100 overflow-hidden">
-                                <div className="h-full rounded-full bg-primary" style={{ width: `${dca.rate}%` }} />
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex gap-2 pt-2">
-                  <Button variant="outline" className="flex-1" onClick={() => setIsAllocationDialogOpen(false)} disabled={isAllocating}>
-                    Cancel
-                  </Button>
-                  <Button
-                    className="flex-1"
-                    onClick={handleConfirmAllocation}
-                    disabled={isAllocating || !selectedDcaId || selectedDcaId === selectedCase.dcaAgencyId}
-                  >
-                    {isAllocating ? "Allocating..." : "Allocate"}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
+        {/* Allocation dialog (admin): auto, override with a reason, unassign */}
+        {selectedCase && showAllocate && (
+          <AllocationDialog
+            c={selectedCase}
+            open={isAllocationDialogOpen}
+            onOpenChange={setIsAllocationDialogOpen}
+            onDone={onCaseChanged}
+          />
+        )}
+        <BatchResultsDialog report={batchReport} onOpenChange={(open) => !open && setBatchReport(null)} />
 
         {isAdmin && (
           <ImportCasesDialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen} onImported={refresh} />
@@ -890,45 +862,10 @@ export default function CasesPage() {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="priority">Priority</Label>
-                <Select
-                  value={createForm.priority}
-                  onValueChange={(value: "low" | "medium" | "high" | "critical") =>
-                    setCreateForm((prev) => ({ ...prev, priority: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select priority" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="low">Low</SelectItem>
-                    <SelectItem value="medium">Medium</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="critical">Critical</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="dcaAgency">Assign to DCA (Optional)</Label>
-                <Select
-                  value={createForm.dcaAgencyId || "none"}
-                  onValueChange={(value) => setCreateForm((prev) => ({ ...prev, dcaAgencyId: value === "none" ? "" : value }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Leave unassigned or select DCA" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Unassigned</SelectItem>
-                    {data?.dcaAgencies?.filter((d) => d.status === "active").map((dca) => (
-                      <SelectItem key={dca.id} value={dca.id}>
-                        {dca.agencyName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <p className="rounded-lg border border-border bg-slate-50 p-3 text-xs text-muted-foreground">
+                New cases start unassigned. The engine sets the recovery probability and priority; allocate the case
+                afterwards, or use Auto-allocate.
+              </p>
 
               <div className="space-y-2">
                 <Label htmlFor="notes">Notes</Label>
@@ -994,9 +931,7 @@ function SelectedCasePanel({
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2">
           <StatusBadge status={c.status} />
-          <Badge variant="outline" className={`text-[10px] font-bold uppercase ${PRIORITY_STYLES[c.priority]}`}>
-            {c.priority}
-          </Badge>
+          <PriorityBadge priority={c.priority} score={c.priorityScore} className="text-[10px]" />
         </div>
         <div className="grid grid-cols-2 gap-4">
           <Detail label="Customer Name" value={c.customer?.name ?? "—"} />
@@ -1031,9 +966,10 @@ function SelectedCasePanel({
           <Detail label="Paid" value={formatMoney(c.paidAmount)} tone="text-emerald-600" />
           <Detail label="Outstanding" value={formatMoney(outstandingOf(c))} />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-3 gap-3">
           <Detail label="Aging Days" value={`${c.agingDays} Days`} />
           <Detail label="Contact Attempts" value={String(c.contactAttempts)} />
+          <Detail label="Recovery" value={formatProbability(c.recoveryProbability)} />
         </div>
 
         <div className="space-y-1 p-3 rounded-xl bg-slate-50 border border-border">

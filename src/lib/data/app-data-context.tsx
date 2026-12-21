@@ -15,13 +15,11 @@ import { usePathname } from "next/navigation";
 import type { AppData, Case, CreateCaseInput } from "@/lib/data/types";
 import { useAuth } from "@/lib/auth/auth-context";
 
-// Fields PATCH /api/cases/:id accepts. Status changes, payments and contact
-// attempts have their own endpoints (src/lib/data/case-api.ts); the server
-// rejects status, paidAmount, isEscalated, stage, lastContact and
-// contactAttempts here.
+// Fields PATCH /api/cases/:id accepts. Status changes, payments, contact
+// attempts and allocation have their own endpoints (src/lib/data/case-api.ts);
+// the server rejects status, paidAmount, isEscalated, stage, lastContact,
+// contactAttempts, priority (computed by the engine) and dcaAgencyId here.
 export interface UpdateCaseInput {
-  priority?: "critical" | "high" | "medium" | "low";
-  dcaAgencyId?: string | null;
   notes?: string;
   nextFollowUp?: string | null;
   isPaused?: boolean;
