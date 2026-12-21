@@ -9,6 +9,9 @@
  *   first agency:  001 -> agent 1, 002 -> agent 2, 003 -> manager only
  *   second agency: 005 -> its agent, 006 -> manager only
  *   004 stays unassigned.
+ * Customers get a segment (consumer, or commercial for Vikram Singh).
+ * Then 250 historical cases HIST-0001..HIST-0250 over the three agencies
+ * (seed-history.ts), and a full engine recompute at the end.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -18,10 +21,12 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import postgres from "postgres";
 import * as schema from "./schema";
 import demo from "./demo-accounts.json";
+import { seedHistory } from "./seed-history";
+import { describeSummary, runRecomputeFromScript } from "@/server/run-recompute";
 
 type AgencyKey = "first" | "second";
 
-const customerData = [
+const customerData: (Omit<schema.NewCustomer, "enterpriseOrgId"> & { email: string })[] = [
   {
     name: "Rajesh Kumar",
     email: "rajesh.kumar@example.com",
@@ -75,6 +80,7 @@ const customerData = [
     pincode: "110001",
     creditScore: 600,
     riskLevel: "high",
+    segment: "commercial",
     notes: "Commercial account with disputed invoices.",
   },
   {
@@ -276,6 +282,13 @@ async function seedDemoData() {
     const secondOrg = await db.query.organizations.findFirst({
       where: eq(schema.organizations.name, demo.secondAgency.name),
     });
+    const thirdOrg = await db.query.organizations.findFirst({
+      where: eq(schema.organizations.name, demo.thirdAgency.name),
+    });
+    const managers = await db.query.users.findMany({
+      where: inArray(schema.users.email, [demo.secondAgency.manager.email, demo.thirdAgency.manager.email]),
+    });
+    const managerId = (email: string) => managers.find((m) => m.email === email)?.id;
     const agencies = {
       first: firstManager
         ? await db.query.dcaAgencies.findFirst({
@@ -287,6 +300,11 @@ async function seedDemoData() {
             where: eq(schema.dcaAgencies.orgId, secondOrg.id),
           })
         : undefined,
+      third: thirdOrg
+        ? await db.query.dcaAgencies.findFirst({
+            where: eq(schema.dcaAgencies.orgId, thirdOrg.id),
+          })
+        : undefined,
     };
     const agentEmails = caseData.flatMap((c) => (c.agentEmail ? [c.agentEmail] : []));
     const agents = await db.query.users.findMany({
@@ -294,7 +312,8 @@ async function seedDemoData() {
     });
 
     if (!enterprise || !adminUser || !firstManager || !agencies.first || !agencies.second ||
-        agents.length !== new Set(agentEmails).size) {
+        !agencies.third || !managerId(demo.secondAgency.manager.email) ||
+        !managerId(demo.thirdAgency.manager.email) || agents.length !== new Set(agentEmails).size) {
       console.error("❌ Organizations, agencies or demo users missing. Run npm run db:seed first.");
       process.exit(1);
     }
@@ -318,6 +337,14 @@ async function seedDemoData() {
             .values({ ...customer, enterpriseOrgId: enterprise.id, createdBy: adminUser.id })
             .returning()
         )[0];
+      // Customers seeded before segments existed got the default
+      // (consumer); give the commercial one its segment once.
+      if (existing && customer.segment === "commercial" && existing.segment !== "commercial") {
+        await db
+          .update(schema.customers)
+          .set({ segment: "commercial" })
+          .where(eq(schema.customers.id, existing.id));
+      }
       customers.set(customer.email, row.id);
     }
 
@@ -502,7 +529,28 @@ async function seedDemoData() {
       `✅ Demo data ready: ${created.size} new case(s), ${customers.size} customers checked, ` +
         `${seededContacts} contact attempt(s) and ${seededNotes} note(s) added.`
     );
+
+    // Historical cases for the engine (docs/PLAN.md 5.5)
+    const history = await seedHistory(db, {
+      enterpriseId: enterprise.id,
+      adminId: adminUser.id,
+      now,
+      agencies: {
+        first: { id: agencies.first.id, name: agencies.first.agencyName, managerId: firstManager.id },
+        second: { id: agencies.second.id, name: agencies.second.agencyName, managerId: managerId(demo.secondAgency.manager.email)! },
+        third: { id: agencies.third.id, name: agencies.third.agencyName, managerId: managerId(demo.thirdAgency.manager.email)! },
+      },
+    });
+    console.log(
+      `✅ History: ${history.casesCreated} new historical case(s) (${history.recovered} recovered), ` +
+        `${history.customersCreated} customer(s), ${history.payments} payment(s), ${history.archived} archive row(s) added.`
+    );
     await client.end();
+
+    // Full recompute: every open case's probability and priority.
+    for (const summary of await runRecomputeFromScript()) {
+      console.log(`✅ Engine recompute: ${describeSummary(summary)}`);
+    }
   } catch (error) {
     console.error("❌ Demo seed failed:", error);
     await client.end();
