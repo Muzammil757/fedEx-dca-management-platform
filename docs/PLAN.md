@@ -166,6 +166,36 @@ Escalated → Negotiating (when contact resumes)
 Any open state → Resolved (automatically when fully paid)
 ```
 
+### Workflow decisions (Phase 3)
+
+Transitions the service accepts (anything else returns 409 `invalid_transition`; a role rule returns 403):
+
+| From | To | Who |
+| --- | --- | --- |
+| unassigned | allocated | Admin, by allocating the case to an agency (not a status change) |
+| allocated | contacted | The case's agency only (its manager or the assigned agent); also automatic on the first contact attempt with a reached outcome |
+| contacted | negotiating | The case's agency, or admin |
+| negotiating | payment_plan | The case's agency, or admin |
+| any open state | escalated | Admin or DCA manager; the SLA job and rules from Phase 5 |
+| escalated | negotiating | The case's agency, or admin |
+| escalated | legal_review | Admin |
+| negotiating, payment_plan, legal_review | resolved | Admin only, with a required reason (negotiated settlement) |
+| any open state | resolved | Automatically, when payments cover the full overdue amount; DCA users never resolve by hand |
+| legal_review | written_off | Admin, with a required reason |
+| resolved | closed | Admin; writes the `completed_cases_archive` row in the same transaction. `closed` is final |
+| resolved, written_off | allocated (unassigned if no agency) | Admin reopen, with a required reason |
+
+- Open states: unassigned, allocated, contacted, negotiating, payment_plan, escalated, legal_review. "Payment plan → Negotiating" for a missed instalment comes with the Phase 5 rules.
+- Allocation: allowed only on open cases. Re-allocating resets the status to `allocated` and clears the agent; unassigning is allowed only from `allocated`.
+- Status changes have their own endpoint (`POST /api/cases/:id/status`). `PATCH /api/cases/:id` no longer accepts `status`, `paidAmount`, `isEscalated`, `lastContact`, `contactAttempts` or `stage`: they are derived from transitions, payments and contact attempts. DCA users may PATCH only `nextFollowUp` and `notes`.
+- Notes, contact attempts and payments belong to the case and are scoped through it: the agency holding the case sees its full history. Private notes are admin-only. The case timeline shows a DCA user the audit rows of its own org and of the enterprise, never another DCA org's.
+- Contact attempts: channel `call | email | visit`; outcome `reached | no_answer | promise_to_pay | refused | dispute | wrong_contact`. Logged by the case's agency; each one updates the case's last contact and attempt count.
+- Payments: recorded by the case's agency or admin, only on an open case with an agency; amount above 0 and at most the amount still owed. The payment row, the paid amount, the automatic resolve and the audit rows commit in one transaction with the case row locked.
+- Agent assignment: a DCA manager assigns its agency's open cases to `dca_agent` users of its own org. Admins do not assign agents.
+- CSV import (admin): at most 1 MB and 500 rows. The parser handles quoted fields with commas and escaped quotes, CRLF line endings, a UTF-8 BOM and trailing empty lines. Customers are matched by email within the enterprise, otherwise created. Valid rows are imported together in one transaction; invalid rows are rejected and listed in the import report with row number and reason. Imported cases start unassigned.
+- Migration `0002` adds `contact_attempts` (scoped through its case), `import_batches` (with `enterprise_org_id`) and `cases.closed_at` (backfilled for existing closed cases); existing rows are kept.
+- UI: actions the current role cannot perform are hidden or disabled. On pages whose buttons are still toast-only, they are only hidden for roles that could not perform them; making them real is left to later phases.
+
 ### SLA policy defaults (editable by admin)
 
 | Priority | First contact within | Resolve within | On breach |
@@ -212,8 +242,11 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [ ] Status state machine enforced in the service layer
 - [ ] Case detail page: timeline, notes, contact attempts, payments
 - [ ] Payment endpoint in a transaction; auto-resolve when fully paid; archive on close
+- [ ] Contact attempts logged by the case's agency
 - [ ] CSV import with validation and an import report
 - [ ] DCA Manager assigns cases to agents
+- [ ] Actions the current role cannot perform are hidden or disabled, not left to fail with a 403
+- [ ] Cases page: the "Cleared" list shows archived cases instead of sample data
 - [ ] Cases page: the status dropdown is empty for `unassigned` cases; fix it
 - [ ] Cases page: the "Selected Case Details" panel shows hard-coded data; show the selected case
 
