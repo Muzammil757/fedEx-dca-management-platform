@@ -25,6 +25,8 @@ export type SnapshotCase = SlaCaseInput & {
   dcaAgencyId: string;
   overdueCents: number;
   paidCents: number;
+  // Only with policiesByEnterprise (a DCA's cases from several enterprises).
+  enterpriseOrgId?: string;
 };
 
 export type SnapshotAgency = { id: string; commissionRate: number };
@@ -35,7 +37,28 @@ export type SnapshotInput = {
   escalations: readonly { caseId: string; at: Date }[];
   agencies: readonly SnapshotAgency[];
   policies: ReadonlyMap<SlaPriority, SlaPolicyInput>;
+  // Each case judged by its own enterprise's policies; `policies` is the
+  // fallback for an enterprise without an entry.
+  policiesByEnterprise?: ReadonlyMap<string, ReadonlyMap<SlaPriority, SlaPolicyInput>>;
 };
+
+function complianceOf(input: SnapshotInput, cases: readonly SnapshotCase[], from: Date, to: Date) {
+  if (!input.policiesByEnterprise) return complianceBetween(cases, input.policies, from, to);
+  const groups = new Map<string, SnapshotCase[]>();
+  for (const c of cases) {
+    const key = c.enterpriseOrgId ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  let met = 0;
+  let breached = 0;
+  for (const [enterprise, group] of groups) {
+    const t = complianceBetween(group, input.policiesByEnterprise.get(enterprise) ?? input.policies, from, to);
+    met += t.met;
+    breached += t.breached;
+  }
+  const total = met + breached;
+  return { met, breached, total, rate: total > 0 ? met / total : null };
+}
 
 export type Snapshot = {
   agencyId: string;
@@ -59,9 +82,18 @@ export type Snapshot = {
 const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
 const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
 
-function oneMonth(input: SnapshotInput, agency: SnapshotAgency, start: Date, end: Date) {
-  const mine = input.cases.filter((c) => c.dcaAgencyId === agency.id && c.assignedAt);
+// The figures over [start, end) for the allocated cases `include` keeps:
+// one agency for a snapshot, or every case the caller sees for a dashboard.
+export function periodFigures(
+  input: SnapshotInput,
+  include: (c: SnapshotCase) => boolean,
+  start: Date,
+  end: Date
+) {
+  const mine = input.cases.filter((c) => c.assignedAt && include(c));
   const ids = new Set(mine.map((c) => c.id));
+  const agencyOf = new Map(mine.map((c) => [c.id, c.dcaAgencyId]));
+  const rateOf = new Map(input.agencies.map((a) => [a.id, a.commissionRate]));
   const finishedOf = (c: SnapshotCase) => finishedAtOf(c);
   const active = mine.filter((c) => {
     const f = finishedOf(c);
@@ -75,8 +107,10 @@ function oneMonth(input: SnapshotInput, agency: SnapshotAgency, start: Date, end
   const recovered = finished.filter((c) => c.status === "closed" && c.paidCents >= RECOVERED_SHARE * c.overdueCents);
   const overdue = finished.reduce((s, c) => s + c.overdueCents, 0);
   const paid = finished.reduce((s, c) => s + Math.min(c.paidCents, c.overdueCents), 0);
-  const sla = complianceBetween(mine, input.policies, start, new Date(end.getTime() - 1));
-  const received = input.payments.filter((p) => ids.has(p.caseId) && inRange(p.at, start, end)).reduce((s, p) => s + p.cents, 0);
+  const sla = complianceOf(input, mine, start, new Date(end.getTime() - 1));
+  const receivedPayments = input.payments.filter((p) => ids.has(p.caseId) && inRange(p.at, start, end));
+  const received = receivedPayments.reduce((s, p) => s + p.cents, 0);
+  const commission = receivedPayments.reduce((s, p) => s + (p.cents * (rateOf.get(agencyOf.get(p.caseId)!) ?? 0)) / 100, 0);
   const escalations = input.escalations.filter((e) => ids.has(e.caseId) && inRange(e.at, start, end)).length;
   const firstContacts = mine
     .filter((c) => inRange(c.firstContactAt, start, end))
@@ -90,13 +124,17 @@ function oneMonth(input: SnapshotInput, agency: SnapshotAgency, start: Date, end
     finishedCases: finished.length,
     recoveryRate: overdue > 0 ? round1((paid / overdue) * 100) : null,
     slaCompliance: sla.rate === null ? null : round1(sla.rate * 100),
+    slaCasesDue: sla.total,
     avgResolutionDays: days.length ? Math.round(mean(days)!) : null,
     totalRecoveredCents: received,
-    commissionCostCents: Math.round((received * agency.commissionRate) / 100),
+    commissionCostCents: Math.round(commission),
     escalationRate: active.length ? round1((escalations / active.length) * 100) : null,
     medianFirstContactHours: round1(median(firstContacts)),
   };
 }
+
+const oneMonth = (input: SnapshotInput, agency: SnapshotAgency, start: Date, end: Date) =>
+  periodFigures(input, (c) => c.dcaAgencyId === agency.id, start, end);
 
 // Snapshots for the `months` months ending with the month of `now`
 // (offset 0), oldest first, with rank (by recovery rate, among agencies

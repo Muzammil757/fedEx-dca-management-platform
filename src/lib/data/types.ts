@@ -254,6 +254,40 @@ export interface DcaPerformanceData {
   trend: "up" | "down" | "stable";
 }
 
+// Section 8 KPIs (docs/PLAN.md) over the cases the caller sees. Percentages
+// are 0..100; null when there is nothing to measure.
+export interface MonthlyTrendPoint {
+  month: string; // YYYY-MM
+  finishedCases: number;
+  recoveryRate: number | null; // paid ÷ overdue of the cases finished that month
+  slaCompliance: number | null;
+  escalationRate: number | null;
+  medianFirstContactHours: number | null;
+  totalRecovered: number; // payments received that month
+}
+
+export interface CostOfCollection {
+  agencyId: string;
+  agencyName: string;
+  totalRecovered: number;
+  commissionCost: number;
+  costPercent: number | null; // commission ÷ recovered
+}
+
+export interface DashboardKpis {
+  windowDays: number; // SLA compliance, first contact and audit coverage
+  recoveryRate12m: number | null;
+  avgAgeingOpenDays: number | null;
+  escalationRate: number | null; // escalated open cases ÷ open cases
+  slaCompliance: number | null;
+  slaCasesDue: number;
+  medianFirstContactHours: number | null;
+  costOfCollection: CostOfCollection[]; // last 12 months
+  auditCoverage: { audited: number; total: number; percent: number | null };
+  ageingBuckets: { label: string; cases: number }[]; // open cases, days past due
+  trend: MonthlyTrendPoint[]; // last 12 months, oldest first
+}
+
 export interface CasesByStatus {
   unassigned: number;
   allocated: number;
