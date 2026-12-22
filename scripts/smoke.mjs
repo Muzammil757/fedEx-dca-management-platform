@@ -1080,7 +1080,8 @@ for (const t of tenants) {
 // Prediction accuracy: admin only.
 const accuracy = await req("GET", "/api/engine/accuracy", { cookie: ac });
 check("[admin] GET /api/engine/accuracy: 5 bands and the method", accuracy.status === 200 && accuracy.json?.accuracy?.bands?.length === 5
-  && typeof accuracy.json?.accuracy?.method === "string", `status=${accuracy.status} cases=${accuracy.json?.accuracy?.cases}`);
+  && typeof accuracy.json?.accuracy?.method === "string" && accuracy.json?.accuracy?.minTrainingCases === 20
+  && Number.isInteger(accuracy.json?.accuracy?.excludedColdStart), `status=${accuracy.status} cases=${accuracy.json?.accuracy?.cases}`);
 console.log("      accuracy:", JSON.stringify(accuracy.json?.accuracy?.bands?.map((b) => [b.label, b.cases, b.predicted?.toFixed(3), b.actual?.toFixed(3)])));
 for (const t of tenants) {
   check(`[${t.name}] 403: prediction accuracy`, (await req("GET", "/api/engine/accuracy", { cookie: t.cookie })).status === 403);

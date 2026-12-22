@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accuracyBands, lastMonths, median, monthRange } from "./metrics";
+import { accuracyBands, lastMonths, median, monthRange, trainingCountsAt } from "./metrics";
 
 describe("metrics", () => {
   it("median of odd, even and empty lists", () => {
@@ -14,6 +14,11 @@ describe("metrics", () => {
     expect(monthRange(now, 3).key).toBe("2025-12");
     expect(monthRange(now, 3).end.toISOString()).toBe("2026-01-01T00:00:00.000Z");
     expect(lastMonths(now, 3).map((m) => m.key)).toEqual(["2026-01", "2026-02", "2026-03"]);
+  });
+
+  it("training counts: cases finished strictly before each decision", () => {
+    expect(trainingCountsAt([30, 10, 20], [5, 10, 11, 25, 99])).toEqual([0, 0, 1, 2, 3]);
+    expect(trainingCountsAt([], [1])).toEqual([0]);
   });
 
   it("accuracy bands: predicted vs actual per band", () => {

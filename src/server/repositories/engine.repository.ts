@@ -221,3 +221,18 @@ export async function listFirstPredictionsOfFinalCases(scope: Scope, executor: E
     )
     .orderBy(allocationDecisions.caseId, asc(allocationDecisions.createdAt), asc(allocationDecisions.id));
 }
+
+// Final cases with the dates that say when each finished (finishedAtOf),
+// to count what the model knew at each prediction.
+export async function listFinalCaseDates(scope: Scope, executor: Executor = db) {
+  return executor
+    .select({
+      status: cases.status,
+      resolvedAt: cases.resolvedAt,
+      closedAt: cases.closedAt,
+      statusChangedAt: cases.statusChangedAt,
+      updatedAt: cases.updatedAt,
+    })
+    .from(cases)
+    .where(and(scope.cases(), inArray(cases.status, [...FINAL_STATUSES])));
+}

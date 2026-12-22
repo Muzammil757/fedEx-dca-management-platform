@@ -41,6 +41,27 @@ export const PROBABILITY_BANDS = [
 
 export type AccuracyInput = { predicted: number; recovered: boolean };
 
+// A prediction counts on the accuracy panel only if the model behind it
+// had at least this many final cases to learn from (docs/PLAN.md section 6,
+// "Prediction accuracy"); earlier ones are cold-start guesses.
+export const ACCURACY_MIN_TRAINING_CASES = 20;
+
+// How many cases had finished before each decision: `finishedAt` are the
+// final cases' finish times (ms), `decidedAt` the predictions' times.
+export function trainingCountsAt(finishedAt: readonly number[], decidedAt: readonly number[]): number[] {
+  const sorted = [...finishedAt].sort((a, b) => a - b);
+  return decidedAt.map((t) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid]! < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  });
+}
+
 export type AccuracyBand = {
   label: string;
   cases: number;
