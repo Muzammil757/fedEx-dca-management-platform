@@ -99,6 +99,12 @@ for (const api of ["/api/dashboard", "/api/cases", "/api/customers", "/api/dca-a
 check("/api/app-data is gone (split into scoped endpoints)", (await req("GET", "/api/app-data", { cookie: ac })).status === 404);
 const adminCustomers = (await req("GET", "/api/customers", { cookie: ac })).json?.customers ?? [];
 const adminCases = (await req("GET", "/api/cases", { cookie: ac })).json?.cases ?? [];
+const adminActive = (await req("GET", "/api/cases?active=true", { cookie: ac })).json?.cases ?? [];
+check("[admin] active=true leaves out closed and written-off cases, keeps the rest",
+  adminActive.length > 0 && adminActive.every((c) => !["closed", "written_off"].includes(c.status))
+  && adminActive.length === adminCases.filter((c) => !["closed", "written_off"].includes(c.status)).length,
+  `active=${adminActive.length} all=${adminCases.length}`);
+check("GET /api/cases?active=maybe -> 400", (await req("GET", "/api/cases?active=maybe", { cookie: ac })).status === 400);
 const adminDashboard = (await req("GET", "/api/dashboard", { cookie: ac })).json?.dashboard;
 console.log("      casesByStatus:", JSON.stringify(adminDashboard?.casesByStatus));
 const customerId = adminCustomers[0]?.id;
@@ -609,7 +615,7 @@ const closedCase = (await req("GET", `/api/cases/${pc?.id}`, { cookie: ac })).js
 check("closed case has closedAt", !!closedCase?.closedAt);
 await step2("[admin] closed -> closed again", ac, pc?.id, "closed", 409);
 await step2("[admin] reopen a closed case (closed is final)", ac, pc?.id, "allocated", 409, undefined, "x");
-const archiveOf = async (cookie) => (await req("GET", "/api/cases/archive", { cookie })).json?.archived ?? [];
+const archiveOf = async (cookie) => (await req("GET", "/api/cases/archive?pageSize=100", { cookie })).json?.archived ?? [];
 const adminArchive = await archiveOf(ac);
 const row = adminArchive.find((a) => a.caseId === pc?.id);
 check("[admin] archive row for the closed case", row?.caseNumber === pc?.caseNumber && row?.resolutionType === "full_payment"
@@ -621,6 +627,22 @@ for (const t of tenants) {
   const shouldSee = t.name === "manager A";
   check(`[${t.name}] archive: only its own, ${shouldSee ? "includes" : "excludes"} the closed case`, mineOnly && seesRow === shouldSee,
     `count=${archived.length}`);
+}
+const archivePage = async (cookie, query) => (await req("GET", `/api/cases/archive${query}`, { cookie })).json;
+const firstPage = await archivePage(ac, "");
+const page1 = await archivePage(ac, "?page=1&pageSize=5");
+const page2 = await archivePage(ac, "?page=2&pageSize=5");
+check("[admin] archive pages: 10 by default, newest first, with the total; pages do not overlap",
+  firstPage?.archived?.length === Math.min(10, firstPage?.total) && firstPage?.page === 1 && firstPage?.pageSize === 10
+  && firstPage.archived.every((a, i, all) => i === 0 || new Date(all[i - 1].closedAt) >= new Date(a.closedAt))
+  && page1?.archived?.length === 5 && page2?.archived?.length === 5 && page1.total === firstPage.total
+  && !page2.archived.some((a) => page1.archived.some((b) => b.id === a.id)),
+  `total=${firstPage?.total} sizes=${firstPage?.archived?.length}/${page1?.archived?.length}/${page2?.archived?.length}`);
+const mgrArchiveTotal = (await archivePage(mgrA.cookie, "?pageSize=1"))?.total;
+check("[manager A] archive total counts only its agency's rows", mgrArchiveTotal > 0 && mgrArchiveTotal < firstPage?.total,
+  `manager=${mgrArchiveTotal} admin=${firstPage?.total}`);
+for (const query of ["?pageSize=0", "?pageSize=101", "?page=0", "?page=x"]) {
+  check(`archive ${query} -> 400`, (await req("GET", `/api/cases/archive${query}`, { cookie: ac })).status === 400);
 }
 
 // ---------- agents and assignment ----------

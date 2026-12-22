@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   completedCasesArchive,
@@ -7,12 +7,19 @@ import {
 import type { Scope } from "./scope";
 import type { Executor } from "./types";
 
-export async function listArchivedCases(scope: Scope, limit = 100) {
+// One page, newest first; the id breaks ties so pages do not overlap.
+export async function listArchivedCases(scope: Scope, page: { limit: number; offset: number }) {
   return db.query.completedCasesArchive.findMany({
     where: scope.archive(),
-    orderBy: [desc(completedCasesArchive.closedAt)],
-    limit,
+    orderBy: [desc(completedCasesArchive.closedAt), desc(completedCasesArchive.id)],
+    limit: page.limit,
+    offset: page.offset,
   });
+}
+
+export async function countArchivedCases(scope: Scope) {
+  const [row] = await db.select({ total: count() }).from(completedCasesArchive).where(scope.archive());
+  return row?.total ?? 0;
 }
 
 // The service writes the row while closing a case it has locked.

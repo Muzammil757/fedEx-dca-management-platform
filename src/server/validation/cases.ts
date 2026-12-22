@@ -12,6 +12,11 @@ const slaStatus = z.enum(["on-track", "at-risk", "breached"]);
 export const listCasesQuerySchema = z.object({
   status: caseStatus.optional(),
   priority: casePriority.optional(),
+  // active=true leaves out closed and written-off cases.
+  active: z
+    .enum(["true", "false"], { error: "must be true or false" })
+    .optional()
+    .transform((value) => value === "true"),
 });
 
 // Fields that are derived and may not be sent: the status changes through

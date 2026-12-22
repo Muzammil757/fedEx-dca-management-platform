@@ -30,6 +30,12 @@ export const OPEN_STATUSES: readonly CaseStatus[] = [
 
 export const isOpenStatus = (status: CaseStatus) => OPEN_STATUSES.includes(status);
 
+// Finished cases: they leave the active lists (the Completed Cases list and
+// the engine's history still use them). A resolved case stays active until
+// the admin closes it.
+export const FINISHED_STATUSES: readonly CaseStatus[] = ["closed", "written_off"];
+export const isActiveStatus = (status: CaseStatus) => !FINISHED_STATUSES.includes(status);
+
 export type WorkflowActor = {
   id: string;
   role: UserRole;
