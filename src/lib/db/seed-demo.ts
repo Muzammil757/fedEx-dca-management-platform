@@ -509,33 +509,6 @@ async function seedDemoData() {
       }
     });
 
-    // One metrics period for the first agency, if it has none
-    const hasMetrics = await db.query.dcaPerformanceMetrics.findFirst({
-      where: eq(schema.dcaPerformanceMetrics.dcaAgencyId, agencies.first.id),
-    });
-    if (!hasMetrics) {
-      await db.insert(schema.dcaPerformanceMetrics).values({
-        dcaAgencyId: agencies.first.id,
-        periodStart: "2026-02-01",
-        periodEnd: "2026-02-28",
-        totalCases: 18,
-        activeCases: 11,
-        recoveredCases: 7,
-        recoveryRate: "72.50",
-        slaCompliance: "84.00",
-        avgResolutionDays: 16,
-        totalRecovered: "425000.00",
-        rank: 1,
-        trend: "up",
-        weeklyTrend: [
-          { week: "Week 1", recovered: 85000 },
-          { week: "Week 2", recovered: 110000 },
-          { week: "Week 3", recovered: 95000 },
-          { week: "Week 4", recovered: 135000 },
-        ],
-      });
-    }
-
     console.log(
       `✅ Demo data ready: ${created.size} new case(s), ${customers.size} customers checked, ` +
         `${seededContacts} contact attempt(s) and ${seededNotes} note(s) added.`

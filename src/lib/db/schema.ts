@@ -370,6 +370,11 @@ export const dcaPerformanceMetrics = pgTable(
     dcaAgencyId: uuid("dca_agency_id")
       .references(() => dcaAgencies.id, { onDelete: "cascade" })
       .notNull(),
+    // Agencies serve every enterprise: a snapshot covers one enterprise's
+    // cases at the agency, so an admin sees only its own figures.
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
     periodStart: date("period_start").notNull(),
     periodEnd: date("period_end").notNull(),
     totalCases: integer("total_cases").default(0),
@@ -403,9 +408,10 @@ export const dcaPerformanceMetrics = pgTable(
   (table) => [
     index("idx_dca_metrics_agency").on(table.dcaAgencyId),
     index("idx_dca_metrics_period").on(table.periodStart, table.periodEnd),
-    // One snapshot per agency and month (the daily job upserts on it).
-    uniqueIndex("uq_dca_metrics_agency_period").on(
+    // One snapshot per agency, enterprise and month (the daily job upserts on it).
+    uniqueIndex("uq_dca_metrics_agency_enterprise_period").on(
       table.dcaAgencyId,
+      table.enterpriseOrgId,
       table.periodStart
     ),
   ]

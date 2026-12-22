@@ -235,7 +235,7 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
   - First-contact window: from `assigned_at` to `first_contact_at`.
   - Resolve window: from `assigned_at` to `resolved_at`, plus `sla_extension_hours`.
   - Unassigned cases have no running clock ("not started").
-  - Status: `on-track`, `at-risk` (80% of an open window used), `breached`, or `met` for final cases that met both windows. A `written_off` case counts as not meeting the resolve window.
+  - Status: `on-track`, `at-risk` (80% of an open window used), `breached`, or `met` for final cases that met both windows. A `written_off` case is judged by its write-off date: written off inside the resolve window counts as met, after it as breached. Counting every write-off as breached was dropped (22 Dec 2026): with 30% of the history written off, it held every agency near 60% compliance, and Rule 3 would have flagged them all.
   - Ageing is days since the due date, as the engine already computes it.
   - Priority's "SLA at risk" and the agency figure SLA(a) both use this computed status.
 - **Columns (migration `0004`, additive):**
@@ -256,11 +256,14 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
     - `escalate_on_breach`: on for critical and high
     - `notify_roles`: critical → admin and DCA Manager; high → DCA Manager; medium and low → none, so their alerts appear on SLA Monitoring only
 
-- **Columns dropped (migration `0005`, applied after the new code is deployed):** `aging_days`, `time_remaining`, `sla_status`, `sla_deadline`, `ai_probability`, `ai_next_action`, `ai_est_resolution`.
+- **Migration `0005` (additive):** `dca_performance_metrics.enterprise_org_id` (backfilled; not null). The unique key becomes (agency, enterprise, month). Agencies serve every enterprise, so each snapshot covers one enterprise's cases and an admin sees only its own figures.
+- **Columns dropped (migration `0006`, applied after the new code is deployed):** `aging_days`, `time_remaining`, `sla_status`, `sla_deadline`, `ai_probability`, `ai_next_action`, `ai_est_resolution`.
 - **SLA extension:** `POST /api/cases/:id/sla-extension` (admin, reason required) adds hours to the resolve window.
 - **Seeded rules, made concrete:**
   - Rule 2: the case's "review list" is `review_flagged_at`. It appears under a "Review" filter for the DCA Manager and clears when a contact with a `reached` or `promise_to_pay` outcome is logged.
-  - Rule 3: the agency's SLA compliance over the last 30 days is below 70%, with at least 5 cases due. The agency is set to `flagged`, which auto-allocation already skips. An admin un-flags it with the agency PATCH.
+  - Rule 3: the agency's SLA compliance over the last 30 days is below 70%, with at least 10 cases finished (closed or written off) in the window; with fewer, the rule does not fire. The minimum is a constant shown in the rule builder.
+    - The seeded history gives every agency at least 10 cases finished in the last 30 days at about 80% compliance, so Rule 3 does not fire on seed data.
+    - To demo it, raise the threshold in the rule builder (e.g. below 90%) and run the SLA job. The agency is set to `flagged`, which auto-allocation already skips. An admin un-flags it with the agency PATCH.
   - Rule 4: there is no instalment schedule in the data, so "missed instalment" means a `payment_plan` case with no payment for N days (default 30, set in the rule).
 - **Rule builder:** fixed fields, operators and actions in dropdowns, validated by zod; evaluation is pure code in `src/server/engine/rules.ts`.
   - Case-rule fields: hours since last contact, priority, failed contact streak, status, days since last payment.
