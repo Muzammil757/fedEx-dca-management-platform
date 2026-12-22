@@ -22,6 +22,7 @@ import postgres from "postgres";
 import * as schema from "./schema";
 import demo from "./demo-accounts.json";
 import { seedHistory } from "./seed-history";
+import { auditSeededRecords } from "./seed-audit";
 import { describeSummary, runRecomputeFromScript } from "@/server/run-recompute";
 
 type AgencyKey = "first" | "second";
@@ -510,6 +511,10 @@ async function seedDemoData() {
         `   last 30 days, ${agency}: ${w.met}/${w.finished} met before the top-up; added ${w.added.met} met, ${w.added.breached} breached`
       );
     }
+    const audited = await auditSeededRecords(db, enterprise.id);
+    console.log(
+      `✅ Audit rows for seeded records: ${audited.payments} payment(s), ${audited.contacts} contact attempt(s), ${audited.notes} note(s)`
+    );
     await client.end();
 
     // Full recompute: every open case's probability and priority.
