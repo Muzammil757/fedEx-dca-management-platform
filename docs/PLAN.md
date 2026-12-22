@@ -405,6 +405,9 @@ Also in this release:
 - Step 1 is done: migration `0004` (additive) is in (`08db608`) and applied to dev.
   - All 256 cases are kept and the backfills are filled in.
   - The 4 policies and 4 rules exist for the enterprise.
+- Step 2 (all APIs) is done: migrations `0005` and `0006` are applied to dev and `npm run smoke` passes (765 checks).
+  - First SLA job run on dev: 5 open cases checked; 1 at-risk warning (DCA-2026-005) and 1 breach (DCA-2026-003, already escalated; admin and DCA Manager notified). Rule 1 escalated DCA-2026-005 and notified its manager. Rules 2–4 changed nothing. No agency was flagged: 30-day compliance was Ridgeview 80% (10 cases), Partner 73.7% (18), Northstar 76.9% (13). 2 alerts and 3 notifications in all; 36 snapshot rows.
+  - A second run created no alerts, notifications or changes.
 
 ### Phase 7: Interface polish — `v0.8.0`
 
