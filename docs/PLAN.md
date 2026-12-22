@@ -285,7 +285,8 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
 - **Prediction accuracy:**
   - The prediction is the probability stored in the case's first `allocation_decisions` row; the outcome is whether a `closed` or `written_off` case was recovered. Results are grouped into five 20-point bands.
   - No data leakage: for each `HIST-*` case, the seed computes that probability from a model trained only on cases that were final (closed or written off) before that case's allocation date, not from the model trained on all 250. The panel states this method.
-  - Cold start: the earliest seeded allocations had one or two final cases to learn from, so a few predictions sit near 1%. They stay in the panel; they are what the model knew then.
+  - Cold start: a prediction is left out when fewer than 20 final cases had finished before its allocation (`ACCURACY_MIN_TRAINING_CASES`). The panel states this rule and how many predictions it left out. On the dev seed it leaves out 44 of 276, which were the earliest allocations; some of those were predicted near 1% from a single earlier case.
+- **Demo cases' SLA timestamps:** `npm run db:seed-demo` aligns each open, allocated demo case (`DCA-2026-*`) once to the seed's allocation and first-contact times, counted from that run. Demo cases seeded before v0.7.0 had their creation time as allocation and a first contact before it. A "demo seed" audit row marks each aligned case, so later runs leave it alone. The production release runs it once.
 - **Dashboards and KPIs (`GET /api/dashboard`, key `kpis`), over the cases the caller sees:**
   - Recovery rate: paid ÷ overdue of the cases finished (closed or written off) in the period, per month and over 12 months. This is the section 8 "recovered ÷ allocated" figure, counted when a case's outcome is known.
   - Average ageing of open cases, escalation rate (escalated or legal review ÷ open), and ageing buckets of open cases.

@@ -17,7 +17,7 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import postgres from "postgres";
 import * as schema from "./schema";
 import demo from "./demo-accounts.json";
@@ -378,6 +378,55 @@ async function seedDemoData() {
         .where(and(eq(schema.cases.caseNumber, caseNumber), isNull(schema.cases.dueDate)));
     }
 
+    // SLA timestamps (v0.7.0): demo cases seeded before these columns
+    // existed have assigned_at = their creation time and a first contact
+    // before it. Each open, allocated demo case is aligned once to the
+    // seed's values (relative to this run); an audit row marks it, so later
+    // runs, and changes made in the app, leave it alone.
+    let slaAligned = 0;
+    for (const { caseNumber, assignedHoursAgo, firstContactHoursAgo } of caseData) {
+      if (assignedHoursAgo === null) continue;
+      const row = await db.query.cases.findFirst({
+        where: and(eq(schema.cases.caseNumber, caseNumber), eq(schema.cases.enterpriseOrgId, enterprise.id)),
+      });
+      if (!row?.dcaAgencyId || ["resolved", "closed", "written_off"].includes(row.status)) continue;
+      const marked = await db.query.activityLogs.findFirst({
+        where: and(
+          eq(schema.activityLogs.entityId, row.id),
+          sql`${schema.activityLogs.newValues} ->> 'slaAligned' = 'true'`
+        ),
+      });
+      if (marked) continue;
+      const assignedAt = hoursAgo(assignedHoursAgo)!;
+      // No seeded first contact: the earliest contact logged since the
+      // (new) allocation, if any.
+      const laterContact = await db.query.contactAttempts.findFirst({
+        where: and(eq(schema.contactAttempts.caseId, row.id), gte(schema.contactAttempts.attemptedAt, assignedAt)),
+        orderBy: [asc(schema.contactAttempts.attemptedAt)],
+      });
+      const firstContactAt = hoursAgo(firstContactHoursAgo) ?? laterContact?.attemptedAt ?? null;
+      await db.transaction(async (tx) => {
+        await tx
+          .update(schema.cases)
+          .set({ assignedAt, firstContactAt, statusChangedAt: assignedAt })
+          .where(eq(schema.cases.id, row.id));
+        await tx.insert(schema.activityLogs).values({
+          orgId: enterprise.id,
+          enterpriseOrgId: enterprise.id,
+          userEmail: "demo seed",
+          userRole: "system",
+          action: "update",
+          entityType: "case",
+          entityId: row.id,
+          entityName: caseNumber,
+          description: `Demo seed aligned the SLA timestamps of case ${caseNumber}`,
+          oldValues: { assignedAt: row.assignedAt, firstContactAt: row.firstContactAt, statusChangedAt: row.statusChangedAt },
+          newValues: { slaAligned: true, assignedAt, firstContactAt, statusChangedAt: assignedAt },
+        });
+      });
+      slaAligned += 1;
+    }
+
     // Payments for cases created in this run. SLA alerts are raised by the
     // daily job (npm run sla:run), not seeded.
     const payments = [
@@ -487,7 +536,8 @@ async function seedDemoData() {
 
     console.log(
       `✅ Demo data ready: ${created.size} new case(s), ${customers.size} customers checked, ` +
-        `${seededContacts} contact attempt(s) and ${seededNotes} note(s) added.`
+        `${seededContacts} contact attempt(s) and ${seededNotes} note(s) added; ` +
+        `SLA timestamps aligned on ${slaAligned} demo case(s).`
     );
 
     // Historical cases for the engine (docs/PLAN.md 5.5)
