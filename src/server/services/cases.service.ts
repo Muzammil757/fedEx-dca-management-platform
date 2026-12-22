@@ -26,6 +26,7 @@ import {
 import { isDcaUser, type AuthUser } from "./auth.service";
 import { recordActivity, type ActivityAction } from "./audit.service";
 import { toCaseDto } from "./mappers";
+import { computedCaseFields, loadPolicyLookup } from "./sla-context";
 import { rerankAfterCommit, scoreCasesInTx } from "./scoring.service";
 
 // ============================================
@@ -44,19 +45,25 @@ export function generateCaseNumber(): string {
 // is never found, so it returns 404 (see docs/PLAN.md, tenancy decisions).
 // ============================================
 export async function listCases(user: AuthUser, filters: ListCasesQuery) {
-  const cases = await listScopedCases(scoped(user), filters);
-  return cases.map(toCaseDto);
+  const scope = scoped(user);
+  const cases = await listScopedCases(scope, filters);
+  const policies = await loadPolicyLookup(scope, cases);
+  const now = new Date();
+  return cases.map((c) => toCaseDto(c, policies, now));
 }
 
 // ============================================
 // GET
 // ============================================
 export async function getCase(user: AuthUser, id: string) {
-  const caseData = await findCaseWithDetails(scoped(user), id);
+  const scope = scoped(user);
+  const caseData = await findCaseWithDetails(scope, id);
   if (!caseData) {
     throw notFound("Case not found");
   }
-  return caseData;
+  // The row with its computed ageing and SLA (docs/PLAN.md section 6).
+  const policies = await loadPolicyLookup(scope, [caseData]);
+  return { ...caseData, ...computedCaseFields(caseData, policies) };
 }
 
 // ============================================
@@ -85,10 +92,8 @@ export async function createCase(admin: AuthUser, input: CreateCaseInput) {
         interestRate: input.interestRate ?? null,
         penaltyAmount: input.penaltyAmount ?? null,
         status: "unassigned",
-        agingDays: input.agingDays || 0,
+        statusChangedAt: new Date(),
         dueDate: input.dueDate || null,
-        slaDeadline: input.slaDeadline ?? null,
-        slaStatus: "on-track",
         stage: "initial_contact",
         notes: input.notes || null,
         tags: input.tags || [],

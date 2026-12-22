@@ -17,7 +17,9 @@ export async function listAgencies(scope: Scope) {
           lastLogin: true,
         },
       },
+      // Snapshots are per enterprise: only the caller's own figures.
       metrics: {
+        where: scope.performanceMetrics(),
         orderBy: (m, { desc }) => [desc(m.periodEnd)],
         limit: 1,
       },
@@ -51,7 +53,9 @@ export async function findAgencyWithDetails(scope: Scope, id: string) {
           },
         },
       },
+      // Snapshots are per enterprise: only the caller's own figures.
       metrics: {
+        where: scope.performanceMetrics(),
         orderBy: (m, { desc }) => [desc(m.periodEnd)],
         limit: 12, // Last 12 periods
       },

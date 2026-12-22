@@ -29,8 +29,6 @@ import { toPersonRef } from "./mappers";
 
 export type ImportRowError = { line: number; errors: string[] };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 const normaliseHeader = (name: string) =>
   name.trim().toLowerCase().replace(/[\s-]+/g, "_");
 
@@ -152,9 +150,7 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
       const customerId = email
         ? (customerIdByEmail.get(email) ?? customerIdByKey.get(email)!)
         : customerIdByKey.get(`row:${i}`)!;
-      const agingDays = row.due_date
-        ? Math.max(0, Math.floor((now.getTime() - new Date(row.due_date).getTime()) / DAY_MS))
-        : 0;
+      // Ageing and SLA are computed from the due date and allocation.
       return {
         caseNumber: generateCaseNumber(),
         enterpriseOrgId: admin.orgId,
@@ -163,9 +159,8 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
         overdueAmount: row.overdue_amount,
         paidAmount: "0",
         status: "unassigned",
-        agingDays,
+        statusChangedAt: now,
         dueDate: row.due_date ?? null,
-        slaStatus: "on-track",
         stage: "initial_contact",
         notes: row.notes ?? null,
         tags: [],

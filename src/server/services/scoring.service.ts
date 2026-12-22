@@ -11,6 +11,7 @@ import {
 } from "@/server/engine/probability";
 import { isSlaAtRisk, rankCases, rawPriority, urgency } from "@/server/engine/priority";
 import { daysBetween } from "@/server/engine/segments";
+import { finishedAtOf } from "@/server/engine/sla";
 import { toCents } from "@/server/money";
 import { findCaseById } from "@/server/repositories/cases.repository";
 import {
@@ -27,6 +28,7 @@ import { enterpriseScope, scoped, type Scope } from "@/server/repositories/scope
 import type { Executor, Tx } from "@/server/repositories/types";
 import type { AuthUser } from "./auth.service";
 import { recordActivity, recordSystemActivity } from "./audit.service";
+import { loadPolicyLookup, slaInputOf, slaOfRow, type PolicyLookup } from "./sla-context";
 
 // ============================================
 // Scoring (docs/PLAN.md section 5, "Engine decisions" > Recompute):
@@ -42,11 +44,14 @@ import { recordActivity, recordSystemActivity } from "./audit.service";
 // never returned to the caller.
 // ============================================
 
-// Ageing in days from the due date; a case without one keeps its stored
-// ageing.
-export function ageingAt(row: { dueDate: string | null; agingDays: number | null }, at: Date): number {
-  return row.dueDate ? daysBetween(row.dueDate, at) : (row.agingDays ?? 0);
+// Ageing in days from the due date; 0 for a case without one.
+export function ageingAt(row: { dueDate: string | null }, at: Date): number {
+  return row.dueDate ? daysBetween(row.dueDate, at) : 0;
 }
+
+// The scope's enterprise policies (engine scopes are enterprise scopes).
+export const enginePolicies = (scope: Scope, executor: Executor): Promise<PolicyLookup> =>
+  loadPolicyLookup(scope, [{ enterpriseOrgId: scope.user.orgId }], executor);
 
 export const outstandingCents = (row: { overdueAmount: string; paidAmount: string | null }) =>
   Math.max(0, toCents(row.overdueAmount) - toCents(row.paidAmount));
@@ -54,9 +59,11 @@ export const outstandingCents = (row: { overdueAmount: string; paidAmount: strin
 const toDecimal = (probability: number) => probability.toFixed(4);
 
 // Final cases -> model. Ageing is measured at allocation (created_at if the
-// case was never allocated); a written-off case finished at its last update.
+// case was never allocated). The SLA outcome comes from the policies
+// (src/server/engine/sla.ts); a case finished when it was resolved or
+// written off.
 export async function loadModel(scope: Scope, executor: Executor, now: Date): Promise<EngineModel> {
-  const rows = await listTrainingCases(scope, executor);
+  const [rows, policies] = await Promise.all([listTrainingCases(scope, executor), enginePolicies(scope, executor)]);
   const history: HistoricalCase[] = rows.map((row) => {
     const allocatedAt = row.assignedAt ?? row.createdAt ?? now;
     return {
@@ -66,8 +73,8 @@ export async function loadModel(scope: Scope, executor: Executor, now: Date): Pr
       ageingDays: ageingAt(row, allocatedAt),
       riskLevel: row.riskLevel,
       agencyId: row.dcaAgencyId,
-      slaBreached: row.slaStatus === "breached",
-      finishedAt: row.closedAt ?? row.updatedAt ?? allocatedAt,
+      slaBreached: slaOfRow(row, policies, now).status === "breached",
+      finishedAt: finishedAtOf(slaInputOf(row)) ?? row.updatedAt ?? allocatedAt,
     };
   });
   return buildModel(history, now);
@@ -105,14 +112,15 @@ async function predict(
   );
 }
 
-function rank(rows: readonly ScoringRow[], probabilities: Map<string, string>, now: Date) {
+// "SLA at risk" for the priority uses the computed SLA status.
+function rank(rows: readonly ScoringRow[], probabilities: Map<string, string>, now: Date, policies: PolicyLookup) {
   return rankCases(
     rows.map((row) => ({
       id: row.id,
       probability: Number(probabilities.get(row.id) ?? row.recoveryProbability ?? 0),
       outstandingCents: outstandingCents(row),
       ageingDays: ageingAt(row, now),
-      slaStatus: row.slaStatus,
+      slaStatus: slaOfRow(row, policies, now).status,
     }))
   );
 }
@@ -167,7 +175,7 @@ export async function rerank(enterpriseOrgId: string, now = new Date()) {
       }
     }
 
-    const ranked = rank(rows, probabilities, now);
+    const ranked = rank(rows, probabilities, now, await enginePolicies(scope, tx));
     let changed = 0;
     for (const row of rows) {
       const { score, label } = ranked.get(row.id)!;
@@ -227,7 +235,7 @@ export async function recomputeEnterprise(
       }
     }
 
-    const ranked = rank(rows, probabilities, now);
+    const ranked = rank(rows, probabilities, now, await enginePolicies(scope, tx));
     let ranksChanged = 0;
     for (const row of rows) {
       const { score, label } = ranked.get(row.id)!;
@@ -301,12 +309,13 @@ export async function explainCaseScore(user: AuthUser, caseId: string) {
   const probability = (await predict(scope, model, [row], db, now)).get(caseId)!;
 
   const ageingDays = ageingAt(row, now);
-  const slaAtRisk = isSlaAtRisk(row.slaStatus);
+  const slaStatus = slaOfRow(row, await enginePolicies(scope, db), now).status;
+  const slaAtRisk = isSlaAtRisk(slaStatus);
   const priorityFactors = {
     probability: probability.probability,
     outstandingAmount: (outstandingCents(row) / 100).toFixed(2),
     ageingDays,
-    slaStatus: row.slaStatus,
+    slaStatus,
     slaAtRisk,
     urgency: Number(urgency(ageingDays, slaAtRisk).toFixed(4)),
     raw: Number(
@@ -315,7 +324,7 @@ export async function explainCaseScore(user: AuthUser, caseId: string) {
         probability: probability.probability,
         outstandingCents: outstandingCents(row),
         ageingDays,
-        slaStatus: row.slaStatus,
+        slaStatus,
       }).toFixed(2)
     ),
   };

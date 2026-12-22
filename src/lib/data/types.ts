@@ -68,11 +68,23 @@ export interface Case {
   paidAmount: string;
   status: CaseStatus;
   priority: CasePriority;
+  // Computed (docs/PLAN.md section 6): days since the due date, and the SLA
+  // status from the enterprise's policy for the case's priority.
   agingDays: number;
   dueDate: string | null;
+  // The next open SLA deadline and the whole hours to it (negative once
+  // breached); null when no window is open.
   slaDeadline: string | null;
   timeRemaining: number | null;
   slaStatus: SlaStatus;
+  sla: CaseSla;
+  firstContactAt: string | null;
+  resolvedAt: string | null;
+  statusChangedAt: string | null;
+  slaExtensionHours: number;
+  // On the agency's review list (automation rule).
+  reviewFlaggedAt: string | null;
+  reviewReason: string | null;
   stage: CaseStage;
   isEscalated: boolean;
   isPaused: boolean;
@@ -81,9 +93,6 @@ export interface Case {
   // 0-100 priority percentile among open cases. Null until first scored.
   recoveryProbability: string | null;
   priorityScore: number | null;
-  aiProbability: number | null;
-  aiNextAction: string | null;
-  aiEstResolution: string | null;
   lastContact: string | null;
   nextFollowUp: string | null;
   contactAttempts: number;
@@ -189,7 +198,23 @@ export type CasePriority = (typeof casePriorityEnum.enumValues)[number];
 
 export type AgencyStatus = (typeof agencyStatusEnum.enumValues)[number];
 
-export type SlaStatus = "on-track" | "at-risk" | "breached";
+export type SlaStatus = "not-started" | "on-track" | "at-risk" | "breached" | "met";
+
+export type SlaWindowState = "on_track" | "at_risk" | "breached" | "met" | "missed";
+
+// The two SLA windows of a case (src/server/engine/sla.ts).
+export interface CaseSla {
+  status: SlaStatus;
+  priority: CasePriority;
+  firstContactDueAt: string | null;
+  firstContactState: SlaWindowState | null;
+  resolveDueAt: string | null;
+  resolveState: SlaWindowState | null;
+  nextDueAt: string | null;
+  hoursRemaining: number | null;
+  breachedAt: string | null;
+  extensionHours: number;
+}
 
 export type CaseStage = (typeof caseStageEnum.enumValues)[number];
 

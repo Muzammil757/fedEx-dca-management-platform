@@ -21,6 +21,7 @@ import type {
   PaymentRecord,
   PersonRef,
 } from "@/lib/data/types";
+import { computedCaseFields, defaultPolicies, type PolicyLookup } from "./sla-context";
 
 const iso = (value: Date | null | undefined) =>
   value?.toISOString() || new Date().toISOString();
@@ -65,12 +66,16 @@ export function toAgencyDto(a: Partial<AgencyRow> & Pick<AgencyRow, "id" | "agen
   };
 }
 
+// Ageing and SLA are computed here from the enterprise's policies; pass
+// the lookup the service loaded (the defaults apply only without one).
 export function toCaseDto(
   c: CaseRow & {
     customer?: CustomerRow | null;
     dcaAgency?: (Partial<AgencyRow> & Pick<AgencyRow, "id" | "agencyName">) | null;
     assignedByUser?: { id: string; name: string } | null;
-  }
+  },
+  policies: PolicyLookup = defaultPolicies,
+  now = new Date()
 ): Case {
   return {
     id: c.id,
@@ -86,20 +91,20 @@ export function toCaseDto(
     paidAmount: c.paidAmount || "0",
     status: c.status,
     priority: c.priority,
-    agingDays: c.agingDays || 0,
     dueDate: c.dueDate || null,
-    slaDeadline: c.slaDeadline?.toISOString() || null,
-    timeRemaining: c.timeRemaining || null,
-    slaStatus: c.slaStatus as Case["slaStatus"],
+    ...computedCaseFields(c, policies, now),
+    firstContactAt: c.firstContactAt?.toISOString() ?? null,
+    resolvedAt: c.resolvedAt?.toISOString() ?? null,
+    statusChangedAt: c.statusChangedAt?.toISOString() ?? null,
+    slaExtensionHours: c.slaExtensionHours ?? 0,
+    reviewFlaggedAt: c.reviewFlaggedAt?.toISOString() ?? null,
+    reviewReason: c.reviewReason ?? null,
     stage: c.stage as Case["stage"],
     isEscalated: c.isEscalated || false,
     isPaused: c.isPaused || false,
     pauseReason: c.pauseReason || null,
     recoveryProbability: c.recoveryProbability ?? null,
     priorityScore: c.priorityScore ?? null,
-    aiProbability: c.aiProbability || null,
-    aiNextAction: c.aiNextAction || null,
-    aiEstResolution: c.aiEstResolution || null,
     lastContact: c.lastContact?.toISOString() || null,
     nextFollowUp: c.nextFollowUp?.toISOString() || null,
     contactAttempts: c.contactAttempts || 0,

@@ -120,7 +120,13 @@ export async function logContact(user: AuthUser, caseId: string, input: CreateCo
 
     const reached = (REACHED_OUTCOMES as readonly string[]).includes(input.outcome);
     const firstContact = existing.status === "allocated" && reached;
+    // A real conversation takes the case off the agency's review list.
+    const clearsReview =
+      existing.reviewFlaggedAt !== null && (input.outcome === "reached" || input.outcome === "promise_to_pay");
     const values: Partial<NewCase> = {
+      // The first logged contact ends the first-contact SLA window.
+      ...(existing.firstContactAt === null && { firstContactAt: attemptedAt }),
+      ...(clearsReview && { reviewFlaggedAt: null, reviewReason: null }),
       contactAttempts: (existing.contactAttempts ?? 0) + 1,
       lastContact:
         existing.lastContact && existing.lastContact > attemptedAt
@@ -130,6 +136,7 @@ export async function logContact(user: AuthUser, caseId: string, input: CreateCo
       ...(firstContact && {
         status: "contacted" as const,
         stage: stageFor("contacted", existing.stage),
+        statusChangedAt: new Date(),
       }),
     };
     const updated = await updateCaseById(scope, caseId, values, tx);

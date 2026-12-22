@@ -7,7 +7,6 @@ import { dateOnly, dateTime, money, optionalText } from "./common";
 
 const caseStatus = z.enum(caseStatusEnum.enumValues);
 const casePriority = z.enum(casePriorityEnum.enumValues);
-const slaStatus = z.enum(["on-track", "at-risk", "breached"]);
 
 export const listCasesQuerySchema = z.object({
   status: caseStatus.optional(),
@@ -29,6 +28,9 @@ const derived = (hint: string) =>
 
 const PRIORITY_HINT = "The priority is computed by the engine";
 const AGENCY_HINT = "Allocation uses POST /api/cases/:id/allocate";
+// Ageing and SLA are computed from the due date and the SLA policies.
+const AGEING_HINT = "Ageing is computed from the due date";
+const SLA_HINT = "The SLA is computed from the policies; extensions use POST /api/cases/:id/sla-extension";
 
 // New cases start unassigned; the engine scores them on creation.
 export const createCaseBodySchema = z.object({
@@ -39,9 +41,10 @@ export const createCaseBodySchema = z.object({
   interestRate: money.nullish(),
   penaltyAmount: money.nullish(),
   priority: derived(PRIORITY_HINT),
-  agingDays: z.number().int().nonnegative().optional(),
+  agingDays: derived(AGEING_HINT),
   dueDate: dateOnly.nullish(),
-  slaDeadline: dateTime.nullish(),
+  slaDeadline: derived(SLA_HINT),
+  slaStatus: derived(SLA_HINT),
   notes: optionalText,
   tags: z.array(z.string()).optional(),
 });
@@ -56,10 +59,10 @@ export const updateCaseBodySchema = z.object({
   contactAttempts: derived("Contacts are logged with POST /api/cases/:id/contacts"),
   priority: derived(PRIORITY_HINT),
   dcaAgencyId: derived(AGENCY_HINT),
-  slaStatus: slaStatus.optional(),
-  slaDeadline: dateTime.nullish(),
+  slaStatus: derived(SLA_HINT),
+  slaDeadline: derived(SLA_HINT),
   dueDate: dateOnly.nullish(),
-  agingDays: z.number().int().nonnegative().optional(),
+  agingDays: derived(AGEING_HINT),
   overdueAmount: money.optional(),
   isPaused: z.boolean().optional(),
   pauseReason: optionalText,

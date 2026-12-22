@@ -10,7 +10,7 @@ import { scoped } from "@/server/repositories/scope";
 import type { AssignAgentInput } from "@/server/validation/agents";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
-import { toCaseDto } from "./mappers";
+import { toScopedCaseDto } from "./case-dto";
 
 // The routes allow DCA managers only (docs/PLAN.md: "Agent assignment").
 export async function listAgents(manager: AuthUser) {
@@ -57,6 +57,6 @@ export async function assignAgent(manager: AuthUser, caseId: string, input: Assi
       tx
     );
 
-    return toCaseDto(updated);
+    return toScopedCaseDto(scope, updated, tx);
   });
 }

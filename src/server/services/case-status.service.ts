@@ -26,7 +26,7 @@ import { toCents } from "@/server/money";
 import type { ChangeStatusInput } from "@/server/validation/cases";
 import type { AuthUser } from "./auth.service";
 import { recordActivity, type ActivityAction } from "./audit.service";
-import { toCaseDto } from "./mappers";
+import { toScopedCaseDto } from "./case-dto";
 
 const ACTION_FOR_STATUS: Partial<Record<CaseStatus, ActivityAction>> = {
   escalated: "escalate",
@@ -109,7 +109,11 @@ export async function changeCaseStatus(
       stage: stageFor(input.status, existing.stage),
       isEscalated: isEscalatedStatus(input.status),
       updatedAt: now,
+      statusChangedAt: now,
       ...(input.status === "closed" && { closedAt: now }),
+      // The resolve SLA window ends at resolution; a reopened case is open again.
+      ...(input.status === "resolved" && { resolvedAt: now }),
+      ...(reopening && { resolvedAt: null }),
     };
     if (input.status === "closed") {
       await archiveCase(scope, existing, user, now, tx);
@@ -134,6 +138,6 @@ export async function changeCaseStatus(
       tx
     );
 
-    return toCaseDto(updated);
+    return toScopedCaseDto(scope, updated, tx);
   });
 }

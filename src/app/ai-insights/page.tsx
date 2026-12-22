@@ -274,8 +274,10 @@ export default function IntelligencePage() {
         riskFactors: c.customer?.riskLevel 
           ? [{ factor: `Risk level: ${c.customer.riskLevel}`, severity: c.customer.riskLevel === "critical" ? "critical" : c.customer.riskLevel === "high" ? "high" : "medium" }]
           : [{ factor: "Standard risk", severity: "low" as const }],
-        nextAction: c.aiNextAction || "Follow up with customer",
-        estResolution: c.aiEstResolution || `${Math.floor(Math.random() * 20 + 10)} days`,
+        // The seeded ai_* texts and the random estimate are gone (v0.7.0);
+        // this page is rebuilt as Recovery Insights in the UI step.
+        nextAction: "Follow up with customer",
+        estResolution: "—",
         timeLeft: c.slaStatus === "on-track" ? "On track" : c.slaStatus === "at-risk" ? "⚠ At risk" : "⚠ Breached",
         status: c.status,
         reviewed: false,

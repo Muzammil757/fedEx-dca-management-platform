@@ -16,6 +16,7 @@ import { scoped } from "@/server/repositories/scope";
 import { isActiveStatus } from "@/lib/workflow/case-workflow";
 import type { AuthUser } from "./auth.service";
 import { toAgencyDto, toCaseDto } from "./mappers";
+import { loadPolicyLookup } from "./sla-context";
 
 const CLOSED_STATUSES: readonly string[] = ["resolved", "closed", "written_off"];
 const isResolved = (c: Case) => c.status === "resolved" || c.status === "closed";
@@ -28,7 +29,8 @@ export async function getDashboard(user: AuthUser) {
     listCases(scope, { active: false }),
     listAgencies(scope),
   ]);
-  const cases = caseRows.map(toCaseDto);
+  const policies = await loadPolicyLookup(scope, caseRows);
+  const cases = caseRows.map((c) => toCaseDto(c, policies));
   const active = cases.filter((c) => isActiveStatus(c.status));
   const agencies = agencyRows.map(toAgencyDto);
 
