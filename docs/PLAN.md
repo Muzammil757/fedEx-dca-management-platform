@@ -240,13 +240,22 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
   - Priority's "SLA at risk" and the agency figure SLA(a) both use this computed status.
 - **Columns (migration `0004`, additive):**
   - `cases.first_contact_at`: backfilled from the earliest contact attempt, otherwise `last_contact`.
-  - `cases.resolved_at`: backfilled.
+  - `cases.resolved_at`: backfilled from `closed_at`, else `updated_at`.
+  - `cases.status_changed_at`: set on every status change; backfilled. Rule 4 measures from it when a plan has no payment yet.
+  - A case already past first contact with no recorded contact counts as contacted at allocation.
   - `cases.sla_extension_hours`.
   - `cases.review_flagged_at` and `review_reason`.
   - `sla_alerts.dedupe_key` (unique) and `kind`.
   - `dca_performance_metrics`: unique (agency, period start), plus `escalation_rate`, `median_first_contact_hours` and `commission_cost`.
   - New tables `sla_policies`, `automation_rules` and `notifications`.
   - The 4 default policies and 4 seeded rules are inserted for every existing enterprise in the migration, so production needs no re-seed.
+  - Each policy row stores:
+    - `first_contact_hours` and `resolve_hours`
+    - `at_risk_percent` (80)
+    - `alert_at_risk`: on for critical, high and medium; off for low ("alert only" = breach alert)
+    - `escalate_on_breach`: on for critical and high
+    - `notify_roles`: critical → admin and DCA Manager; high → DCA Manager; medium and low → none, so their alerts appear on SLA Monitoring only
+
 - **Columns dropped (migration `0005`, applied after the new code is deployed):** `aging_days`, `time_remaining`, `sla_status`, `sla_deadline`, `ai_probability`, `ai_next_action`, `ai_est_resolution`.
 - **SLA extension:** `POST /api/cases/:id/sla-extension` (admin, reason required) adds hours to the resolve window.
 - **Seeded rules, made concrete:**
@@ -377,6 +386,12 @@ Also in this release:
 - [ ] Login role tab enforced: a role mismatch is rejected without a session, with a clear message; smoke checks for every tab and role
 - [ ] Login copy: "AI-driven control" becomes "Data-driven control"
 - [ ] Every new table and endpoint scoped and covered in `npm run smoke`
+
+**v0.7.0 progress (22 Dec 2026):**
+- Step 0 is done: the plan is updated (`5ffb552`).
+- Step 1 is done: migration `0004` (additive) is in (`08db608`) and applied to dev.
+  - All 256 cases are kept and the backfills are filled in.
+  - The 4 policies and 4 rules exist for the enterprise.
 
 ### Phase 7: Interface polish — `v0.8.0`
 
