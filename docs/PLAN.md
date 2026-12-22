@@ -265,7 +265,7 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
     - The seeded history gives every agency at least 10 cases finished in the last 30 days at about 80% compliance, so Rule 3 does not fire on seed data.
     - To demo it, raise the threshold in the rule builder (e.g. below 90%) and run the SLA job. The agency is set to `flagged`, which auto-allocation already skips. An admin un-flags it with the agency PATCH.
   - Rule 4: there is no instalment schedule in the data, so "missed instalment" means a `payment_plan` case with no payment for N days (default 30, set in the rule).
-- **Rule builder:** fixed fields, operators and actions in dropdowns, validated by zod; evaluation is pure code in `src/server/engine/rules.ts`.
+- **Rule builder:** fixed fields, operators and actions in dropdowns, validated by zod; evaluation is pure code in `src/lib/automation/rules.ts` (shared with the rule builder, so it has no server imports).
   - Case-rule fields: hours since last contact, priority, failed contact streak, status, days since last payment.
   - Agency-rule field: SLA compliance over 30 days.
   - Actions: escalate, set status to negotiating, flag for review, flag agency, notify (admin, DCA Manager or assigned agent).
@@ -285,6 +285,16 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
 - **Prediction accuracy:**
   - The prediction is the probability stored in the case's first `allocation_decisions` row; the outcome is whether a `closed` or `written_off` case was recovered. Results are grouped into five 20-point bands.
   - No data leakage: for each `HIST-*` case, the seed computes that probability from a model trained only on cases that were final (closed or written off) before that case's allocation date, not from the model trained on all 250. The panel states this method.
+  - Cold start: the earliest seeded allocations had one or two final cases to learn from, so a few predictions sit near 1%. They stay in the panel; they are what the model knew then.
+- **Dashboards and KPIs (`GET /api/dashboard`, key `kpis`), over the cases the caller sees:**
+  - Recovery rate: paid ÷ overdue of the cases finished (closed or written off) in the period, per month and over 12 months. This is the section 8 "recovered ÷ allocated" figure, counted when a case's outcome is known.
+  - Average ageing of open cases, escalation rate (escalated or legal review ÷ open), and ageing buckets of open cases.
+  - SLA compliance (met ÷ due), median hours to first contact, and audit coverage, over the last 30 days. Each case is judged by its own enterprise's policy.
+  - Cost of collection per DCA: commission on payments received ÷ amount received, over 12 months.
+  - Audit coverage: of the payments, contact attempts and notes recorded in the last 30 days, the share with an audit row. The demo seed now writes a labelled "demo seed" audit row for each record it inserts directly (backfilled on the next `npm run db:seed-demo`).
+  - A 12-month trend with the same figures per month. The same calculation (`periodFigures`) builds the monthly snapshots.
+- **Scorecards:** `GET /api/dca-agencies/scorecards` and `GET /api/dca-agencies/:id/scorecard` (admin: every agency; DCA Manager: its own, else 404; agent: 403). Each has the last 30 days, the last 12 months against the agency's target, capacity used and the monthly snapshots.
+- **Audit log:** `GET /api/activity-logs` adds `offset`, an `entityId` filter and a `total` of matching rows. `GET /api/activity-logs/export` (admin) returns the filtered rows as CSV, up to 10,000 (more: 400, narrow the filters); cells starting with = + - @ are prefixed with ' so spreadsheets do not run them; the export is audited.
 - **Login role tab:** `POST /api/auth/login` requires `role`. The password is checked first:
   - Wrong password: 401 "Invalid email or password", whatever the tab.
   - Right password, wrong role: 403 `role_mismatch` with "This is a DCA Manager account. Switch to the DCA Manager tab to sign in." No session and no cookies are created.
