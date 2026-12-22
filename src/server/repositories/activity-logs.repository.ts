@@ -1,7 +1,7 @@
-import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, lte, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { activityLogs, type NewActivityLog } from "@/lib/db/schema";
-import type { ListActivityLogsQuery } from "@/server/validation/activity-logs";
+import type { ActivityLogFilters, ListActivityLogsQuery } from "@/server/validation/activity-logs";
 import type { Scope } from "./scope";
 import type { Executor } from "./types";
 
@@ -12,24 +12,39 @@ export async function insertActivityLog(
   await executor.insert(activityLogs).values(values);
 }
 
-export async function listActivityLogs(
-  scope: Scope,
-  filters: ListActivityLogsQuery
-) {
+function logConditions(scope: Scope, filters: ActivityLogFilters) {
   const conditions: SQL[] = [scope.activityLogs()];
   if (filters.userId) conditions.push(eq(activityLogs.userId, filters.userId));
   if (filters.entityType)
     conditions.push(eq(activityLogs.entityType, filters.entityType));
+  if (filters.entityId) conditions.push(eq(activityLogs.entityId, filters.entityId));
   if (filters.action) conditions.push(eq(activityLogs.action, filters.action));
   if (filters.startDate)
     conditions.push(gte(activityLogs.createdAt, filters.startDate));
   if (filters.endDate)
     conditions.push(lte(activityLogs.createdAt, filters.endDate));
+  return and(...conditions);
+}
 
+export async function countActivityLogs(scope: Scope, filters: ActivityLogFilters) {
+  const [row] = await db
+    .select({ n: count() })
+    .from(activityLogs)
+    .where(logConditions(scope, filters));
+  return row?.n ?? 0;
+}
+
+// Newest first; offset paging for the audit log viewer, and up to `limit`
+// rows for the CSV export.
+export async function listActivityLogs(
+  scope: Scope,
+  filters: ActivityLogFilters & Partial<Pick<ListActivityLogsQuery, "limit" | "offset">>
+) {
   return db.query.activityLogs.findMany({
-    where: and(...conditions),
-    orderBy: [desc(activityLogs.createdAt)],
+    where: logConditions(scope, filters),
+    orderBy: [desc(activityLogs.createdAt), desc(activityLogs.id)],
     limit: filters.limit,
+    offset: filters.offset,
     with: {
       user: {
         columns: {
