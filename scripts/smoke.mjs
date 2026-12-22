@@ -22,7 +22,7 @@ if (missing.length > 0) {
 }
 
 const BASE = process.argv[2] || "http://localhost:3000";
-const PAGES = ["/", "/cases", "/ai-insights", "/sla-monitoring", "/dca-performance", "/collaboration"];
+const PAGES = ["/", "/cases", "/ai-insights", "/sla-monitoring", "/dca-performance", "/collaboration", "/automation", "/audit-log"];
 let failures = 0;
 
 function check(label, ok, extra = "") {
@@ -265,7 +265,7 @@ check("allocate to unknown agency -> 400", ghostAgency.status === 400, `status=$
 console.log("== dca");
 check("dca login", dca.r.status === 200 && !!dca.cookie, `status=${dca.r.status} role=${dca.r.json?.user?.role}`);
 const dc = dca.cookie;
-await pages("dca", dc);
+await pages("dca", dc, ["/automation", "/audit-log"]);
 const dcaCases = await req("GET", "/api/cases", { cookie: dc });
 const ids = (dcaCases.json?.cases || []).map((c) => c.id);
 check("[dca] GET /api/cases includes newly allocated case", dcaCases.status === 200 && ids.includes(newCase?.id), `count=${ids.length}`);
@@ -328,7 +328,7 @@ check("[dca] GET score explanation of own case -> 200", dcaScore.status === 200 
 console.log("== middleware");
 const agent = await login(demo.firstAgency.agents[0].email, process.env.DEMO_PASSWORD, "dca_agent");
 check("agent login", agent.r.status === 200 && !!agent.cookie && agent.r.json?.user?.role === "dca_agent", `status=${agent.r.status}`);
-await pages("agent", agent.cookie, ["/dca-performance"]);
+await pages("agent", agent.cookie, ["/dca-performance", "/automation", "/audit-log"]);
 
 const toLogin = (r) => r.status === 307 && new URL(r.headers.get("location"), BASE).pathname === "/login";
 const clearsBoth = (r) => {
