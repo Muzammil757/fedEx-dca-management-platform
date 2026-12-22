@@ -40,7 +40,7 @@ function messageFrom(body: ErrorBody | null, status: number): string {
   return base;
 }
 
-async function call<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
+export async function call<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   let response: Response;
   try {
     response = await fetch(url, { credentials: "include", ...init });
@@ -59,7 +59,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   return { ok: true, data: body as T };
 }
 
-const json = (method: string, body: unknown): RequestInit => ({
+export const json = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Bell, Search, User, ChevronDown, LogOut, Shield, Building2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Search, ChevronDown, LogOut, Shield, Building2 } from "lucide-react";
+import { NotificationBell } from "@/components/NotificationBell";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/auth/auth-context";
 
@@ -30,12 +30,7 @@ export function Header() {
         </div>
 
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" className="relative">
-            <Bell className="h-5 w-5 text-muted-foreground" />
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-white">
-              5
-            </span>
-          </Button>
+          <NotificationBell />
 
           <div className="h-8 w-px bg-border" />
 

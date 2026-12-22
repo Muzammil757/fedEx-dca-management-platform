@@ -224,7 +224,7 @@ export default function LoginPage() {
               Intelligent Debt Recovery & DCA Governance
             </p>
             <p className="text-sm text-white/60 max-w-sm mx-auto">
-              Centralized, AI-driven control to manage DCAs, enforce SLAs, and maximize recovery.
+              Centralized, data-driven control to manage DCAs, enforce SLAs, and maximize recovery.
             </p>
           </motion.div>
 
