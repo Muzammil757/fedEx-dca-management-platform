@@ -54,7 +54,7 @@ export default function LoginPage() {
     setIsLoading(true);
     setError(null);
     
-    const result = await login(formData.email, formData.password);
+    const result = await login(formData.email, formData.password, persona);
     
     if (result.success) {
       toast.success("Login successful!", {

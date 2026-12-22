@@ -11,6 +11,7 @@ export type ErrorCode =
   | "not_found"
   | "conflict"
   | "invalid_transition"
+  | "role_mismatch"
   | "internal";
 
 export class AppError extends Error {
@@ -43,6 +44,10 @@ export const conflict = (message: string, details?: unknown) =>
 // A status change the workflow does not allow from the case's current status.
 export const invalidTransition = (message: string) =>
   new AppError(409, "invalid_transition", message);
+
+// Right password, wrong sign-in tab (POST /api/auth/login).
+export const roleMismatch = (message: string) =>
+  new AppError(403, "role_mismatch", message);
 
 // ============================================
 // ERROR -> HTTP RESPONSE (the only place errors are mapped)
