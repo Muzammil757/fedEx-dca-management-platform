@@ -87,7 +87,7 @@ export const governanceApi = {
   deleteRule: (id: string) => call<unknown>(`/api/automation-rules/${id}`, { method: "DELETE" }),
 
   scorecards: () => call<{ scorecards: Scorecard[] }>("/api/dca-agencies/scorecards"),
-  updateAgency: (id: string, body: { status?: "active" | "paused" | "flagged" | "terminated"; performanceTarget?: number; maxActiveCases?: number }) =>
+  updateAgency: (id: string, body: { status?: "active" | "paused" | "flagged" | "terminated"; performanceTarget?: number; maxActiveCases?: number; notes?: string }) =>
     call<unknown>(`/api/dca-agencies/${id}`, json("PATCH", body)),
   accuracy: () => call<{ accuracy: PredictionAccuracy }>("/api/engine/accuracy"),
 

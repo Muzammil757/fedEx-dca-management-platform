@@ -88,25 +88,21 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
-  Calendar,
-  Send,
   Flag,
   MessageSquare,
   Settings,
   Printer,
-  Share2,
   Copy,
   Scale,
   LayoutGrid,
   LayoutList,
   Minus,
-  ArrowUpDown,
   ExternalLink,
   History,
-  Briefcase,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
+import { governanceApi, type Scorecard } from "@/lib/data/governance-api";
 import { useAuth } from "@/lib/auth/auth-context";
 import { AllocationSettings } from "@/components/agencies/allocation-settings";
 import { isOpenStatus } from "@/lib/workflow/case-workflow";
@@ -132,9 +128,8 @@ interface DCA {
   performanceTarget: number;
   notes: string;
   joinedDate: string;
-  lastContact: string;
-  weeklyTrend: number[];
-  improvementDeadline?: string;
+  // Monthly recovery rate from the scorecard snapshots, oldest first.
+  monthlyTrend: number[];
 }
 
 interface FunnelStage {
@@ -342,6 +337,17 @@ export default function DCAPerformancePage() {
       }));
   }, [data?.cases]);
 
+  // Scorecards (GET /api/dca-agencies/scorecards): admin, every agency;
+  // DCA manager, its own.
+  const [scorecards, setScorecards] = useState<Scorecard[]>([]);
+  const loadScorecards = useCallback(async () => {
+    const result = await governanceApi.scorecards();
+    if (result.ok) setScorecards(result.data.scorecards);
+  }, []);
+  useEffect(() => {
+    loadScorecards();
+  }, [loadScorecards]);
+
   // Transform backend data when available
   useEffect(() => {
     if (data?.dcaPerformance && data.dcaPerformance.length > 0) {
@@ -368,12 +374,12 @@ export default function DCAPerformancePage() {
         isFlagged: d.agency.status === "flagged",
         flagReason: d.agency.status === "flagged" ? "Under review" : undefined,
         priorityCases: [],
-        lastContact: new Date().toISOString().split("T")[0],
-        weeklyTrend: [d.recoveryRate * 0.9, d.recoveryRate * 0.95, d.recoveryRate * 0.98, d.recoveryRate, d.recoveryRate * 1.02],
+        monthlyTrend: (scorecards.find((c) => c.agency.id === d.agency.id)?.months ?? [])
+          .map((m) => m.recoveryRate ?? 0),
       }));
       setDcas(transformedDcas);
     }
-  }, [data?.dcaPerformance]);
+  }, [data?.dcaPerformance, scorecards]);
 
   // Filter State
   const [searchQuery, setSearchQuery] = useState("");
@@ -400,13 +406,9 @@ export default function DCAPerformancePage() {
   // Dialog State
   const [selectedDCA, setSelectedDCA] = useState<DCA | null>(null);
   const [showDCADetails, setShowDCADetails] = useState(false);
-  const [showReallocateDialog, setShowReallocateDialog] = useState(false);
   const [showTargetDialog, setShowTargetDialog] = useState(false);
-  const [showContactDialog, setShowContactDialog] = useState(false);
   const [showFlagDialog, setShowFlagDialog] = useState(false);
-  const [showDeadlineDialog, setShowDeadlineDialog] = useState(false);
   const [showCompareDialog, setShowCompareDialog] = useState(false);
-  const [showAssignCasesDialog, setShowAssignCasesDialog] = useState(false);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
   const [showFunnelDetailDialog, setShowFunnelDetailDialog] = useState(false);
@@ -415,19 +417,11 @@ export default function DCAPerformancePage() {
   const [showCardDrillDown, setShowCardDrillDown] = useState<string | null>(null);
 
   // Form State
-  const [reallocateTarget, setReallocateTarget] = useState("");
-  const [reallocateCases, setReallocateCases] = useState("");
   const [newTarget, setNewTarget] = useState("");
-  const [contactMessage, setContactMessage] = useState("");
-  const [contactType, setContactType] = useState<"email" | "phone">("email");
   const [flagReason, setFlagReason] = useState("");
-  const [deadlineDate, setDeadlineDate] = useState("");
   const [compareDCAs, setCompareDCAs] = useState<string[]>([]);
-  const [selectedPriorityCases, setSelectedPriorityCases] = useState<string[]>([]);
-  const [exportFormat, setExportFormat] = useState<"csv" | "xlsx" | "pdf">("csv");
   const [selectedFunnelStage, setSelectedFunnelStage] = useState<FunnelStage | null>(null);
   const [funnelDcaFilter, setFunnelDcaFilter] = useState<string>("all");
-  const [dcaNote, setDcaNote] = useState("");
 
   // Simulate loading
   useEffect(() => {
@@ -461,6 +455,7 @@ export default function DCAPerformancePage() {
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
     refreshData(); // Refresh backend data
+    loadScorecards();
     setTimeout(() => {
       setLastRefresh(new Date());
       setIsRefreshing(false);
@@ -540,139 +535,49 @@ export default function DCAPerformancePage() {
     setShowDCADetails(true);
   };
 
-  const handleReallocate = () => {
-    if (!selectedDCA || !reallocateTarget || !reallocateCases) return;
-    
-    const targetDCA = dcas.find(d => d.id === reallocateTarget);
-    if (!targetDCA) return;
-
-    const casesToMove = parseInt(reallocateCases);
-    
-    setDcas(prev => prev.map(d => {
-      if (d.id === selectedDCA.id) {
-        return { ...d, activeCases: d.activeCases - casesToMove };
-      }
-      if (d.id === reallocateTarget) {
-        return { ...d, activeCases: d.activeCases + casesToMove };
-      }
-      return d;
-    }));
-
-    addActivity(`Reallocated ${casesToMove} cases to ${targetDCA.name}`, selectedDCA.id, selectedDCA.name);
-    toast.success(`${casesToMove} cases reallocated to ${targetDCA.name}`);
-    setShowReallocateDialog(false);
-    setReallocateTarget("");
-    setReallocateCases("");
-    setSelectedDCA(null);
+  // Agency changes go through PATCH /api/dca-agencies/:id (audited), then
+  // the figures are reloaded.
+  const updateAgency = async (
+    dca: DCA,
+    body: Parameters<typeof governanceApi.updateAgency>[1],
+    done: string
+  ) => {
+    const result = await governanceApi.updateAgency(dca.id, body);
+    if (!result.ok) {
+      toast.error(`${dca.name}: not changed`, { description: result.error });
+      return false;
+    }
+    addActivity(done, dca.id, dca.name);
+    toast.success(`${dca.name}: ${done.toLowerCase()}`);
+    refreshData();
+    loadScorecards();
+    return true;
   };
 
-  const handleSetTarget = () => {
+  const handleSetTarget = async () => {
     if (!selectedDCA || !newTarget) return;
-    
-    setDcas(prev => prev.map(d => 
-      d.id === selectedDCA.id ? { ...d, performanceTarget: parseInt(newTarget) } : d
-    ));
-    
-    addActivity(`Set performance target to ${newTarget}%`, selectedDCA.id, selectedDCA.name);
-    toast.success(`Performance target set to ${newTarget}% for ${selectedDCA.name}`);
+    await updateAgency(selectedDCA, { performanceTarget: Number(newTarget) }, `Performance target set to ${newTarget}%`);
     setShowTargetDialog(false);
     setNewTarget("");
     setSelectedDCA(null);
   };
 
-  const handleContact = () => {
-    if (!selectedDCA) return;
-    
-    if (contactType === "email") {
-      window.location.href = `mailto:${selectedDCA.email}?subject=DCA Performance Review&body=${encodeURIComponent(contactMessage)}`;
-    } else {
-      window.location.href = `tel:${selectedDCA.phone}`;
-    }
-    
-    setDcas(prev => prev.map(d => 
-      d.id === selectedDCA.id ? { ...d, lastContact: new Date().toISOString().split("T")[0] } : d
-    ));
-    
-    addActivity(`Contacted via ${contactType}`, selectedDCA.id, selectedDCA.name);
-    toast.success(`Contact initiated with ${selectedDCA.name}`);
-    setShowContactDialog(false);
-    setContactMessage("");
-    setSelectedDCA(null);
-  };
-
-  const handleFlag = () => {
+  // Flagging stops auto-allocation; the reason is kept in the agency notes.
+  const handleFlag = async () => {
     if (!selectedDCA || !flagReason) return;
-    
-    setDcas(prev => prev.map(d => 
-      d.id === selectedDCA.id ? { ...d, status: "flagged" as const, notes: d.notes + `\nFlagged: ${flagReason}` } : d
-    ));
-    
-    addActivity(`Flagged for review: ${flagReason}`, selectedDCA.id, selectedDCA.name);
-    toast.success(`${selectedDCA.name} flagged for review`);
+    const notes = [selectedDCA.notes, `${new Date().toISOString().slice(0, 10)} flagged: ${flagReason}`].filter(Boolean).join("\n");
+    await updateAgency(selectedDCA, { status: "flagged", notes }, "Flagged for review");
     setShowFlagDialog(false);
     setFlagReason("");
     setSelectedDCA(null);
   };
 
-  const handleSetDeadline = () => {
-    if (!selectedDCA || !deadlineDate) return;
-    
-    setDcas(prev => prev.map(d => 
-      d.id === selectedDCA.id ? { ...d, improvementDeadline: deadlineDate } : d
-    ));
-    
-    addActivity(`Improvement deadline set: ${deadlineDate}`, selectedDCA.id, selectedDCA.name);
-    toast.success(`Improvement deadline set for ${selectedDCA.name}`);
-    setShowDeadlineDialog(false);
-    setDeadlineDate("");
-    setSelectedDCA(null);
-  };
-
-  const handlePauseResume = (dca: DCA) => {
-    const newStatus = dca.status === "paused" ? "active" : "paused";
-    
-    setDcas(prev => prev.map(d => 
-      d.id === dca.id ? { ...d, status: newStatus as "active" | "paused" | "flagged" } : d
-    ));
-    
-    addActivity(`${newStatus === "paused" ? "Paused" : "Resumed"} case assignments`, dca.id, dca.name);
-    toast.success(`${dca.name} ${newStatus === "paused" ? "paused" : "resumed"}`);
-  };
-
-  const handleRemoveFromRotation = (dca: DCA) => {
-    setDcas(prev => prev.map(d => 
-      d.id === dca.id ? { ...d, status: "paused" as const } : d
-    ));
-    
-    addActivity("Removed from case rotation", dca.id, dca.name);
-    toast.success(`${dca.name} removed from rotation`);
-  };
-
-  const handleAssignPriorityCases = () => {
-    if (!selectedDCA || selectedPriorityCases.length === 0) return;
-    
-    setDcas(prev => prev.map(d => 
-      d.id === selectedDCA.id ? { ...d, activeCases: d.activeCases + selectedPriorityCases.length } : d
-    ));
-    
-    addActivity(`Assigned ${selectedPriorityCases.length} priority cases`, selectedDCA.id, selectedDCA.name);
-    toast.success(`${selectedPriorityCases.length} priority cases assigned to ${selectedDCA.name}`);
-    setShowAssignCasesDialog(false);
-    setSelectedPriorityCases([]);
-    setSelectedDCA(null);
-  };
-
-  const handleAddNote = () => {
-    if (!selectedDCA || !dcaNote) return;
-    
-    setDcas(prev => prev.map(d => 
-      d.id === selectedDCA.id ? { ...d, notes: d.notes + `\n${new Date().toLocaleDateString()}: ${dcaNote}` } : d
-    ));
-    
-    addActivity(`Added note: ${dcaNote.substring(0, 50)}...`, selectedDCA.id, selectedDCA.name);
-    toast.success("Note added successfully");
-    setDcaNote("");
-  };
+  const handlePauseResume = (dca: DCA) =>
+    updateAgency(
+      dca,
+      { status: dca.status === "active" ? "paused" : "active" },
+      dca.status === "active" ? "Paused (no new allocations)" : "Resumed"
+    );
 
   const handleExport = () => {
     const dataToExport = selectedDCAs.length > 0 
@@ -695,7 +600,7 @@ export default function DCAPerformancePage() {
     a.click();
     window.URL.revokeObjectURL(url);
 
-    addActivity(`Exported ${dataToExport.length} DCAs to ${exportFormat.toUpperCase()}`, "system", "System");
+    addActivity(`Exported ${dataToExport.length} DCAs to CSV`, "system", "System");
     toast.success(`Exported ${dataToExport.length} DCAs`);
     setShowExportDialog(false);
   };
@@ -703,12 +608,6 @@ export default function DCAPerformancePage() {
   const handlePrint = () => {
     window.print();
     toast.success("Print dialog opened");
-  };
-
-  const handleShare = () => {
-    const url = window.location.href;
-    navigator.clipboard.writeText(url);
-    toast.success("Link copied to clipboard");
   };
 
   const clearFilters = () => {
@@ -816,13 +715,6 @@ export default function DCAPerformancePage() {
                 onClick={handlePrint}
               >
                 <Printer className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={handleShare}
-              >
-                <Share2 className="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -1260,7 +1152,7 @@ export default function DCAPerformancePage() {
                                 </Badge>
                               </TableCell>
                               <TableCell className={`text-center ${compactMode ? "py-2" : "py-4"}`}>
-                                <Sparkline data={dca.weeklyTrend} color={
+                                <Sparkline data={dca.monthlyTrend} color={
                                   dca.trend === "up" ? "text-green-500" :
                                   dca.trend === "down" ? "text-red-500" : "text-gray-400"
                                 } />
@@ -1277,30 +1169,9 @@ export default function DCAPerformancePage() {
                                       <Eye className="h-4 w-4 mr-2" />
                                       View Details
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => {
-                                      setSelectedDCA(dca);
-                                      setShowContactDialog(true);
-                                    }}>
-                                      <Mail className="h-4 w-4 mr-2" />
-                                      Contact DCA
-                                    </DropdownMenuItem>
                                     {isAdmin && (
                                     <>
                                     <DropdownMenuSeparator />
-                                    <DropdownMenuItem onClick={() => {
-                                      setSelectedDCA(dca);
-                                      setShowReallocateDialog(true);
-                                    }}>
-                                      <ArrowUpDown className="h-4 w-4 mr-2" />
-                                      Reallocate Cases
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => {
-                                      setSelectedDCA(dca);
-                                      setShowAssignCasesDialog(true);
-                                    }}>
-                                      <Briefcase className="h-4 w-4 mr-2" />
-                                      Assign Priority Cases
-                                    </DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => {
                                       setSelectedDCA(dca);
                                       setNewTarget(dca.performanceTarget.toString());
@@ -1311,7 +1182,7 @@ export default function DCAPerformancePage() {
                                     </DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onClick={() => handlePauseResume(dca)}>
-                                      {dca.status === "paused" ? (
+                                      {dca.status !== "active" ? (
                                         <>
                                           <Play className="h-4 w-4 mr-2" />
                                           Resume
@@ -1330,15 +1201,6 @@ export default function DCAPerformancePage() {
                                       <Flag className="h-4 w-4 mr-2" />
                                       Flag for Review
                                     </DropdownMenuItem>
-                                    {(dca.importance === "warning" || dca.importance === "critical") && (
-                                      <DropdownMenuItem onClick={() => {
-                                        setSelectedDCA(dca);
-                                        setShowDeadlineDialog(true);
-                                      }}>
-                                        <Calendar className="h-4 w-4 mr-2" />
-                                        Set Deadline
-                                      </DropdownMenuItem>
-                                    )}
                                     </>
                                     )}
                                   </DropdownMenuContent>
@@ -1434,7 +1296,7 @@ export default function DCAPerformancePage() {
                               </div>
                             </div>
                             <div className="mt-3">
-                              <Sparkline data={dca.weeklyTrend} color={
+                              <Sparkline data={dca.monthlyTrend} color={
                                 dca.trend === "up" ? "text-green-500" :
                                 dca.trend === "down" ? "text-red-500" : "text-gray-400"
                               } />
@@ -1540,52 +1402,6 @@ export default function DCAPerformancePage() {
                               {dca.importance === "critical" ? "CRITICAL" : "AT RISK"}
                             </Badge>
                           </div>
-                          <div className="flex gap-2">
-                            {isAdmin && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs flex-1"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedDCA(dca);
-                                setShowReallocateDialog(true);
-                              }}
-                            >
-                              Reallocate
-                            </Button>
-                            )}
-                            <Button 
-                              size="sm" 
-                              variant="outline" 
-                              className="h-7 text-xs flex-1"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedDCA(dca);
-                                setShowContactDialog(true);
-                              }}
-                            >
-                              Contact
-                            </Button>
-                            {isAdmin && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRemoveFromRotation(dca);
-                              }}
-                            >
-                              <X className="h-3 w-3" />
-                            </Button>
-                            )}
-                          </div>
-                          {dca.improvementDeadline && (
-                            <p className="text-[10px] text-muted-foreground mt-2">
-                              Deadline: {new Date(dca.improvementDeadline).toLocaleDateString()}
-                            </p>
-                          )}
                         </div>
                       ))}
                     <Button 
@@ -1788,14 +1604,49 @@ export default function DCAPerformancePage() {
                   })()}
 
                   <div className="border-t pt-4">
-                    <h4 className="font-semibold mb-3">Weekly Performance Trend</h4>
+                    <h4 className="font-semibold mb-3">Recovery rate by month (last 12 months)</h4>
                     <div className="h-16">
-                      <Sparkline data={selectedDCA.weeklyTrend} color={
+                      <Sparkline data={selectedDCA.monthlyTrend} color={
                         selectedDCA.trend === "up" ? "text-green-500" :
                         selectedDCA.trend === "down" ? "text-red-500" : "text-gray-400"
                       } />
                     </div>
                   </div>
+
+                  {(() => {
+                    const card = scorecards.find((c) => c.agency.id === selectedDCA.id);
+                    if (!card) return null;
+                    const pct = (v: number | null) => (v === null ? "—" : `${v}%`);
+                    const rows: [string, string][] = [
+                      [`SLA compliance (last ${card.windowDays} days)`, `${pct(card.recent.slaCompliance)} of ${card.recent.slaCasesDue} due`],
+                      ["Median time to first contact", card.recent.medianFirstContactHours === null ? "—" : `${card.recent.medianFirstContactHours} h`],
+                      [`Escalation rate (last ${card.windowDays} days)`, pct(card.recent.escalationRate)],
+                      ["Recovery rate (12 months)", `${pct(card.lastYear.recoveryRate)} (target ${pct(card.agency.performanceTarget)})`],
+                      ["Average days to resolve (12 months)", card.lastYear.avgResolutionDays === null ? "—" : String(card.lastYear.avgResolutionDays)],
+                      ["Cost of collection (12 months)", `${pct(card.lastYear.costPercent)} of $${card.lastYear.totalRecovered.toLocaleString()} recovered`],
+                      ["Capacity used", `${card.openCases} of ${card.agency.maxActiveCases} open cases (${pct(card.capacityUsed)})`],
+                    ];
+                    return (
+                      <div className="border-t pt-4">
+                        <h4 className="font-semibold mb-3 flex items-center gap-2">
+                          Scorecard
+                          {card.targetMet !== null && (
+                            <Badge variant="outline" className={card.targetMet ? "text-emerald-700" : "text-rose-700"}>
+                              {card.targetMet ? "Target met" : "Below target"}
+                            </Badge>
+                          )}
+                        </h4>
+                        <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+                          {rows.map(([k, v]) => (
+                            <div key={k}>
+                              <dt className="text-muted-foreground">{k}</dt>
+                              <dd className="font-medium">{v}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    );
+                  })()}
 
                   <div className="border-t pt-4">
                     <h4 className="font-semibold mb-3">Contact Information</h4>
@@ -1812,44 +1663,17 @@ export default function DCAPerformancePage() {
                           {selectedDCA.phone}
                         </a>
                       </p>
-                      <p className="text-sm text-muted-foreground">
-                        Last contacted: {selectedDCA.lastContact}
-                      </p>
                     </div>
                   </div>
 
                   <div className="border-t pt-4">
                     <h4 className="font-semibold mb-3">Notes</h4>
                     <p className="text-sm whitespace-pre-wrap">{selectedDCA.notes}</p>
-                    <div className="mt-3 flex gap-2">
-                      <Input
-                        placeholder="Add a note..."
-                        value={dcaNote}
-                        onChange={(e) => setDcaNote(e.target.value)}
-                      />
-                      <Button onClick={handleAddNote} disabled={!dcaNote}>
-                        <Send className="h-4 w-4" />
-                      </Button>
-                    </div>
                   </div>
 
                   <div className="border-t pt-4 flex flex-wrap gap-2">
                     {isAdmin && (
                     <>
-                    <Button onClick={() => {
-                      setShowDCADetails(false);
-                      setShowReallocateDialog(true);
-                    }}>
-                      <ArrowUpDown className="h-4 w-4 mr-2" />
-                      Reallocate Cases
-                    </Button>
-                    <Button variant="outline" onClick={() => {
-                      setShowDCADetails(false);
-                      setShowAssignCasesDialog(true);
-                    }}>
-                      <Briefcase className="h-4 w-4 mr-2" />
-                      Assign Priority Cases
-                    </Button>
                     <Button variant="outline" onClick={() => {
                       setShowDCADetails(false);
                       setNewTarget(selectedDCA.performanceTarget.toString());
@@ -1860,69 +1684,11 @@ export default function DCAPerformancePage() {
                     </Button>
                     </>
                     )}
-                    <Button variant="outline" onClick={() => {
-                      setShowDCADetails(false);
-                      setShowContactDialog(true);
-                    }}>
-                      <Mail className="h-4 w-4 mr-2" />
-                      Contact
-                    </Button>
                   </div>
                 </div>
               )}
             </SheetContent>
           </Sheet>
-
-          {/* Reallocate Dialog */}
-          <Dialog open={showReallocateDialog} onOpenChange={setShowReallocateDialog}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Reallocate Cases</DialogTitle>
-                <DialogDescription>
-                  Move cases from {selectedDCA?.name} to another DCA
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div>
-                  <label className="text-sm font-medium">Number of Cases to Reallocate</label>
-                  <Input
-                    type="number"
-                    placeholder="Enter number of cases"
-                    value={reallocateCases}
-                    onChange={(e) => setReallocateCases(e.target.value)}
-                    max={selectedDCA?.activeCases}
-                    className="mt-2"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Available: {selectedDCA?.activeCases} cases
-                  </p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Target DCA</label>
-                  <Select value={reallocateTarget} onValueChange={setReallocateTarget}>
-                    <SelectTrigger className="mt-2">
-                      <SelectValue placeholder="Select target DCA" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {dcas.filter(d => d.id !== selectedDCA?.id && d.status === "active").map(dca => (
-                        <SelectItem key={dca.id} value={dca.id}>
-                          {dca.name} ({dca.recoveryRate}% recovery)
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowReallocateDialog(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleReallocate} disabled={!reallocateTarget || !reallocateCases}>
-                  Reallocate Cases
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
 
           {/* Set Target Dialog */}
           <Dialog open={showTargetDialog} onOpenChange={setShowTargetDialog}>
@@ -1962,67 +1728,6 @@ export default function DCAPerformancePage() {
             </DialogContent>
           </Dialog>
 
-          {/* Contact Dialog */}
-          <Dialog open={showContactDialog} onOpenChange={setShowContactDialog}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Contact DCA</DialogTitle>
-                <DialogDescription>
-                  Reach out to {selectedDCA?.name}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div className="flex gap-2">
-                  <Button
-                    variant={contactType === "email" ? "default" : "outline"}
-                    onClick={() => setContactType("email")}
-                    className="flex-1"
-                  >
-                    <Mail className="h-4 w-4 mr-2" />
-                    Email
-                  </Button>
-                  <Button
-                    variant={contactType === "phone" ? "default" : "outline"}
-                    onClick={() => setContactType("phone")}
-                    className="flex-1"
-                  >
-                    <Phone className="h-4 w-4 mr-2" />
-                    Phone
-                  </Button>
-                </div>
-                {contactType === "email" && (
-                  <div>
-                    <label className="text-sm font-medium">Message</label>
-                    <Textarea
-                      placeholder="Enter your message..."
-                      value={contactMessage}
-                      onChange={(e) => setContactMessage(e.target.value)}
-                      className="mt-2"
-                      rows={4}
-                    />
-                  </div>
-                )}
-                <div className="bg-muted/50 p-3 rounded-lg">
-                  <p className="text-sm">
-                    <strong>Email:</strong> {selectedDCA?.email}
-                  </p>
-                  <p className="text-sm">
-                    <strong>Phone:</strong> {selectedDCA?.phone}
-                  </p>
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowContactDialog(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleContact}>
-                  <Send className="h-4 w-4 mr-2" />
-                  {contactType === "email" ? "Send Email" : "Call Now"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
           {/* Flag Dialog */}
           <Dialog open={showFlagDialog} onOpenChange={setShowFlagDialog}>
             <DialogContent>
@@ -2051,86 +1756,6 @@ export default function DCAPerformancePage() {
                 <Button variant="destructive" onClick={handleFlag} disabled={!flagReason}>
                   <Flag className="h-4 w-4 mr-2" />
                   Flag DCA
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Deadline Dialog */}
-          <Dialog open={showDeadlineDialog} onOpenChange={setShowDeadlineDialog}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Set Improvement Deadline</DialogTitle>
-                <DialogDescription>
-                  Set a deadline for {selectedDCA?.name} to improve performance
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div>
-                  <label className="text-sm font-medium">Deadline Date</label>
-                  <Input
-                    type="date"
-                    value={deadlineDate}
-                    onChange={(e) => setDeadlineDate(e.target.value)}
-                    className="mt-2"
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowDeadlineDialog(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleSetDeadline} disabled={!deadlineDate}>
-                  <Calendar className="h-4 w-4 mr-2" />
-                  Set Deadline
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Assign Priority Cases Dialog */}
-          <Dialog open={showAssignCasesDialog} onOpenChange={setShowAssignCasesDialog}>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>Assign Priority Cases</DialogTitle>
-                <DialogDescription>
-                  Assign high-priority cases to {selectedDCA?.name}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4 max-h-[400px] overflow-y-auto">
-                {priorityCases.map((c) => (
-                  <div
-                    key={c.id}
-                    className={`flex items-center gap-4 p-3 rounded-lg border cursor-pointer transition-all ${
-                      selectedPriorityCases.includes(c.id) ? "border-primary bg-primary/5" : "hover:bg-muted/50"
-                    }`}
-                    onClick={() => {
-                      setSelectedPriorityCases(prev =>
-                        prev.includes(c.id) ? prev.filter(id => id !== c.id) : [...prev, c.id]
-                      );
-                    }}
-                  >
-                    <Checkbox checked={selectedPriorityCases.includes(c.id)} />
-                    <div className="flex-1">
-                      <p className="font-medium">{c.debtor}</p>
-                      <p className="text-xs text-muted-foreground">Case: {c.id} • {c.type}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-bold">${c.amount.toLocaleString()}</p>
-                      <Badge variant={c.priority === "critical" ? "destructive" : "secondary"} className="text-xs">
-                        {c.priority}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowAssignCasesDialog(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleAssignPriorityCases} disabled={selectedPriorityCases.length === 0}>
-                  <Briefcase className="h-4 w-4 mr-2" />
-                  Assign {selectedPriorityCases.length} Case(s)
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -2194,7 +1819,7 @@ export default function DCAPerformancePage() {
                           </div>
                           <div className="mt-4">
                             <p className="text-xs text-muted-foreground mb-1">Weekly Trend</p>
-                            <Sparkline data={dca.weeklyTrend} color={
+                            <Sparkline data={dca.monthlyTrend} color={
                               dca.trend === "up" ? "text-green-500" : dca.trend === "down" ? "text-red-500" : "text-gray-400"
                             } />
                           </div>
@@ -2222,19 +1847,7 @@ export default function DCAPerformancePage() {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4 py-4">
-                <div>
-                  <label className="text-sm font-medium">Export Format</label>
-                  <Select value={exportFormat} onValueChange={(v) => setExportFormat(v as "csv" | "xlsx" | "pdf")}>
-                    <SelectTrigger className="mt-2">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="csv">CSV (Comma Separated)</SelectItem>
-                      <SelectItem value="xlsx">Excel (XLSX)</SelectItem>
-                      <SelectItem value="pdf">PDF Report</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                <p className="text-sm text-muted-foreground">CSV with name, recovery rate, SLA compliance, active cases, total recovered, status and specialization.</p>
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setShowExportDialog(false)}>
