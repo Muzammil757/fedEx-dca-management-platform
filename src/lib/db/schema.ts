@@ -294,13 +294,9 @@ export const cases = pgTable(
     status: caseStatusEnum("status").notNull().default("unassigned"),
     priority: casePriorityEnum("priority").notNull().default("medium"),
 
-    // Timing & SLA
-    agingDays: integer("aging_days").default(0),
+    // Timing: ageing and SLA status are computed from the due date and the
+    // SLA facts below (docs/PLAN.md section 6), never stored.
     dueDate: date("due_date"),
-    slaDeadline: timestamp("sla_deadline", { withTimezone: true }),
-    timeRemaining: integer("time_remaining"), // hours
-    slaStatus: varchar("sla_status", { length: 20 }).default("on-track"),
-    // 'on-track' | 'at-risk' | 'breached'
 
     // Workflow
     stage: caseStageEnum("stage").default("initial_contact"),
@@ -313,11 +309,6 @@ export const cases = pgTable(
     // until the first recompute.
     recoveryProbability: decimal("recovery_probability", { precision: 5, scale: 4 }),
     priorityScore: smallint("priority_score"),
-
-    // Legacy seeded values; no longer read (replaced by the engine above).
-    aiProbability: integer("ai_probability"), // 0-100 recovery probability
-    aiNextAction: text("ai_next_action"),
-    aiEstResolution: varchar("ai_est_resolution", { length: 50 }),
 
     // Contact tracking
     lastContact: timestamp("last_contact", { withTimezone: true }),
@@ -352,7 +343,6 @@ export const cases = pgTable(
     index("idx_cases_priority").on(table.priority),
     index("idx_cases_dca").on(table.dcaAgencyId),
     index("idx_cases_customer").on(table.customerId),
-    index("idx_cases_sla").on(table.slaStatus),
     index("idx_cases_case_number").on(table.caseNumber),
     index("idx_cases_enterprise_org").on(table.enterpriseOrgId),
     index("idx_cases_agent").on(table.assignedAgentId),

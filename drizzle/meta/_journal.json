@@ -43,6 +43,13 @@
       "when": 1797954153928,
       "tag": "0005_metrics_enterprise",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797955610567,
+      "tag": "0006_drop_stored_sla",
+      "breakpoints": true
     }
   ]
 }
