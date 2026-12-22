@@ -10,10 +10,11 @@
 
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import type { AppData, Case, CreateCaseInput } from "@/lib/data/types";
 import { useAuth } from "@/lib/auth/auth-context";
+import { isActiveStatus } from "@/lib/workflow/case-workflow";
 
 // Fields PATCH /api/cases/:id accepts. Status changes, payments, contact
 // attempts and allocation have their own endpoints (src/lib/data/case-api.ts);
@@ -36,6 +37,9 @@ interface AppDataContextType {
   
   // Actions
   refresh: () => Promise<void>;
+  // After a change: show the case the server returned at once, then reload
+  // everything in the background (the full reload takes a few seconds).
+  caseChanged: (updated?: Case) => void;
   createCase: (input: CreateCaseInput) => Promise<{ success: boolean; case?: Case; error?: string }>;
   updateCase: (caseId: string, input: UpdateCaseInput) => Promise<{ success: boolean; case?: Case; error?: string }>;
   
@@ -50,7 +54,9 @@ const AppDataContext = createContext<AppDataContextType | null>(null);
 // The scoped endpoints that together make up AppData. Each one returns only
 // what the signed-in user may see (server-side scoped(user)).
 const ENDPOINTS = {
-  cases: "/api/cases",
+  // Active cases only: closed and written-off ones are in the Completed
+  // Cases list (/api/cases/archive).
+  cases: "/api/cases?active=true",
   customers: "/api/customers",
   agencies: "/api/dca-agencies",
   activities: "/api/activity-logs?limit=50",
@@ -75,21 +81,49 @@ function buildAppData(
     };
   }
 ): AppData {
-  const cases = parts.cases.cases;
   const activities = parts.activities.logs;
   return {
-    cases,
+    ...withCases(parts.cases.cases),
     customers: parts.customers.customers,
     dcaAgencies: parts.agencies.agencies,
     activities,
     ...parts.dashboard.dashboard,
+    recentActivities: [...activities].sort(byNewest).slice(0, 20),
+    user,
+  };
+}
+
+// The case list and the lists derived from it.
+function withCases(cases: Case[]) {
+  return {
+    cases,
     criticalCases: cases.filter((c) => c.priority === "critical" || c.slaStatus === "breached"),
     slaBreachchedCases: cases.filter((c) => c.slaStatus === "breached"),
     atRiskCases: cases.filter((c) => c.slaStatus === "at-risk"),
     recentlyUpdatedCases: [...cases].sort(byNewest).slice(0, 10),
-    recentActivities: [...activities].sort(byNewest).slice(0, 20),
-    user,
   };
+}
+
+// One case as the server returned it after a change. Write responses may
+// leave out the customer and agency, so those are kept or looked up. A
+// case that is closed or written off leaves the active list.
+function applyCaseTo(data: AppData, updated: Case): AppData {
+  const old = data.cases.find((c) => c.id === updated.id);
+  if (!old) return data;
+  if (!isActiveStatus(updated.status)) {
+    return { ...data, ...withCases(data.cases.filter((c) => c.id !== updated.id)) };
+  }
+  const agency =
+    updated.dcaAgencyId === old.dcaAgencyId
+      ? old.dcaAgency
+      : (data.dcaAgencies.find((a) => a.id === updated.dcaAgencyId) ?? undefined);
+  const merged: Case = {
+    ...old,
+    ...updated,
+    customer: updated.customer ?? old.customer,
+    dcaAgency: updated.dcaAgency ?? agency,
+  };
+  return { ...data, ...withCases(data.cases.map((c) => (c.id === updated.id ? merged : c))) };
 }
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
@@ -99,6 +133,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { user: authUser, isLoading: authLoading } = useAuth();
   const userId = authUser?.id ?? null;
+  // Fetches can overlap (the 30-second refresh, a refresh after a change):
+  // only the newest one may set the data, so an older response arriving
+  // late cannot bring back a status that has just changed.
+  const fetchSeq = useRef(0);
 
   // Skip fetching on login page
   const isLoginPage = pathname === "/login";
@@ -111,12 +149,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const mine = ++fetchSeq.current;
     try {
       setError(null);
       const keys = Object.keys(ENDPOINTS) as (keyof typeof ENDPOINTS)[];
       const responses = await Promise.all(
-        keys.map((key) => fetch(ENDPOINTS[key], { credentials: "include" }))
+        keys.map((key) => fetch(ENDPOINTS[key], { credentials: "include", cache: "no-store" }))
       );
+      if (mine !== fetchSeq.current) return;
 
       if (responses.some((response) => response.status === 401)) {
         // Not authenticated - just set data to null, don't redirect
@@ -129,6 +169,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
 
       const bodies = await Promise.all(responses.map((response) => response.json()));
+      if (mine !== fetchSeq.current) return;
       const parts = Object.fromEntries(keys.map((key, i) => [key, bodies[i]]));
       setData(
         buildAppData(
@@ -137,10 +178,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         )
       );
     } catch (err) {
+      if (mine !== fetchSeq.current) return;
       console.error("Fetch error:", err);
       setError(err instanceof Error ? err.message : "An error occurred");
     } finally {
-      setIsLoading(false);
+      if (mine === fetchSeq.current) setIsLoading(false);
     }
     // authUser is read through userId; refetch only when the user changes
   }, [isLoginPage, userId]);
@@ -149,6 +191,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setIsLoading(true);
     await fetchData();
   }, [fetchData]);
+
+  const caseChanged = useCallback(
+    (updated?: Case) => {
+      if (updated) {
+        // Responses already in flight predate the change: drop them.
+        fetchSeq.current += 1;
+        setData((prev) => (prev ? applyCaseTo(prev, updated) : prev));
+      }
+      void fetchData();
+    },
+    [fetchData]
+  );
 
   const createCase = useCallback(async (input: CreateCaseInput): Promise<{ success: boolean; case?: Case; error?: string }> => {
     try {
@@ -236,6 +290,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     isLoading,
     error,
     refresh,
+    caseChanged,
     createCase,
     updateCase,
     getCaseById,

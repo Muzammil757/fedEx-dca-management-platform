@@ -146,7 +146,10 @@ export const caseApi = {
   notes: (id: string) => call<{ notes: CaseNote[] }>(`/api/cases/${id}/notes`),
   contacts: (id: string) => call<{ contacts: ContactAttempt[] }>(`/api/cases/${id}/contacts`),
   payments: (id: string) => call<{ payments: PaymentRecord[] }>(`/api/cases/${id}/payments`),
-  archive: () => call<{ archived: ArchivedCase[] }>("/api/cases/archive"),
+  archive: (page = 1, pageSize = 10) =>
+    call<{ archived: ArchivedCase[]; total: number; page: number; pageSize: number }>(
+      `/api/cases/archive?page=${page}&pageSize=${pageSize}`
+    ),
   agents: () => call<{ agents: AgentOption[] }>("/api/agents"),
   imports: () => call<{ batches: ImportReport[] }>("/api/import-batches"),
   score: (id: string) => call<{ score: CaseScore }>(`/api/cases/${id}/score`),

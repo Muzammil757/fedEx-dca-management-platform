@@ -116,9 +116,12 @@ type SortKey = "overdueAmount" | "agingDays" | "priority" | "probability";
 type SortDirection = "asc" | "desc";
 
 const ITEMS_PER_PAGE = 5;
+const ARCHIVE_PAGE_SIZE = 10;
+// The active list opens with the engine's priority score, highest first.
+const DEFAULT_SORT: { key: SortKey; direction: SortDirection } = { key: "priority", direction: "desc" };
 
 export default function CasesPage() {
-  const { data, isLoading, refresh, createCase } = useAppData();
+  const { data, isLoading, refresh, caseChanged, createCase } = useAppData();
   const { user } = useAuth();
   const actor: WorkflowActor | null = user
     ? { id: user.id, role: user.role, agencyId: user.agencyId ?? null }
@@ -131,7 +134,7 @@ export default function CasesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [slaFilter, setSlaFilter] = useState("all");
-  const [sortConfig, setSortConfig] = useState<{ key: SortKey; direction: SortDirection } | null>(null);
+  const [sortConfig, setSortConfig] = useState<{ key: SortKey; direction: SortDirection } | null>(DEFAULT_SORT);
   const [currentPage, setCurrentPage] = useState(1);
   const [isAllocationDialogOpen, setIsAllocationDialogOpen] = useState(false);
 
@@ -152,21 +155,30 @@ export default function CasesPage() {
     notes: "",
   });
 
-  // Archived (closed) cases for the "Completed Cases" list
+  // Archived (closed) cases for the "Completed Cases" list: the latest
+  // ARCHIVE_PAGE_SIZE first, one page at a time from the server.
   const [archived, setArchived] = useState<ArchivedCase[] | null>(null);
+  const [archiveTotal, setArchiveTotal] = useState(0);
+  const [archivePage, setArchivePage] = useState(1);
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const loadArchive = useCallback(async () => {
     setArchiveError(null);
-    const result = await caseApi.archive();
-    if (result.ok) setArchived(result.data.archived);
-    else setArchiveError(result.error);
-  }, []);
+    const result = await caseApi.archive(archivePage, ARCHIVE_PAGE_SIZE);
+    if (result.ok) {
+      setArchived(result.data.archived);
+      setArchiveTotal(result.data.total);
+    } else {
+      setArchiveError(result.error);
+    }
+  }, [archivePage]);
 
-  // Reload the archive whenever the cases change (a close adds a row).
+  // Reload the page shown when the cases change (a close adds a row) or the
+  // page changes.
   useEffect(() => {
     if (data) void loadArchive();
   }, [data, loadArchive]);
+  const archivePages = Math.max(1, Math.ceil(archiveTotal / ARCHIVE_PAGE_SIZE));
 
   const cases: CaseItem[] = useMemo(
     () =>
@@ -185,8 +197,11 @@ export default function CasesPage() {
     [data?.cases]
   );
 
+  // Until a row is clicked, the panel shows the highest-priority case.
   const selectedCase: Case | null =
-    data?.cases.find((c) => c.id === selectedCaseId) ?? data?.cases[0] ?? null;
+    data?.cases.find((c) => c.id === selectedCaseId) ??
+    [...(data?.cases ?? [])].sort((a, b) => (b.priorityScore ?? -1) - (a.priorityScore ?? -1))[0] ??
+    null;
 
   // Filter and sort cases
   const filteredAndSortedCases = useMemo(() => {
@@ -216,7 +231,8 @@ export default function CasesPage() {
           aVal = a.priorityScore ?? -1;
           bVal = b.priorityScore ?? -1;
         }
-        return sortConfig.direction === "asc" ? aVal - bVal : bVal - aVal;
+        const order = sortConfig.direction === "asc" ? aVal - bVal : bVal - aVal;
+        return order !== 0 ? order : a.id.localeCompare(b.id);
       });
     }
     return filtered;
@@ -271,10 +287,15 @@ export default function CasesPage() {
     toast.success(`Exported ${filteredAndSortedCases.length} cases to CSV`);
   };
 
-  // After a status change anywhere on the page: reload the shared data.
-  const onCaseChanged = useCallback(async () => {
-    await refresh();
-  }, [refresh]);
+  // After a status change, contact, payment or allocation anywhere on the
+  // page: the row and the panel show the returned case at once; the shared
+  // data reloads in the background.
+  const onCaseChanged = useCallback(
+    (updated?: Case) => {
+      caseChanged(updated);
+    },
+    [caseChanged]
+  );
 
   // Batch auto-allocation (admin): every unassigned case, or the ticked
   // ones (cases that are not unassigned are skipped by the server).
@@ -458,7 +479,7 @@ export default function CasesPage() {
                 setSearchQuery("");
                 setPriorityFilter("all");
                 setSlaFilter("all");
-                setSortConfig(null);
+                setSortConfig(DEFAULT_SORT);
               }}
             >
               <Filter className="h-4 w-4 text-muted-foreground" />
@@ -716,7 +737,7 @@ export default function CasesPage() {
                 Completed Cases
               </CardTitle>
               <Badge variant="secondary" className="bg-emerald-100 text-emerald-700 border-emerald-200 font-bold">
-                {archived?.length ?? 0} Cleared
+                {archiveTotal} Cleared
               </Badge>
             </div>
           </CardHeader>
@@ -788,6 +809,45 @@ export default function CasesPage() {
                   ))}
                 </TableBody>
               </Table>
+              {archiveTotal > ARCHIVE_PAGE_SIZE && (
+                <div className="flex items-center justify-between border-t border-border bg-slate-50/50 px-4 py-3">
+                  <p className="text-xs text-muted-foreground">
+                    Showing {(archivePage - 1) * ARCHIVE_PAGE_SIZE + 1} to{" "}
+                    {Math.min(archivePage * ARCHIVE_PAGE_SIZE, archiveTotal)} of {archiveTotal}, latest first
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-2"
+                      disabled={archivePage === 1}
+                      onClick={() => {
+                        setExpandedRow(null);
+                        setArchivePage((p) => p - 1);
+                      }}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Prev
+                    </Button>
+                    <span className="text-xs font-semibold text-muted-foreground">
+                      Page {archivePage} of {archivePages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-2"
+                      disabled={archivePage >= archivePages}
+                      onClick={() => {
+                        setExpandedRow(null);
+                        setArchivePage((p) => p + 1);
+                      }}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </ListState>
           </CardContent>
         </Card>
@@ -924,7 +984,7 @@ function SelectedCasePanel({
   c: Case;
   showAllocate: boolean;
   onAllocate: () => void;
-  onChanged: () => Promise<void>;
+  onChanged: (updated?: Case) => void;
 }) {
   return (
     <>

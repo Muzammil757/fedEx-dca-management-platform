@@ -574,7 +574,8 @@ export function AllocationDialog({
   };
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onDone: () => void | Promise<void>;
+  // Called with the case as the server returned it.
+  onDone: (updated: Case) => void | Promise<void>;
 }) {
   const [preview, setPreview] = useState<AllocationPreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -628,7 +629,7 @@ export function AllocationDialog({
       toast.warning(`${c.caseNumber} stays unassigned`, { description: result.data.reason ?? undefined });
     }
     onOpenChange(false);
-    await onDone();
+    await onDone(result.data.case);
   };
 
   return (
