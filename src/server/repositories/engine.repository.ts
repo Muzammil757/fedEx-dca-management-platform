@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  allocationDecisions,
   cases,
   contactAttempts,
   customers,
@@ -193,4 +194,30 @@ export async function lockAgencyWithLoad(scope: Scope, id: string, tx: Tx) {
     .from(dcaAgencies)
     .where(and(eq(dcaAgencies.id, id), scope.agencies()));
   return row;
+}
+
+// Prediction accuracy (GET /api/engine/accuracy): for each final case, the
+// recovery probability of its first allocation decision, i.e. the
+// prediction made when the case was allocated, before its outcome.
+export async function listFirstPredictionsOfFinalCases(scope: Scope, executor: Executor = db) {
+  return executor
+    .selectDistinctOn([allocationDecisions.caseId], {
+      caseId: allocationDecisions.caseId,
+      probability: allocationDecisions.recoveryProbability,
+      decidedAt: allocationDecisions.createdAt,
+      status: cases.status,
+      overdueAmount: cases.overdueAmount,
+      paidAmount: cases.paidAmount,
+    })
+    .from(allocationDecisions)
+    .innerJoin(cases, eq(cases.id, allocationDecisions.caseId))
+    .where(
+      and(
+        scope.allocationDecisions(),
+        scope.cases(),
+        inArray(cases.status, [...FINAL_STATUSES]),
+        sql`${allocationDecisions.recoveryProbability} is not null`
+      )
+    )
+    .orderBy(allocationDecisions.caseId, asc(allocationDecisions.createdAt), asc(allocationDecisions.id));
 }
