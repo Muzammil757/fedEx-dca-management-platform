@@ -5,7 +5,7 @@ note inside quotes"
 Smoke Import One Again,SMOKE-IMPORT-1@example.test,,,,,500,500,,,matches the first customer by email
 Bad Amount Co,smoke-import-bad1@example.test,,,,,abc,100,,,
 ,smoke-import-bad2@example.test,,,,,100,100,,,
-Bad Priority,smoke-import-bad3@example.test,,,,,100,100,2026-01-01,urgent,
+Bad Risk,smoke-import-bad3@example.test,,,,extreme,100,100,2026-01-01,urgent,priority is ignored; the risk level is not
 Bad Date,smoke-import-bad4@example.test,,,,,100,100,2026-13-45,,
 Too Few Fields,smoke-import-bad5@example.test,100
 

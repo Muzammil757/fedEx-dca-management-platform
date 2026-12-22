@@ -10,6 +10,7 @@ import {
 import { db } from "@/lib/db";
 import {
   activityLogs,
+  allocationDecisions,
   caseNotes,
   completedCasesArchive,
   cases,
@@ -92,6 +93,12 @@ export function scoped(user: ScopeUser) {
       return caseChild(paymentRecords.caseId);
     },
 
+    // Why a case went to an agency: through its case. The route keeps it
+    // admin-only, since the score table shows every agency.
+    allocationDecisions(): SQL {
+      return caseChild(allocationDecisions.caseId);
+    },
+
     // Import batches belong to the enterprise that imported them.
     importBatches(): SQL {
       return isAdmin ? eq(importBatches.enterpriseOrgId, user.orgId) : none;
@@ -171,3 +178,21 @@ export function scoped(user: ScopeUser) {
 }
 
 export type Scope = ReturnType<typeof scoped>;
+
+// ============================================
+// enterpriseScope(enterpriseOrgId): the reach of that enterprise's admin,
+// for the engine services only (docs/PLAN.md, "Engine decisions"). Scoring
+// needs the enterprise's whole history even when an agent logs a contact.
+// What it reads is never returned to the client; the caller receives only
+// its own case's new values.
+// ============================================
+const ENGINE_ACTOR_ID = "00000000-0000-0000-0000-000000000000";
+
+export function enterpriseScope(enterpriseOrgId: string): Scope {
+  return scoped({
+    id: ENGINE_ACTOR_ID,
+    role: "enterprise_admin",
+    orgId: enterpriseOrgId,
+    agencyId: null,
+  });
+}

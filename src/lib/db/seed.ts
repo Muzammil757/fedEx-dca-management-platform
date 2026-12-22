@@ -7,6 +7,8 @@
  *   - FedEx (enterprise): the admin from ADMIN_EMAIL / ADMIN_PASSWORD
  *   - first DCA (DCA_AGENCY_NAME): manager DCA_EMAIL / DCA_PASSWORD, two agents
  *   - second DCA: a manager and an agent
+ *   - third DCA (Northstar Collections): a manager, consumer accounts,
+ *     a case cap of 25
  * The extra demo users are listed in demo-accounts.json; their password is
  * DEMO_PASSWORD. Existing users are left unchanged.
  */
@@ -79,9 +81,22 @@ async function ensureUser(
   return created;
 }
 
+// Legacy specialization -> the segments the engine reads.
+const SEGMENTS: Record<string, schema.CustomerSegment[]> = {
+  consumer: ["consumer"],
+  commercial: ["commercial"],
+  both: ["consumer", "commercial"],
+};
+
 async function ensureAgency(
   db: Db,
-  values: { orgId: string; agencyName: string; manager: schema.User; specialization: string }
+  values: {
+    orgId: string;
+    agencyName: string;
+    manager: schema.User;
+    specialization: string;
+    maxActiveCases?: number;
+  }
 ) {
   const existing = await db.query.dcaAgencies.findFirst({
     where: eq(schema.dcaAgencies.orgId, values.orgId),
@@ -96,6 +111,8 @@ async function ensureAgency(
       contactEmail: values.manager.email,
       status: "active",
       specialization: values.specialization,
+      specializations: SEGMENTS[values.specialization] ?? [],
+      ...(values.maxActiveCases !== undefined && { maxActiveCases: values.maxActiveCases }),
       performanceTarget: "75.00",
       commissionRate: "10.00",
     })
@@ -167,10 +184,28 @@ async function seed() {
       await ensureUser(db, { ...agent, role: "dca_agent", orgId: secondOrg.id, password: demoPassword });
     }
 
+    // Third DCA
+    const third = demo.thirdAgency;
+    const thirdOrg = await ensureOrg(db, third.name, "dca");
+    const thirdManager = await ensureUser(db, {
+      ...third.manager,
+      role: "dca_manager",
+      orgId: thirdOrg.id,
+      password: demoPassword,
+    });
+    await ensureAgency(db, {
+      orgId: thirdOrg.id,
+      agencyName: third.name,
+      manager: thirdManager,
+      specialization: third.specialization,
+      maxActiveCases: third.maxActiveCases,
+    });
+
     console.log("\n🎉 Seed completed. Logins:");
     console.log(`  Enterprise admin:  ${adminEmail} (ADMIN_PASSWORD)`);
     console.log(`  ${firstAgencyName}: manager ${dcaEmail} (DCA_PASSWORD), agents ${demo.firstAgency.agents.map((a) => a.email).join(", ")} (DEMO_PASSWORD)`);
-    console.log(`  ${second.name}: manager ${second.manager.email}, agent ${second.agents.map((a) => a.email).join(", ")} (DEMO_PASSWORD)\n`);
+    console.log(`  ${second.name}: manager ${second.manager.email}, agent ${second.agents.map((a) => a.email).join(", ")} (DEMO_PASSWORD)`);
+    console.log(`  ${third.name}: manager ${third.manager.email} (DEMO_PASSWORD)\n`);
 
     await client.end();
   } catch (error) {

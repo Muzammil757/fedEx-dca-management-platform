@@ -1,6 +1,7 @@
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, notInArray, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { cases, type NewCase } from "@/lib/db/schema";
+import { FINISHED_STATUSES } from "@/lib/workflow/case-workflow";
 import type { ListCasesQuery } from "@/server/validation/cases";
 import type { Scope } from "./scope";
 import type { Executor, Tx } from "./types";
@@ -9,6 +10,7 @@ function filterConditions(filters: ListCasesQuery): SQL[] {
   const conditions: SQL[] = [];
   if (filters.status) conditions.push(eq(cases.status, filters.status));
   if (filters.priority) conditions.push(eq(cases.priority, filters.priority));
+  if (filters.active) conditions.push(notInArray(cases.status, [...FINISHED_STATUSES]));
   return conditions;
 }
 

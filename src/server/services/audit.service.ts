@@ -27,7 +27,12 @@ export type ActivityAction =
   | "contact"
   | "import"
   | "pause"
-  | "resume";
+  | "resume"
+  // Engine (Phase 4): an auto-allocation that found no eligible agency, a
+  // batch allocation's summary row, and a full recompute.
+  | "allocation_skipped"
+  | "batch_allocate"
+  | "recompute";
 
 export type EntityType =
   | "customer"
@@ -37,7 +42,9 @@ export type EntityType =
   | "payment"
   | "note"
   | "contact_attempt"
-  | "import_batch";
+  | "import_batch"
+  | "allocation_batch"
+  | "engine";
 
 export interface RecordActivityParams {
   user: Pick<AuthUser, "id" | "email" | "role" | "orgId" | "orgType">;
@@ -85,6 +92,36 @@ export async function recordActivity(
       newValues: params.newValues,
       ipAddress: params.ipAddress,
       userAgent: params.userAgent,
+    },
+    executor
+  );
+}
+
+// ============================================
+// RECORD SYSTEM ACTIVITY: a write with no signed-in user (npm run
+// engine:recompute). The row belongs to the enterprise whose data changed.
+// ============================================
+export async function recordSystemActivity(
+  params: Omit<RecordActivityParams, "user" | "enterpriseOrgId"> & {
+    enterpriseOrgId: string;
+    actorLabel: string;
+  },
+  executor: Executor = db
+): Promise<void> {
+  await insertActivityLog(
+    {
+      userId: null,
+      orgId: params.enterpriseOrgId,
+      enterpriseOrgId: params.enterpriseOrgId,
+      userEmail: params.actorLabel,
+      userRole: "system",
+      action: params.action,
+      entityType: params.entityType,
+      entityId: params.entityId,
+      entityName: params.entityName,
+      description: params.description,
+      oldValues: params.oldValues,
+      newValues: params.newValues,
     },
     executor
   );

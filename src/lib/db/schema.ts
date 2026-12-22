@@ -11,8 +11,9 @@ import {
   date,
   index,
   pgEnum,
+  smallint,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 // ============================================
 // ENUMS (the single definition of these values)
@@ -71,6 +72,18 @@ export const contactOutcomeEnum = pgEnum("contact_outcome", [
 ]);
 
 export const importSourceEnum = pgEnum("import_source", ["csv", "api"]);
+
+// Customer segment: an engine feature and what agencies specialize in.
+export const customerSegmentEnum = pgEnum("customer_segment", [
+  "consumer",
+  "commercial",
+]);
+
+// How an agency was chosen: by the engine, or by an admin with a reason.
+export const allocationMethodEnum = pgEnum("allocation_method", [
+  "auto",
+  "override",
+]);
 
 export const userRoleEnum = pgEnum("user_role", [
   "enterprise_admin",
@@ -159,6 +172,7 @@ export const customers = pgTable(
     pincode: varchar("pincode", { length: 20 }),
     creditScore: integer("credit_score"),
     riskLevel: varchar("risk_level", { length: 20 }), // 'low' | 'medium' | 'high' | 'critical'
+    segment: customerSegmentEnum("segment").notNull().default("consumer"),
     notes: text("notes"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
@@ -190,7 +204,15 @@ export const dcaAgencies = pgTable(
     contactPhone: varchar("contact_phone", { length: 50 }),
     address: text("address"),
     status: agencyStatusEnum("status").default("active"),
-    specialization: varchar("specialization", { length: 50 }), // 'commercial' | 'consumer' | 'both'
+    // Legacy single value ('commercial' | 'consumer' | 'both'); kept in step
+    // with `specializations`, which the engine reads.
+    specialization: varchar("specialization", { length: 50 }),
+    specializations: customerSegmentEnum("specializations")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    // Open cases the agency may hold; auto-allocation skips it at the cap.
+    maxActiveCases: integer("max_active_cases").notNull().default(50),
     performanceTarget: decimal("performance_target", {
       precision: 5,
       scale: 2,
@@ -265,7 +287,13 @@ export const cases = pgTable(
     isPaused: boolean("is_paused").default(false),
     pauseReason: text("pause_reason"),
 
-    // AI Insights (for future)
+    // Engine output (src/server/engine): 0-1 recovery probability and the
+    // 0-100 priority percentile among the enterprise's open cases. Null
+    // until the first recompute.
+    recoveryProbability: decimal("recovery_probability", { precision: 5, scale: 4 }),
+    priorityScore: smallint("priority_score"),
+
+    // Legacy seeded values; no longer read (replaced by the engine above).
     aiProbability: integer("ai_probability"), // 0-100 recovery probability
     aiNextAction: text("ai_next_action"),
     aiEstResolution: varchar("ai_est_resolution", { length: 50 }),
@@ -294,6 +322,7 @@ export const cases = pgTable(
     index("idx_cases_case_number").on(table.caseNumber),
     index("idx_cases_enterprise_org").on(table.enterpriseOrgId),
     index("idx_cases_agent").on(table.assignedAgentId),
+    index("idx_cases_priority_score").on(table.priorityScore),
   ]
 );
 
@@ -504,6 +533,42 @@ export const importBatches = pgTable(
 );
 
 // ============================================
+// ALLOCATION DECISIONS TABLE (why a case went to an agency)
+// Scoped through its case; enterprise_org_id is kept for audit queries.
+// ============================================
+export const allocationDecisions = pgTable(
+  "allocation_decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    caseId: uuid("case_id")
+      .references(() => cases.id, { onDelete: "cascade" })
+      .notNull(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
+    // Null when no agency was eligible (the case stayed unassigned).
+    chosenAgencyId: uuid("chosen_agency_id").references(() => dcaAgencies.id),
+    method: allocationMethodEnum("method").notNull(),
+    // The engine's score table: one entry per agency, eligible or not.
+    scores: jsonb("scores").notNull().default([]),
+    recoveryProbability: decimal("recovery_probability", { precision: 5, scale: 4 }),
+    priorityScore: smallint("priority_score"),
+    reason: text("reason"),
+    // Shared by the decisions of one batch allocation run.
+    batchId: uuid("batch_id"),
+    decidedBy: uuid("decided_by")
+      .references(() => users.id)
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index("idx_allocation_decisions_case").on(table.caseId),
+    index("idx_allocation_decisions_enterprise_org").on(table.enterpriseOrgId),
+    index("idx_allocation_decisions_batch").on(table.batchId),
+  ]
+);
+
+// ============================================
 // COMPLETED CASES ARCHIVE TABLE
 // ============================================
 export const completedCasesArchive = pgTable("completed_cases_archive", {
@@ -608,6 +673,7 @@ export const casesRelations = relations(cases, ({ one, many }) => ({
   alerts: many(slaAlerts),
   payments: many(paymentRecords),
   contacts: many(contactAttempts),
+  allocationDecisions: many(allocationDecisions),
 }));
 
 export const dcaPerformanceMetricsRelations = relations(
@@ -681,6 +747,24 @@ export const importBatchesRelations = relations(importBatches, ({ one }) => ({
   }),
 }));
 
+export const allocationDecisionsRelations = relations(
+  allocationDecisions,
+  ({ one }) => ({
+    case: one(cases, {
+      fields: [allocationDecisions.caseId],
+      references: [cases.id],
+    }),
+    chosenAgency: one(dcaAgencies, {
+      fields: [allocationDecisions.chosenAgencyId],
+      references: [dcaAgencies.id],
+    }),
+    decidedByUser: one(users, {
+      fields: [allocationDecisions.decidedBy],
+      references: [users.id],
+    }),
+  })
+);
+
 // ============================================
 // TYPE EXPORTS
 // ============================================
@@ -720,3 +804,8 @@ export type NewCompletedCaseArchive = typeof completedCasesArchive.$inferInsert;
 
 export type ImportBatch = typeof importBatches.$inferSelect;
 export type NewImportBatch = typeof importBatches.$inferInsert;
+
+export type CustomerSegment = (typeof customerSegmentEnum.enumValues)[number];
+export type AllocationMethod = (typeof allocationMethodEnum.enumValues)[number];
+export type AllocationDecision = typeof allocationDecisions.$inferSelect;
+export type NewAllocationDecision = typeof allocationDecisions.$inferInsert;

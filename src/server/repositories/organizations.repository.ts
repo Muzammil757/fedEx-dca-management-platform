@@ -29,6 +29,15 @@ export async function renameOrganization(
     .where(eq(organizations.id, id));
 }
 
+// Enterprise tenants, for jobs that run once per enterprise.
+export async function listEnterpriseOrgIds(executor: Executor = db) {
+  const rows = await executor
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.type, "enterprise"));
+  return rows.map((row) => row.id);
+}
+
 // Deletes the organization only when no user belongs to it.
 export async function deleteOrganizationIfEmpty(
   id: string,

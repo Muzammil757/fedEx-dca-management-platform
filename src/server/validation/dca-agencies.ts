@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agencyStatusEnum } from "@/lib/db/schema";
+import { agencyStatusEnum, customerSegmentEnum } from "@/lib/db/schema";
 import { optionalText } from "./common";
 
 // Percentages stored as decimal(5,2).
@@ -14,7 +14,11 @@ const agencyFields = {
   contactPhone: optionalText,
   address: optionalText,
   status: z.enum(agencyStatusEnum.enumValues).optional(),
+  // Legacy single value; the service keeps it in step with specializations.
   specialization: z.enum(["commercial", "consumer", "both"]).nullish(),
+  specializations: z.array(z.enum(customerSegmentEnum.enumValues)).max(2).optional(),
+  // Open cases the agency may hold; auto-allocation skips it at the cap.
+  maxActiveCases: z.number().int().min(0).max(100000).optional(),
   performanceTarget: percent.optional(),
   commissionRate: percent.optional(),
   notes: optionalText,

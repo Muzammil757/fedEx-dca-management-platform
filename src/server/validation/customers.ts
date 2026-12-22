@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { customerSegmentEnum } from "@/lib/db/schema";
 import { optionalText } from "./common";
 
 const riskLevel = z.enum(["low", "medium", "high", "critical"]);
@@ -13,6 +14,7 @@ const customerFields = {
   pincode: optionalText,
   creditScore: z.number().int().min(300).max(900).nullish(),
   riskLevel: riskLevel.nullish(),
+  segment: z.enum(customerSegmentEnum.enumValues).optional(),
   notes: optionalText,
 };
 

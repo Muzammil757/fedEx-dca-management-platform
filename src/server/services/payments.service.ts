@@ -14,6 +14,7 @@ import type { CreatePaymentInput } from "@/server/validation/case-activity";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
 import { toCaseDto, toPaymentDto } from "./mappers";
+import { rerankAfterCommit, scoreCasesInTx } from "./scoring.service";
 
 export async function listCasePayments(user: AuthUser, caseId: string) {
   const scope = scoped(user);
@@ -31,7 +32,7 @@ export async function listCasePayments(user: AuthUser, caseId: string) {
 export async function recordPayment(user: AuthUser, caseId: string, input: CreatePaymentInput) {
   const scope = scoped(user);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const existing = await findCaseForUpdate(scope, caseId, tx);
     if (!existing) throw notFound("Case not found");
     if (!isOpenStatus(existing.status)) {
@@ -73,6 +74,10 @@ export async function recordPayment(user: AuthUser, caseId: string, input: Creat
       ...(fullyPaid && { status: "resolved" as const, isEscalated: false }),
     };
     const updated = await updateCaseById(scope, caseId, values, tx);
+    // A case resolved by this payment is no longer open and is not rescored.
+    const probability = (
+      await scoreCasesInTx(existing.enterpriseOrgId, [caseId], tx)
+    ).get(caseId);
 
     await recordActivity(
       {
@@ -83,8 +88,14 @@ export async function recordPayment(user: AuthUser, caseId: string, input: Creat
         entityId: payment.id,
         entityName: existing.caseNumber,
         description: `Recorded a payment of ${fromCents(amount)} on case ${existing.caseNumber}`,
-        oldValues: { paidAmount: fromCents(paid) },
-        newValues: { caseId, amount: fromCents(amount), paidAmount: fromCents(newPaid), method: input.paymentMethod },
+        oldValues: { paidAmount: fromCents(paid), recoveryProbability: existing.recoveryProbability },
+        newValues: {
+          caseId,
+          amount: fromCents(amount),
+          paidAmount: fromCents(newPaid),
+          method: input.paymentMethod,
+          ...(probability !== undefined && { recoveryProbability: probability }),
+        },
       },
       tx
     );
@@ -107,7 +118,20 @@ export async function recordPayment(user: AuthUser, caseId: string, input: Creat
 
     return {
       payment: toPaymentDto({ ...payment, recordedByUser: user }),
-      case: toCaseDto(updated),
+      updated: { ...updated, recoveryProbability: probability ?? updated.recoveryProbability },
     };
   });
+
+  // The case as this payment left it, with the engine's new rank (another
+  // payment may have committed since; its effect is not reported here).
+  await rerankAfterCommit(result.updated.enterpriseOrgId);
+  const after = await findCaseById(scope, caseId);
+  return {
+    payment: result.payment,
+    case: toCaseDto({
+      ...result.updated,
+      priorityScore: after?.priorityScore ?? result.updated.priorityScore,
+      priority: after?.priority ?? result.updated.priority,
+    }),
+  };
 }
