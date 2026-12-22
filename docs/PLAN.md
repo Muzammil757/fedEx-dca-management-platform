@@ -267,7 +267,7 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [x] Cases page: the status dropdown is empty for `unassigned` cases; fix it
 - [x] Cases page: the "Selected Case Details" panel shows hard-coded data; show the selected case
 
-### Phase 4: Engine — `v0.6.0`
+### Phase 4: Engine — `v0.6.0` (done)
 
 - [x] Recovery probability, priority score, best-fit fit score
 - [x] Single and batch auto-allocation with `allocation_decisions`
@@ -279,7 +279,7 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 - [x] Agency case cap and specializations; customer segment
 - [x] Smoke checks for every new endpoint, including tenant isolation
 
-**Phase 4 progress (21 Dec 2026):**
+**Phase 4 progress (22 Dec 2026):**
 - Steps 1–3 are done: the decisions are recorded (`4d0d711`), Vitest is set up (`c64ca29`), and migration `0003` is in (`2568f5e`).
 - Migration `0003` is applied to dev.
 - Step 4 is done: the pure engine modules (`segments`, `model`, `probability`, `priority`, `allocation`) are in `src/server/engine/`.
@@ -295,11 +295,18 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
   - Cases page: the allocation dialog with the score preview and a required reason; "Auto-allocate unassigned" and "Auto-allocate selected" with a results dialog; engine probability and priority with score replace `aiProbability`; Create Case no longer asks for an agency or priority.
   - Dashboard and AI Insights use the engine probability; cases not scored yet are left out.
   - DCA profile: case cap and specializations (admin edits, others read). The CSV import and template take a `segment` column for new customers; the template leaves out the ignored `priority` column.
-- Stop 3: waiting for the browser check.
+- Stop 3: the browser check passed for admin, DCA manager and DCA agent.
+- Fixes from the browser check:
+  - Active lists (Cases, Dashboard, SLA Monitoring, AI Insights) show only active cases, via `GET /api/cases?active=true`. The engine and Completed Cases keep the history.
+  - The Cases list sorts by priority score by default.
+  - Completed Cases shows the latest 10 with server-side paging.
+  - The list row and the selected-case panel update as soon as a change returns.
+- Phase 4 is done: `v0.6.0`.
 
 ### Phase 5: SLA and automation — `v0.7.0`
 
 - [ ] `sla_policies` per priority; computed ageing and SLA status
+- [ ] Show the computed (due-date) ageing everywhere, as the engine does, and drop the stored `aging_days`; the Cases list and selected-case panel still show `aging_days`
 - [ ] Daily Vercel Cron route, secured with a secret, that raises alerts and runs rules
 - [ ] Automation rules table and a dropdown-based rule builder
 - [ ] In-app notifications

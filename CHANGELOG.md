@@ -4,6 +4,42 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-22
+
+Phase 4: engine. Each open case gets a recovery probability and a priority score, and cases are allocated to the best-fit agency. Every allocation records the engine's score table, so the audit shows why a case went where it did (PLAN section 5).
+
+### Added
+- Pure engine modules in `src/server/engine/` (no database access): segments, the smoothed model, probability, priority and allocation. 39 Vitest tests (`npm test`, also run by `npm run check`).
+- Recovery probability: segment base rate (amount band × ageing band × risk, smoothed with α = 10), adjusted in log-odds for credit score, recent promises to pay and failed contacts in a row, clamped to [1%, 99%]. `GET /api/cases/:id/score` explains it, for anyone who can see the case.
+- Priority score: the percentile of probability × outstanding × urgency among the enterprise's open cases. The label follows from it: 90+ critical, 70+ high, 30+ medium, else low.
+- Recompute on case creation, import, contact, payment and allocation. A re-rank runs after commit under a per-enterprise advisory lock. A full recompute is available as `POST /api/engine/recompute` (admin) and `npm run engine:recompute` (runs against the database directly).
+- Allocation:
+  - `POST /api/cases/:id/allocate` with `auto`, `override` (with a required reason) or `unassign` (with a reason).
+  - `POST /api/allocations/batch` allocates all, or the given, unassigned cases by priority in one transaction.
+  - Fit = 45% recovery rate + 25% SLA compliance + 15% specialization match + 15% free capacity.
+  - Only active agencies under their case cap are eligible. Overriding to a paused or terminated agency returns 409.
+- `GET /api/cases/:id/allocation` ("Why this DCA?", admin only): stored decisions with each agency's scores, and a live preview for an open case.
+- UI:
+  - Case detail has a "Recovery outlook" card that explains each adjustment in plain words, with points and log-odds.
+  - Admins also see a "Why this DCA?" panel and an Allocate / Re-allocate dialog with the score preview.
+  - Cases page: allocation dialog, "Auto-allocate unassigned" and "Auto-allocate selected" with a results dialog, and the priority score next to its label.
+  - DCA profile: case cap and specializations (admins edit, others read).
+- Migration `drizzle/0003_engine.sql`: `dca_agencies.max_active_cases` and `specializations` (backfilled from `specialization`), `customers.segment`, `cases.recovery_probability` and `priority_score`, and the `allocation_decisions` table.
+- Seed: a third agency (Northstar Collections), customer segments, agency caps and specializations, due dates for the demo cases, and 250 historical cases (`HIST-0001`–`HIST-0250`) for the model. It ends with a full recompute and is safe to rerun.
+- `GET /api/cases?active=true` leaves out closed and written-off cases. `GET /api/cases/archive` takes `page` and `pageSize` (default 10, max 100) and returns the total.
+- The CSV import and template take a `segment` column for new customers.
+- `npm run smoke`: 651 checks, including isolation checks for every new endpoint.
+
+### Changed
+- `POST` and `PATCH /api/cases` no longer take `priority` (the engine computes it) or `dcaAgencyId` (use the allocate endpoint). Both return 400 with a hint. New cases start unassigned. The CSV `priority` column is ignored, with a note in the import report.
+- The engine's probability and priority replace the seeded and random `aiProbability` on the Cases, Dashboard and AI Insights pages. Cases not scored yet are left out of probability figures. `cases.ai_probability` stays in the table but is no longer used.
+- Active lists show only active cases (not closed or written off): Cases, Dashboard, SLA Monitoring, AI Insights and DCA Performance. The dashboard's SLA, priority and ageing counts use active cases. Totals, recovery figures and the engine still use the history.
+- The Cases list sorts by priority score, highest first, by default. "Completed Cases" shows the latest 10 with paging.
+- After a status change, contact, payment or allocation, the list row and the selected-case panel update at once. Overlapping background refreshes can no longer bring back an older status.
+
+### Upgrade note
+- Run `npm run db:migrate` (applies 0003; additive), then `npm run engine:recompute` so existing open cases get a probability and priority. No new environment variables.
+
 ## [0.5.0] - 2026-12-21
 
 Phase 3: case lifecycle. Cases move through the SOP workflow from PLAN section 6, enforced on the server, with notes, contact attempts, payments, agent assignment and CSV import.
@@ -163,6 +199,7 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
+[0.6.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.1...v0.3.2
