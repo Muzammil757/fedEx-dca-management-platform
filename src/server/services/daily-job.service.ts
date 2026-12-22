@@ -3,8 +3,8 @@
 //   1. SLA alerts for open cases (at risk / breached), and the policy's
 //      breach actions (escalate, notify);
 //   2. the active automation rules;
-//   3. monthly snapshots into dca_performance_metrics (12 months on the
-//      first run, then this month and last month).
+//   3. monthly snapshots into dca_performance_metrics (the last 12
+//      months, rebuilt every run so late payments and edits are picked up).
 // Re-running is safe: alerts and notifications carry a dedupe key,
 // snapshots upsert, and every action is applied only when it changes
 // something. After commit the enterprise's priorities are re-ranked.
@@ -49,7 +49,7 @@ import {
 } from "@/server/repositories/daily-job.repository";
 import { listContactsOfCases } from "@/server/repositories/engine.repository";
 import { listEnterpriseOrgIds } from "@/server/repositories/organizations.repository";
-import { countPerformanceMetrics, upsertPerformanceMetrics } from "@/server/repositories/performance-metrics.repository";
+import { upsertPerformanceMetrics } from "@/server/repositories/performance-metrics.repository";
 import { insertSlaAlertsOnce, listSlaPolicies } from "@/server/repositories/sla.repository";
 import { enterpriseScope, type Scope } from "@/server/repositories/scope";
 import type { Tx } from "@/server/repositories/types";
@@ -72,6 +72,8 @@ const ACTOR_LABEL: Record<JobTrigger["kind"], string> = {
 
 // Open statuses a case can be escalated from (docs/PLAN.md section 6).
 const ESCALATABLE: readonly CaseStatus[] = ["allocated", "contacted", "negotiating", "payment_plan"];
+
+const SNAPSHOT_MONTHS = 12;
 
 type PolicyRow = SlaPolicyInput & { alertAtRisk: boolean; escalateOnBreach: boolean; notifyRoles: string[] };
 
@@ -117,6 +119,8 @@ export type RuleRunSummary = {
   flaggedForReview: number;
   movedToNegotiating: number;
   agenciesFlagged: { agencyId: string; agencyName: string; compliance: number }[];
+  // Agency rules: every agency's figure (null: under the minimum sample).
+  agenciesEvaluated?: { agencyName: string; compliance: number | null; finishedCases: number }[];
   notifications: number;
 };
 
@@ -294,6 +298,7 @@ export async function runDailyJob(
         flaggedForReview: 0,
         movedToNegotiating: 0,
         agenciesFlagged: [],
+        ...(rule.subject === "agency" ? { agenciesEvaluated: [] } : {}),
         notifications: 0,
       };
       const notifyRoles = actions.filter((a) => a.type === "notify").map((a) => a.role);
@@ -350,6 +355,7 @@ export async function runDailyJob(
         for (const agency of agencies) {
           const mine = allCases.filter((c) => c.dcaAgencyId === agency.id).map(slaInputOf);
           const compliance = agencyCompliance30d(mine, policyMap, now);
+          run.agenciesEvaluated?.push({ agencyName: agency.agencyName, compliance: compliance.percent, finishedCases: compliance.finished });
           if (!ruleMatches(conditions, { sla_compliance_30d: compliance.percent })) continue;
           run.matched += 1;
           let changed = false;
@@ -402,7 +408,7 @@ export async function runDailyJob(
     }
 
     // ---------- 3. Monthly snapshots ----------
-    const months = (await countPerformanceMetrics(scope, tx)) === 0 ? 12 : 2;
+    const months = SNAPSHOT_MONTHS;
     const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1));
     const metricsCases = await listCasesForMetrics(scope, tx);
     const [payments, escalations] = await Promise.all([
@@ -496,9 +502,13 @@ export function describeRun(s: DailyRunSummary): string[] {
   ];
   for (const r of s.rules) {
     const flagged = r.agenciesFlagged.map((a) => `${a.agencyName} (${a.compliance}%)`).join(", ");
+    const evaluated = (r.agenciesEvaluated ?? [])
+      .map((a) => `${a.agencyName} ${a.compliance === null ? "n/a" : `${a.compliance}%`} of ${a.finishedCases}`)
+      .join(", ");
     lines.push(
       `  rule "${r.name}": ${r.matched} matched; escalated ${r.escalated}, flagged for review ${r.flaggedForReview}, ` +
-        `to negotiating ${r.movedToNegotiating}, agencies flagged ${r.agenciesFlagged.length}${flagged ? ` [${flagged}]` : ""}, notifications ${r.notifications}`
+        `to negotiating ${r.movedToNegotiating}, agencies flagged ${r.agenciesFlagged.length}${flagged ? ` [${flagged}]` : ""}, notifications ${r.notifications}` +
+        (evaluated ? `; compliance over 30 days: ${evaluated}` : "")
     );
   }
   lines.push(

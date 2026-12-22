@@ -272,7 +272,7 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
 - **Daily job (`runDaily`), per enterprise, under an advisory lock:**
   - Raises SLA alerts and applies the policy's breach actions.
   - Runs the active rules.
-  - Upserts this month's and last month's `dca_performance_metrics` snapshots. The first run backfills 12 months.
+  - Upserts `dca_performance_metrics` snapshots for the last 12 months, rebuilt on every run (cheap, and late payments or edits are picked up).
   - Re-running is safe: alerts and notifications carry a unique `dedupe_key`, and snapshots upsert on (agency, month).
   - Audit: one row per escalation or status change, plus one summary row per run, which includes what each rule did.
   - Entry points: `GET /api/cron/daily` (Vercel Cron, `Authorization: Bearer CRON_SECRET`, all enterprises), `POST /api/sla/run` (admin, own enterprise) and `npm run sla:run`.
