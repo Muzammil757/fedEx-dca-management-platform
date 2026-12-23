@@ -9,12 +9,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ErrorState, LoadingState } from "@/components/shared/states";
 import { governanceApi, type PolicyBody, type SlaPolicyDto } from "@/lib/data/governance-api";
 
 // The daily job notifies these roles on a breach.
 const NOTIFY_OPTIONS = [
   { role: "enterprise_admin", label: "Admin" },
-  { role: "dca_manager", label: "DCA Manager" },
+  { role: "dca_manager", label: "DCA manager" },
 ] as const;
 
 const PRIORITY_LABEL: Record<string, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
@@ -32,13 +33,17 @@ export function SlaPoliciesEditor() {
   const [policies, setPolicies] = useState<SlaPolicyDto[]>([]);
   const [drafts, setDrafts] = useState<Record<string, PolicyBody>>({});
   const [saving, setSaving] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = async () => {
     const result = await governanceApi.slaPolicies();
     if (!result.ok) {
-      toast.error("SLA policies could not be loaded", { description: result.error });
+      setLoadError(result.error);
       return;
     }
+    setLoadError(null);
+    setLoaded(true);
     setPolicies(result.data.policies);
     setDrafts(Object.fromEntries(result.data.policies.map((p) => [p.priority, bodyOf(p)])));
   };
@@ -66,7 +71,12 @@ export function SlaPoliciesEditor() {
       <p className="text-sm text-muted-foreground">
         Windows start when a case is allocated. A window turns at risk once the at-risk share of it is used. Changes apply to open cases at once.
       </p>
-      <Table>
+      {loadError ? (
+        <ErrorState message={`SLA policies could not be loaded. ${loadError}`} onRetry={() => void load()} />
+      ) : !loaded ? (
+        <LoadingState rows={4} rowClassName="h-11" label="Loading SLA policies" />
+      ) : (
+      <Table className="min-w-[880px]">
         <TableHeader>
           <TableRow>
             <TableHead>Priority</TableHead>
@@ -132,6 +142,7 @@ export function SlaPoliciesEditor() {
           })}
         </TableBody>
       </Table>
+      )}
     </div>
   );
 }

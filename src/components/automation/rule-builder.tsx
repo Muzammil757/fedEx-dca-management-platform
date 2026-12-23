@@ -138,7 +138,7 @@ export function RuleBuilderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{rule ? "Edit rule" : "New automation rule"}</DialogTitle>
           <DialogDescription>
@@ -174,9 +174,9 @@ export function RuleBuilderDialog({
             {conditions.map((c, i) => {
               const def = fields[c.field]!;
               return (
-                <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2">
+                <div key={i} className="flex flex-wrap items-center gap-2 rounded-md border border-divider bg-canvas p-2.5">
                   <Select value={c.field} onValueChange={(f) => setCondition(i, conditionFor(subject, f))}>
-                    <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-full sm:w-64"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.entries(fields).map(([key, f]) => (
                         <SelectItem key={key} value={key} disabled={key !== c.field && usedFields.has(key)}>{f.label}</SelectItem>
@@ -279,9 +279,9 @@ export function RuleBuilderDialog({
           <div className="space-y-2">
             <Label>Then</Label>
             {actions.map((a, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2">
+              <div key={i} className="flex flex-wrap items-center gap-2 rounded-md border border-divider bg-canvas p-2.5">
                 <Select value={a.type} onValueChange={(t) => setAction(i, actionFor(t as ActionType, subject))}>
-                  <SelectTrigger className="w-72"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full sm:w-72"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {ACTIONS_FOR[subject].map((t) => (
                       <SelectItem key={t} value={t} disabled={t !== a.type && t !== "notify" && usedActions.has(t)}>{ACTION_LABELS[t]}</SelectItem>
@@ -290,7 +290,7 @@ export function RuleBuilderDialog({
                 </Select>
                 {a.type === "notify" && (
                   <Select value={a.role} onValueChange={(r) => setAction(i, { type: "notify", role: r as NotifyRole })}>
-                    <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-full sm:w-52"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {NOTIFY_ROLES_FOR[subject].map((r) => (
                         <SelectItem key={r} value={r} disabled={r !== a.role && usedActions.has(`notify:${r}`)}>{NOTIFY_ROLE_LABELS[r]}</SelectItem>

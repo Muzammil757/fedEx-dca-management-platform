@@ -3,7 +3,7 @@
 // Automation (admin only): the "if X then Y" rules the daily SLA job runs,
 // the SLA policies per priority, and a button to run the job now.
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Play, Plus, Trash2, Workflow } from "lucide-react";
+import { Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { RuleBuilderDialog } from "@/components/automation/rule-builder";
@@ -18,9 +18,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { PageHeader, Panel } from "@/components/shared/page";
+import { StatusDot, Tag } from "@/components/shared/status";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { governanceApi, type DailyRunSummary, type RuleDto } from "@/lib/data/governance-api";
@@ -41,6 +42,8 @@ function runLine(r: RuleRun): string {
 
 export default function AutomationPage() {
   const [rules, setRules] = useState<RuleDto[]>([]);
+  const [rulesLoaded, setRulesLoaded] = useState(false);
+  const [rulesError, setRulesError] = useState<string | null>(null);
   const [minAgencyCases, setMinAgencyCases] = useState(10);
   const [editing, setEditing] = useState<RuleDto | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -51,9 +54,11 @@ export default function AutomationPage() {
   const load = useCallback(async () => {
     const result = await governanceApi.rules();
     if (!result.ok) {
-      toast.error("Rules could not be loaded", { description: result.error });
+      setRulesError(result.error);
       return;
     }
+    setRulesError(null);
+    setRulesLoaded(true);
     setRules(result.data.rules);
     setMinAgencyCases(result.data.notes.agencyComplianceMinCases);
   }, []);
@@ -94,35 +99,28 @@ export default function AutomationPage() {
 
   return (
     <DashboardLayout requiredRole="enterprise_admin">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
-              <Workflow className="h-6 w-6 text-primary" />
-              Automation
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Rules and SLA policies. The SLA job runs them every day at 05:00 UTC.
-            </p>
-          </div>
-          <Button onClick={runNow} disabled={running} className="gap-2">
-            <Play className="h-4 w-4" /> {running ? "Running…" : "Run SLA job now"}
-          </Button>
-        </div>
+      <div className="flex flex-col gap-[22px]">
+        <PageHeader
+          eyebrow="Admin"
+          title="Automation"
+          description="Rules and SLA policies. The SLA job runs them every day at 05:00 UTC."
+          actions={
+            <Button onClick={runNow} disabled={running}>
+              <Play aria-hidden="true" /> {running ? "Running…" : "Run SLA job now"}
+            </Button>
+          }
+        />
 
         {lastRun && (
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Last run ({new Date(lastRun.ranAt).toLocaleString()})</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1 text-sm">
+          <Panel title="Last run" description={new Date(lastRun.ranAt).toLocaleString()}>
+            <div className="space-y-1.5 text-sm">
               <p>
                 {lastRun.openCasesChecked} open case(s) checked. SLA: {lastRun.sla.warningsRaised} warning(s),{" "}
                 {lastRun.sla.breachesRaised} breach(es), {lastRun.sla.escalatedOnBreach} escalated on breach.
               </p>
               {lastRun.rules.map((r) => (
                 <p key={r.ruleId} className="text-muted-foreground">
-                  <span className="font-medium text-foreground">{r.name}:</span> {runLine(r)}
+                  <span className="font-medium text-ink">{r.name}:</span> {runLine(r)}
                 </p>
               ))}
               <p>
@@ -130,65 +128,81 @@ export default function AutomationPage() {
                 {lastRun.totals.movedToNegotiating} moved to negotiating, {lastRun.totals.agenciesFlagged.length} agency(ies)
                 flagged, {lastRun.totals.alertsCreated} alert(s), {lastRun.totals.notificationsCreated} notification(s).
               </p>
-            </CardContent>
-          </Card>
+            </div>
+          </Panel>
         )}
 
-        <Tabs defaultValue="rules" className="space-y-4">
-          <TabsList>
+        <Tabs defaultValue="rules" className="gap-[22px]">
+          <TabsList variant="underline">
             <TabsTrigger value="rules">Rules</TabsTrigger>
             <TabsTrigger value="policies">SLA policies</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="rules" className="space-y-4">
-            <div className="flex justify-end">
-              <Button variant="outline" className="gap-2" onClick={() => { setEditing(null); setBuilderOpen(true); }}>
-                <Plus className="h-4 w-4" /> New rule
-              </Button>
-            </div>
-            {rules.map((rule) => (
-              <Card key={rule.id}>
-                <CardContent className="flex flex-wrap items-start gap-4 p-5">
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-semibold text-foreground">{rule.name}</h3>
-                      <Badge variant="outline">{rule.subject === "case" ? "Cases" : "Agencies"}</Badge>
-                      {rule.seeded && <Badge variant="secondary">Default</Badge>}
-                      {!rule.active && <Badge variant="outline" className="text-muted-foreground">Off</Badge>}
-                    </div>
-                    {rule.description && <p className="text-sm text-muted-foreground">{rule.description}</p>}
-                    <p className="text-sm">
-                      <span className="font-medium">When</span> {rule.summary.when.join(" and ")}
-                    </p>
-                    <p className="text-sm">
-                      <span className="font-medium">Then</span> {rule.summary.then.join(", ").toLowerCase()}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {rule.lastRunAt
-                        ? `Last run ${new Date(rule.lastRunAt).toLocaleString()}: ${rule.lastRunSummary ? runLine(rule.lastRunSummary as RuleRun) : "no summary"}`
-                        : "Not run yet"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Switch checked={rule.active} onCheckedChange={(v) => toggle(rule, v)} aria-label={`Rule ${rule.name} active`} />
-                    <Button variant="ghost" size="icon" aria-label="Edit rule" onClick={() => { setEditing(rule); setBuilderOpen(true); }}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" aria-label="Delete rule" onClick={() => setDeleting(rule)}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+          <TabsContent value="rules">
+            <Panel
+              title="Rules"
+              description="If a condition holds, the job takes the action."
+              action={
+                <Button variant="outline" onClick={() => { setEditing(null); setBuilderOpen(true); }}>
+                  <Plus aria-hidden="true" /> New rule
+                </Button>
+              }
+              divided
+            >
+              {rulesError ? (
+                <div className="p-5">
+                  <ErrorState message={`Rules could not be loaded. ${rulesError}`} onRetry={() => void load()} />
+                </div>
+              ) : !rulesLoaded ? (
+                <LoadingState rows={3} rowClassName="h-24" className="p-5" label="Loading rules" />
+              ) : rules.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState>No rules yet. Add one with New rule.</EmptyState>
+                </div>
+              ) : (
+                <ul className="divide-y divide-divider">
+                  {rules.map((rule) => (
+                    <li key={rule.id} className="flex flex-wrap items-start gap-4 px-5 py-4">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-medium text-ink">{rule.name}</h3>
+                          <Tag tone="neutral">{rule.subject === "case" ? "Cases" : "Agencies"}</Tag>
+                          {rule.seeded && <Tag tone="recommend">Default</Tag>}
+                          {rule.active ? <StatusDot tone="success" className="text-xs">On</StatusDot> : <StatusDot tone="neutral" className="text-xs">Off</StatusDot>}
+                        </div>
+                        {rule.description && <p className="text-sm text-muted-foreground">{rule.description}</p>}
+                        <p className="text-sm">
+                          <span className="eyebrow mr-1.5">When</span> {rule.summary.when.join(" and ")}
+                        </p>
+                        <p className="text-sm">
+                          <span className="eyebrow mr-1.5">Then</span> {rule.summary.then.join(", ").toLowerCase()}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {rule.lastRunAt
+                            ? `Last run ${new Date(rule.lastRunAt).toLocaleString()}: ${rule.lastRunSummary ? runLine(rule.lastRunSummary as RuleRun) : "no summary"}`
+                            : "Not run yet"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Switch checked={rule.active} onCheckedChange={(v) => toggle(rule, v)} aria-label={`Rule ${rule.name} active`} className="mr-2" />
+                        <Button variant="ghost" size="icon" aria-label={`Edit rule ${rule.name}`} onClick={() => { setEditing(rule); setBuilderOpen(true); }}>
+                          <Pencil aria-hidden="true" />
+                        </Button>
+                        <Button variant="ghost" size="icon" aria-label={`Delete rule ${rule.name}`} onClick={() => setDeleting(rule)}>
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
           </TabsContent>
 
           <TabsContent value="policies">
-            <Card>
-              <CardContent className="p-5">
-                <SlaPoliciesEditor />
-              </CardContent>
-            </Card>
+            <Panel title="SLA policies" description="Deadlines per priority.">
+              <SlaPoliciesEditor />
+            </Panel>
           </TabsContent>
         </Tabs>
       </div>
@@ -205,7 +219,7 @@ export default function AutomationPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={remove}>Delete</AlertDialogAction>
+            <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={remove}>Delete</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

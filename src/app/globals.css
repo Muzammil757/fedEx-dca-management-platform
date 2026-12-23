@@ -1,201 +1,158 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
-
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * "Private Bank" design tokens. Spec: docs/design/DESIGN.md.
+ * Light theme only. Fonts come from next/font in src/app/layout.tsx.
+ */
 
 @theme inline {
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  /* shadcn/ui semantic colours */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Surfaces and text */
+  --color-canvas: #F6F2E9;
+  --color-topbar: #FBF8F1;
+  --color-panel: #FFFDF8;
+  --color-ink: #14261F;
+  --color-divider: #EFE9DC;
+  --color-input-border: #D8CFBB;
+  --color-control-border: #E0D8C6;
+  --color-segment: #EAE3D3;
+  --color-selected: #FBF6EA;
+  --color-tile: #EEE7D7;
+  --color-id: #1F4D3E;
+  --color-gold: #B08A3E;
+  --color-gold-text: #7E5F22;
+  --color-gold-hover: #5C4416;
+
+  /* Sidebar (also the login left panel) */
+  --color-sidebar: #0F2A22;
+  --color-sidebar-active: #1B3D32;
+  --color-sidebar-text: #9DB5AA;
+  --color-sidebar-text-active: #F4EFE3;
+  --color-sidebar-copy: #B9CCC3;
+
+  /* Status pairs: background / text / dot */
+  --color-danger-bg: #F5E4DF;
+  --color-danger-fg: #7A2819;
+  --color-danger: #9A3324;
+  --color-danger-border: #E8C9BF;
+  --color-warning-bg: #F6EBD3;
+  --color-warning-fg: #6E4E10;
+  --color-warning: #8A6418;
+  --color-success-bg: #E6F0EA;
+  --color-success-fg: #1F5A3D;
+  --color-success: #1F6B47;
+  --color-neutral-bg: #EEEBE3;
+  --color-neutral-fg: #55524A;
+  --color-neutral: #9DB5AA;
+  --color-rec-bg: #F8F0DD;
+  --color-rec-border: #E5D3A8;
+  --color-rec-fg: #5C4416;
+  --color-alert-bg: #F8EAE5;
+  --color-alert-fg: #6F2416;
+
+  /* Shape: tags 6px, buttons and inputs 8px, cards 12px, dialogs 14px */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+
+  --shadow-dialog: 0 24px 60px rgba(15, 42, 34, 0.28);
+  --shadow-menu: 0 8px 24px rgba(15, 42, 34, 0.12);
 }
 
 :root {
-  --radius: 0.6rem;
-  
-  /* Blue Theme with New Palette */
-  --background: #76ABDF;
-  --foreground: #0F172A;
-  
-  --card: #FFFFFF;
-  --card-foreground: #0F172A;
-  
-  --popover: #FFFFFF;
-  --popover-foreground: #0F172A;
-  
-  --primary: #2563EB;
-  --primary-foreground: #FFFFFF;
-  
-  --secondary: #3B82F6;
-  --secondary-foreground: #FFFFFF;
-  
-  --muted: #E2E8F0;
-  --muted-foreground: #334155;
-  
-  --accent: #2563EB;
-  --accent-foreground: #FFFFFF;
-  
-  --destructive: #EF4444;
-  --border: #E2E8F0;
-  --input: #E2E8F0;
-  --ring: #2563EB;
-  
-  --chart-1: #2563EB;
-  --chart-2: #3B82F6;
-  --chart-3: #60A5FA;
-  --chart-4: #93C5FD;
-  --chart-5: #BFDBFE;
-  
-  --sidebar: #FFFFFF;
-  --sidebar-foreground: #0F172A;
-  --sidebar-primary: #2563EB;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #F8FAFC;
-  --sidebar-accent-foreground: #0F172A;
-  --sidebar-border: #E2E8F0;
-  --sidebar-ring: #2563EB;
-  
-  --success: #10B981;
-  --warning: #F59E0B;
-  --critical: #EF4444;
-  --info: #2563EB;
+  --background: #F6F2E9;
+  --foreground: #14261F;
+  --card: #FFFDF8;
+  --card-foreground: #14261F;
+  --popover: #FFFDF8;
+  --popover-foreground: #14261F;
+  --primary: #0F2A22;
+  --primary-foreground: #F4EFE3;
+  --secondary: #EEEBE3;
+  --secondary-foreground: #14261F;
+  --muted: #EFE9DC;
+  --muted-foreground: #6E6A5E;
+  --accent: #F3EDE0;
+  --accent-foreground: #14261F;
+  --destructive: #9A3324;
+  --border: #E6DFCF;
+  --input: #D8CFBB;
+  --ring: #B08A3E;
+
+  /* Charts: gold, green, deep green, sage, brick */
+  --chart-1: #B08A3E;
+  --chart-2: #1F6B47;
+  --chart-3: #1F4D3E;
+  --chart-4: #9DB5AA;
+  --chart-5: #9A3324;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+  }
+  html {
+    color-scheme: light;
   }
   body {
-    @apply bg-background text-foreground font-sans antialiased selection:bg-primary/30;
+    @apply bg-canvas font-sans text-[14px] text-ink antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #E5D3A8;
+  }
+  /* Browser autofill keeps the panel cream and ink text (Chrome paints it blue). */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: #14261F;
+    caret-color: #14261F;
+    -webkit-box-shadow: 0 0 0 1000px #FFFDF8 inset;
+    box-shadow: 0 0 0 1000px #FFFDF8 inset;
+    transition: background-color 9999s ease-out 0s;
   }
 }
 
-@layer utilities {
-  .glass {
-    background: rgba(255, 255, 255, 0.7);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(37, 99, 235, 0.1);
-  }
-  
-  .glass-strong {
-    background: rgba(255, 255, 255, 0.35);
-    backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-  }
-  
-  .glass-dark {
-    background: rgba(15, 23, 42, 0.35);
-    backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  }
-  
-  .gradient-border {
-    position: relative;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(248, 250, 252, 0.5));
-  }
-  
-  .gradient-border::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(135deg, rgba(37, 99, 235, 0.3), rgba(37, 99, 235, 0.05));
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-  }
-  
-  .text-gradient {
-    background: linear-gradient(135deg, #2563EB, #3B82F6);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-  
-  .glow {
-    box-shadow: 0 0 20px -5px rgba(37, 99, 235, 0.2);
-  }
-  
-  .animate-pulse-slow {
-    animation: pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  }
-  
-  /* Subtle pulse for critical items */
-  .animate-pulse-subtle {
-    animation: pulse-subtle 2s ease-in-out infinite;
-  }
-  
-  @keyframes pulse-subtle {
-    0%, 100% {
-      opacity: 1;
-      box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
-    }
-    50% {
-      opacity: 0.95;
-      box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.1);
-    }
-  }
-  
-  /* Executive Highlight - Soft tinted sections */
-  .executive-highlight {
-    background: linear-gradient(135deg, #FFFFFF 0%, #F0F4FF 100%);
-    backdrop-filter: blur(8px);
-    border: 1px solid rgba(37, 99, 235, 0.2);
-    border-radius: 0.75rem;
-    box-shadow: 0 4px 20px -4px rgba(37, 99, 235, 0.2);
-  }
-  
-  .executive-badge {
-    background: rgba(37, 99, 235, 0.12);
-    color: #2563EB;
-    border: 1px solid rgba(37, 99, 235, 0.25);
-    padding: 0.25rem 0.5rem;
-    border-radius: 0.375rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-  }
-  
-  .executive-divider {
-    border-top: 1px solid rgba(37, 99, 235, 0.15);
-  }
+/* Uppercase muted label: table headers, date lines, section eyebrows. */
+@utility eyebrow {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
 }

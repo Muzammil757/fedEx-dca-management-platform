@@ -4,6 +4,46 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.8.0] - 2026-12-23
+
+Phase 7, interface polish: the "Private Bank" design from `docs/design/DESIGN.md` on every page, a phone layout for all three roles, and controls with nothing behind them removed. No behaviour or API changes; `npm run smoke` passes unchanged.
+
+### Added
+- Design tokens (colour, radius, type) in `globals.css` and fonts through `next/font`: Source Serif 4 for headings and figures, IBM Plex Sans for UI text, IBM Plex Mono for case numbers. Light theme only.
+- Shared design components (page header, KPI tile, metric strip, panel, status pills and tags, chart styles) used on every page.
+- App shell: deep-green sidebar with the RecoverIQ logo, header with the notifications bell and the account menu, and a navigation drawer on phones. Role-based navigation is unchanged.
+- Phone layout (360–430px) for all three roles:
+  - No page-level horizontal scroll.
+  - KPI tiles in two columns.
+  - Cases, the dashboard priority queue, SLA cases, Agencies and the audit log as stacked cards below 640px.
+  - Secondary toolbar actions in a "More" menu.
+  - Dialogs and sheets fit the screen; the allocation score table becomes cards.
+  - The header bell and account menu stay pinned right, and opening a menu shifts nothing.
+  - Desktop is unchanged.
+- Touch targets of at least 44px for checkboxes, switches, menu items and tabs on touch screens.
+- `npm run mobile-check`: Playwright (devDependency, Chromium only) signs in as each role, opens every page it may see plus a case detail and the main dialogs at 390×844, and fails on page-level horizontal overflow, on dialogs that do not fit, or when opening the account menu or the bell moves the header. Screenshots go to the git-ignored `mobile-check/` folder; `--desktop` takes 1440px screenshots.
+- Loading skeletons, empty states and error states with Retry on every list and chart.
+
+### Changed
+- Every page restyled: Login, Dashboard, Cases, Case detail, the allocation dialog, Recovery insights, SLA monitoring, Agencies, Collaboration, Automation (with the rule builder and SLA policies), Audit log, notifications and the error page.
+- Login is a split-screen page with role tabs and a mismatch alert; "Forgot password?" says to ask the enterprise admin.
+- Nav labels are in sentence case; "DCA Performance" is labelled "Agencies". Routes are unchanged.
+- The shadcn/ui components are restyled to the tokens; no new UI libraries.
+
+### Fixed
+- SLA monitoring: a real loading state instead of a fixed one-second loader, amounts in ₹ through the shared formatter, and the invented "+12%" figure removed. The stage cards filter by stage.
+
+### Removed
+- The 80-frame login animation and everything only it used.
+- Prototype styling: saturated blues, gradients, glows, emoji in UI text and decorative badges.
+- The header search field, until a real search exists.
+- Seven unused prototype components and the `framer-motion` and `next-themes` packages.
+- Collaboration: the "Post update" box and "Upload document" button (neither did anything), and the shared-documents list, which was generated from case numbers with random file sizes.
+- Collaboration: the "Enterprise view / Agency view" switch, which only changed the label of the removed update box.
+- Agencies: the agency selector on the recovery funnel, which did not filter it.
+
 ## [0.7.0] - 2026-12-23
 
 Phases 5 and 6, one release: SLA policies and a daily SLA and automation job, in-app notifications, dashboards and scorecards from real scoped queries, a leakage-free prediction accuracy panel, and an admin audit log viewer (PLAN sections 2, 6, 7 and 8).
@@ -270,6 +310,9 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
+[Unreleased]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.3.2...v0.4.0

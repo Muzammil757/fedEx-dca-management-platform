@@ -267,10 +267,10 @@ export function ProtectedRoute({
   // Show loading while checking auth OR while redirecting
   if (isLoading || isRedirecting) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-6">
         <div className="flex flex-col items-center gap-4">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-          <p className="text-muted-foreground">Loading...</p>
+          <div aria-hidden="true" className="h-10 w-10 animate-spin rounded-full border-2 border-divider border-t-gold"></div>
+          <p className="text-muted-foreground" role="status">Loading…</p>
         </div>
       </div>
     );
@@ -279,9 +279,9 @@ export function ProtectedRoute({
   // The session check failed (server error or network): say so, never spin.
   if (authError) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-6">
         <div role="alert" className="flex max-w-sm flex-col items-center gap-4 text-center">
-          <p className="text-lg font-semibold">Could not load your session</p>
+          <p className="font-serif text-2xl text-ink">Could not load your session</p>
           <p className="text-muted-foreground">{authError} Try again, or sign out and log in again.</p>
           <div className="flex gap-3">
             <Button onClick={() => refreshUser()}>Retry</Button>
@@ -297,10 +297,10 @@ export function ProtectedRoute({
   // Only render children if authenticated (and role check passes)
   if (!isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-6">
         <div className="flex flex-col items-center gap-4">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-          <p className="text-muted-foreground">Redirecting to login...</p>
+          <div aria-hidden="true" className="h-10 w-10 animate-spin rounded-full border-2 border-divider border-t-gold"></div>
+          <p className="text-muted-foreground" role="status">Redirecting to sign in…</p>
         </div>
       </div>
     );

@@ -51,6 +51,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   // Pages only: skip API routes, Next internals and files with an extension
-  // (favicon, /images/*.jpg and other public assets).
+  // (favicon and other public assets).
   matcher: ["/((?!api/|_next/|.*\\..*).*)"],
 };

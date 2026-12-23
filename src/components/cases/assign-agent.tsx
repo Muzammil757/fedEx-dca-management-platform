@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorState, LoadingState } from "@/components/shared/states";
 import { useAuth } from "@/lib/auth/auth-context";
 import { caseApi, type AgentOption } from "@/lib/data/case-api";
 import type { Case } from "@/lib/data/types";
@@ -38,12 +38,15 @@ export function AssignAgentControl({
   const [choice, setChoice] = useState<string>(c.assignedAgentId ?? NONE);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Bumped by Retry to load the agents again.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => setChoice(c.assignedAgentId ?? NONE), [c.assignedAgentId]);
 
   useEffect(() => {
     if (!allowed) return;
     let cancelled = false;
+    setLoadError(null);
     caseApi.agents().then((result) => {
       if (cancelled) return;
       if (result.ok) setAgents(result.data.agents);
@@ -52,7 +55,7 @@ export function AssignAgentControl({
     return () => {
       cancelled = true;
     };
-  }, [allowed]);
+  }, [allowed, attempt]);
 
   if (!allowed) return null;
 
@@ -71,18 +74,18 @@ export function AssignAgentControl({
   };
 
   return (
-    <div className="space-y-2">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Assigned agent</p>
+    <div className="flex flex-col gap-2">
+      <p className="eyebrow">Assigned agent</p>
       {loadError ? (
-        <FormError message={`Could not load your agents: ${loadError}`} />
+        <ErrorState message={`Could not load your agents: ${loadError}`} onRetry={() => setAttempt((n) => n + 1)} />
       ) : agents === null ? (
-        <Skeleton className="h-9 w-full" />
+        <LoadingState rows={1} rowClassName="h-[42px]" label="Loading agents" />
       ) : agents.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Your agency has no active agents.</p>
+        <p className="text-[13px] text-muted-foreground">Your agency has no active agents.</p>
       ) : (
         <div className="flex gap-2">
           <Select value={choice} onValueChange={setChoice} disabled={busy}>
-            <SelectTrigger className="h-9 flex-1">
+            <SelectTrigger className="min-w-0 flex-1" aria-label="Assigned agent">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -95,12 +98,11 @@ export function AssignAgentControl({
             </SelectContent>
           </Select>
           <Button
-            size="sm"
-            className="h-9"
+            variant="outline"
             onClick={save}
             disabled={busy || choice === (c.assignedAgentId ?? NONE)}
           >
-            {busy ? "Saving..." : "Assign"}
+            {busy ? "Saving…" : "Assign"}
           </Button>
         </div>
       )}

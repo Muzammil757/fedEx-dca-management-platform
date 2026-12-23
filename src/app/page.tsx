@@ -1,52 +1,16 @@
 "use client";
 
+// Dashboard: docs/design/screens/Dashboard.html.
 import { useEffect, useState, useMemo } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import {
-  DollarSign,
-  FileText,
-  AlertTriangle,
-  Clock,
-  TrendingUp,
-  ArrowUpRight,
-  ArrowDownRight,
-  CheckCircle2,
-  UserPlus,
-  Users,
-  Gavel,
-  MessageSquare,
-  ShieldAlert,
-  AlertCircle,
-  Timer,
-  Zap,
-  Search,
-  Calendar,
-  X,
-  ExternalLink,
-} from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { AlertCircle, AlertTriangle, ArrowRight, Calendar, Gavel, MessageSquare, Search, ShieldAlert, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Radar,
   RadarChart,
@@ -63,21 +27,27 @@ import {
   Legend,
 } from "recharts";
 import { toast } from "sonner";
+import { KpiTile, MetricStrip, PageHeader, Panel, CaseId, todayEyebrow } from "@/components/shared/page";
+import { Bar, PriorityPill, RecoveryBar, StatusDot, WorkflowTag, type Tone } from "@/components/shared/status";
+import { ChartSkeleton, EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
+import { CHART, axisTick, gridProps, legendProps, tooltipProps } from "@/components/shared/chart";
 import { useAppData } from "@/lib/data/app-data-context";
 import { probabilityPercent } from "@/components/cases/engine-panels";
-import { outstandingOf } from "@/components/cases/case-display";
+import { outstandingOf, STATUS_META } from "@/components/cases/case-display";
 import { useAuth } from "@/lib/auth/auth-context";
 import { caseApi, type ApiResult } from "@/lib/data/case-api";
 import type { Case, CaseStatus, DashboardKpis } from "@/lib/data/types";
 import { formatInr, formatPercent, round1 } from "@/lib/format";
 import { allowedTransitions, canAllocate, isOpenStatus, type WorkflowActor } from "@/lib/workflow/case-workflow";
+import { cn } from "@/lib/utils";
+import { useIsPhone } from "@/hooks/use-phone";
 
-// A chart with nothing to draw shows this instead of empty axes.
-function NoChartData({ message = "Not enough history yet", height = "h-[200px]" }: { message?: string; height?: string }) {
+// A chart with nothing to draw says so instead of drawing empty axes.
+function NoChartData({ message = "Not enough history yet", height = 200 }: { message?: string; height?: number }) {
   return (
-    <div className={`${height} w-full flex items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground`}>
-      {message}
-    </div>
+    <EmptyState className="py-0">
+      <span className="flex items-center justify-center" style={{ minHeight: height - 2 }}>{message}</span>
+    </EmptyState>
   );
 }
 
@@ -98,26 +68,25 @@ function getRelativeTime(dateString: string): string {
 
 // Top KPI tiles. `change` is shown only when it compares with a real
 // previous-period value (this month's payments against last month's).
-type KpiTile = {
+type DashboardTile = {
   title: string;
   value: string;
   change?: string;
   trend?: "up" | "down";
-  icon: typeof ShieldAlert;
   importance: string;
   subtext: string;
   tooltip: string;
 };
 
-function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[] {
+function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): DashboardTile[] {
   if (!data) {
     return [
-      { title: "SLA Breaches", value: "0", icon: ShieldAlert, importance: "critical", subtext: "Loading...", tooltip: "" },
-      { title: "High-Risk Accounts", value: "0", icon: AlertTriangle, importance: "warning", subtext: "Loading...", tooltip: "" },
-      { title: "Active Cases", value: "0", icon: FileText, importance: "attention", subtext: "Loading...", tooltip: "" },
-      { title: "Outstanding (Open)", value: formatInr(0), icon: DollarSign, importance: "neutral", subtext: "Loading...", tooltip: "" },
-      { title: "Expected Recoveries", value: formatInr(0), icon: TrendingUp, importance: "healthy", subtext: "Loading...", tooltip: "" },
-      { title: "Recovered This Month", value: formatInr(0), icon: CheckCircle2, importance: "healthy", subtext: "Loading...", tooltip: "" },
+      { title: "SLA Breaches", value: "0", importance: "critical", subtext: "Loading...", tooltip: "" },
+      { title: "High-Risk Accounts", value: "0", importance: "warning", subtext: "Loading...", tooltip: "" },
+      { title: "Active Cases", value: "0", importance: "attention", subtext: "Loading...", tooltip: "" },
+      { title: "Outstanding (Open)", value: formatInr(0), importance: "neutral", subtext: "Loading...", tooltip: "" },
+      { title: "Expected Recoveries", value: formatInr(0), importance: "healthy", subtext: "Loading...", tooltip: "" },
+      { title: "Recovered This Month", value: formatInr(0), importance: "healthy", subtext: "Loading...", tooltip: "" },
     ];
   }
 
@@ -131,7 +100,6 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[]
     {
       title: "SLA Breaches",
       value: String(slaMetrics?.breached || 0),
-      icon: ShieldAlert,
       importance: slaMetrics?.breached && slaMetrics.breached > 0 ? "critical" : "healthy",
       subtext: `${slaMetrics?.atRisk || 0} at risk`,
       tooltip: `${slaMetrics?.breached || 0} cases have passed an SLA deadline.`,
@@ -139,7 +107,6 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[]
     {
       title: "High-Risk Accounts",
       value: String(highRiskCount),
-      icon: AlertTriangle,
       importance: highRiskCount > 0 ? "warning" : "healthy",
       subtext: `${casesByPriority?.critical || 0} critical priority`,
       tooltip: `${highRiskCount} cases flagged as high or critical priority.`,
@@ -147,7 +114,6 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[]
     {
       title: "Active Cases",
       value: String(dashboardMetrics?.activeCases || 0),
-      icon: FileText,
       importance: "attention",
       subtext: `${dashboardMetrics?.unassignedCases || 0} unassigned`,
       tooltip: `Total active recovery cases. ${dashboardMetrics?.unassignedCases || 0} pending assignment.`,
@@ -155,7 +121,6 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[]
     {
       title: "Outstanding (Open)",
       value: formatInr(dashboardMetrics?.outstandingOpen ?? 0),
-      icon: DollarSign,
       importance: "neutral",
       subtext: `Across ${dashboardMetrics?.openCases ?? 0} open cases`,
       tooltip: "Still owed on open cases: overdue amount minus payments. Closed history is not included.",
@@ -163,7 +128,6 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[]
     {
       title: "Expected Recoveries",
       value: formatInr(dashboardMetrics?.expectedRecoveryOpen ?? 0),
-      icon: TrendingUp,
       importance: "healthy",
       subtext: `${dashboardMetrics?.scoredOpenCases ?? 0} scored open cases`,
       tooltip: "Outstanding amount of each open case times its recovery probability.",
@@ -175,7 +139,6 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[]
         change: `${monthDelta >= 0 ? "+" : "-"}${formatInr(Math.abs(monthDelta))}`,
         trend: monthDelta >= 0 ? ("up" as const) : ("down" as const),
       }),
-      icon: CheckCircle2,
       importance: "healthy",
       subtext: lastMonth ? `${formatInr(lastMonth.totalRecovered)} last month` : "Payments received",
       tooltip: "Payments received this calendar month; the badge compares with last month.",
@@ -256,9 +219,7 @@ function computeRadarData(data: ReturnType<typeof useAppData>["data"]) {
 
 // Banner from the same figures as the tiles.
 function computeInsightState(data: ReturnType<typeof useAppData>["data"]) {
-  if (!data) {
-    return { state: "normal" as const, message: "Loading dashboard data...", action: "View Cases" };
-  }
+  if (!data) return { state: "normal" as const, message: "", action: "View cases" };
 
   const breachedCount = data.slaMetrics?.breached || 0;
   const atRiskCount = data.slaMetrics?.atRisk || 0;
@@ -267,20 +228,20 @@ function computeInsightState(data: ReturnType<typeof useAppData>["data"]) {
     return {
       state: "crisis" as const,
       message: `${breachedCount} SLA ${breachedCount === 1 ? "breach" : "breaches"} · ${formatInr(data.slaMetrics.breachedOutstanding ?? 0)} outstanding on breached cases`,
-      action: "View Breached Cases",
+      action: "View breached cases",
     };
   }
   if (atRiskCount > 0) {
     return {
       state: "risk" as const,
       message: `${atRiskCount} ${atRiskCount === 1 ? "case" : "cases"} at risk of an SLA breach`,
-      action: "Review At-Risk",
+      action: "Review at-risk cases",
     };
   }
   return {
     state: "normal" as const,
     message: "No SLA breaches or at-risk cases",
-    action: "View Cases",
+    action: "View cases",
   };
 }
 
@@ -356,72 +317,38 @@ function computeKpiBreakdowns(data: ReturnType<typeof useAppData>["data"]): Reco
   };
 }
 
-// Insight bar styling based on state
-const insightStyles = {
-  crisis: {
-    bg: "bg-gradient-to-r from-rose-600 to-rose-500",
-    icon: AlertCircle,
-  },
-  risk: {
-    bg: "bg-gradient-to-r from-amber-500 to-amber-400",
-    icon: AlertTriangle,
-  },
-  normal: {
-    bg: "bg-gradient-to-r from-blue-600 to-blue-500",
-    icon: CheckCircle2,
-  },
-};
-
-// Initial activities - empty, will be populated from backend
 const initialActivities: ActivityItem[] = [];
 
-function getUserDisplayName(email: string): string {
-  if (!email) return "User";
-  const namePart = email.split("@")[0];
-  return namePart
-    .split(/[._]/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(" ");
+// Alert strip under the title: breaches in brick, at-risk in amber.
+const STRIP_STYLE = {
+  crisis: { box: "border-danger-border bg-alert-bg text-alert-fg", icon: "text-danger", link: "text-danger-fg hover:text-danger" },
+  risk: { box: "border-rec-border bg-warning-bg text-warning-fg", icon: "text-warning", link: "text-warning-fg hover:text-gold-hover" },
+} as const;
+
+// Ageing bands: green for the first, gold for the middle, brick for the oldest.
+function ageingColor(index: number, count: number): string {
+  if (index === 0) return "bg-success";
+  if (index >= count - 1) return "bg-danger";
+  return "bg-gold";
 }
 
-function getImportanceStyles(importance: string) {
-  switch (importance) {
-    case "critical":
-      return {
-        card: "border-l-4 border-l-rose-500 bg-rose-50/30",
-        icon: "bg-rose-100 text-rose-600",
-        badge: "bg-rose-100 text-rose-700",
-      };
-    case "warning":
-      return {
-        card: "border-l-4 border-l-amber-500 bg-amber-50/20",
-        icon: "bg-amber-100 text-amber-600",
-        badge: "bg-amber-100 text-amber-700",
-      };
-    case "attention":
-      return {
-        card: "border-l-2 border-l-blue-300 bg-blue-50/10",
-        icon: "bg-blue-50 text-blue-600",
-        badge: "bg-blue-50 text-blue-600",
-      };
-    case "healthy":
-      return {
-        card: "border-l-2 border-l-emerald-300 bg-emerald-50/10",
-        icon: "bg-emerald-50 text-emerald-600",
-        badge: "bg-emerald-50 text-emerald-600",
-      };
-    default:
-      return {
-        card: "border border-slate-200 bg-white",
-        icon: "bg-slate-100 text-slate-500",
-        badge: "bg-slate-100 text-slate-600",
-      };
-  }
+function timeTone(timeLeft: string): Tone {
+  if (timeLeft === "Breached") return "danger";
+  if (timeLeft.endsWith("h left")) return "warning";
+  if (timeLeft.endsWith("d left")) return "success";
+  return "neutral";
 }
+
+const ACTIVITY_TONE: Record<ActivityItem["status"], Tone> = {
+  critical: "danger",
+  warning: "warning",
+  success: "success",
+};
 
 export default function HomePage() {
   const router = useRouter();
-  const { data, isLoading: isDataLoading, caseChanged } = useAppData();
+  const { data, isLoading: isDataLoading, error: dataError, refresh, caseChanged } = useAppData();
+  const isPhone = useIsPhone();
   // Queue buttons follow the case workflow (docs/PLAN.md section 6): each
   // shows only when the server will accept that action from this user.
   const { user } = useAuth();
@@ -430,38 +357,39 @@ export default function HomePage() {
     : null;
   // Cost of collection is for the admin and DCA managers, not agents.
   const isAgent = user?.role === "dca_agent";
-  const [userName, setUserName] = useState("");
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [selectedDCA, setSelectedDCA] = useState<{ id: string; name: string; rate: number; specialisation: string } | null>(null);
   const [allocationReason, setAllocationReason] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [busyCaseId, setBusyCaseId] = useState<string | null>(null);
-  
-  // New state for features
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState<{ start: string; end: string }>({ start: "", end: "" });
   const [activities, setActivities] = useState<ActivityItem[]>(initialActivities);
-  const [selectedKPI, setSelectedKPI] = useState<ReturnType<typeof getKPIsFromData>[0] | null>(null);
+  const [selectedKPI, setSelectedKPI] = useState<DashboardTile | null>(null);
   const [isKPISheetOpen, setIsKPISheetOpen] = useState(false);
+  // One tooltip at a time: the open tile's title, or null.
+  const [openTip, setOpenTip] = useState<string | null>(null);
 
-  // Compute KPIs from real data
   const kpis = useMemo(() => getKPIsFromData(data), [data]);
+  // First load (no data yet) shows skeletons; a failed first load shows Retry.
+  const firstLoad = !data && isDataLoading;
+  const loadFailed = !data && !isDataLoading && Boolean(dataError);
+  const retry = () => void refresh();
 
-  // Transform backend cases to Priority Queue format
+  // Backend cases in priority-queue order.
   useEffect(() => {
     if (data?.cases && data.cases.length > 0) {
-      // Sort by priority (critical first, then high, medium, low) and by aging days
+      // Critical first, then high, medium, low; older cases first.
       const sortedCases = [...data.cases].sort((a, b) => {
         const priorityOrder = { critical: 0, high: 1, medium: 2, low: 3 };
         const aPriority = priorityOrder[a.priority as keyof typeof priorityOrder] ?? 2;
         const bPriority = priorityOrder[b.priority as keyof typeof priorityOrder] ?? 2;
         if (aPriority !== bPriority) return aPriority - bPriority;
-        return b.agingDays - a.agingDays; // Higher aging days first
+        return b.agingDays - a.agingDays;
       });
-      
+
       const transformedCustomers: Customer[] = sortedCases.map((c, index) => {
-        // Compute time left based on SLA
         // From the computed SLA: the next open deadline, if any.
         let timeLeft = `${c.agingDays}d overdue`;
         const hoursLeft = c.timeRemaining;
@@ -470,8 +398,7 @@ export default function HomePage() {
         } else if (hoursLeft !== null) {
           timeLeft = hoursLeft < 24 ? `${hoursLeft}h left` : `${Math.ceil(hoursLeft / 24)}d left`;
         }
-        
-        // Determine status text
+
         let status = "Low Risk";
         if (c.slaStatus === "breached" || c.priority === "critical") {
           status = "Critical";
@@ -480,15 +407,15 @@ export default function HomePage() {
         } else if (c.priority === "medium") {
           status = "Medium Risk";
         }
-        
+
         return {
           id: index + 1,
           caseId: c.caseNumber,
-          name: c.customer?.name || "Unknown Customer",
-          amount: formatInr(parseFloat(c.overdueAmount || "0")),
+          name: c.customer?.name || "Unknown customer",
+          amount: formatInr(outstandingOf(c)),
           creditScore: c.customer?.creditScore || 600,
           status,
-          priority: (c.priority === "critical" ? "high" : c.priority) as "high" | "medium" | "low",
+          priority: c.priority as PriorityCustomer["priority"],
           timeLeft,
           daysOverdue: c.agingDays,
           allocatedTo: c.dcaAgency?.agencyName || null,
@@ -500,7 +427,6 @@ export default function HomePage() {
     }
   }, [data?.cases]);
 
-  // Transform backend activities
   useEffect(() => {
     if (data?.activities && data.activities.length > 0) {
       const transformedActivities: ActivityItem[] = data.activities.slice(0, 10).map((a, index) => ({
@@ -516,35 +442,19 @@ export default function HomePage() {
     }
   }, [data?.activities]);
 
-  // Get user from context
-  useEffect(() => {
-    if (data?.user) {
-      setUserName(data.user.name || getUserDisplayName(data.user.email));
-    }
-  }, [data?.user]);
-
-  // Filter customers based on search and date
+  // Search and date filters on the queue.
   const filteredCustomers = useMemo(() => {
     let filtered = [...customers];
-    
-    // Search filter
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
-      filtered = filtered.filter(c => 
+      filtered = filtered.filter(c =>
         c.name.toLowerCase().includes(query) ||
         c.caseId.toLowerCase().includes(query) ||
         c.status.toLowerCase().includes(query)
       );
     }
-    
-    // Date filter (simplified - using createdAt)
-    if (dateFilter.start) {
-      filtered = filtered.filter(c => c.createdAt >= dateFilter.start);
-    }
-    if (dateFilter.end) {
-      filtered = filtered.filter(c => c.createdAt <= dateFilter.end);
-    }
-    
+    if (dateFilter.start) filtered = filtered.filter(c => c.createdAt >= dateFilter.start);
+    if (dateFilter.end) filtered = filtered.filter(c => c.createdAt <= dateFilter.end);
     return filtered;
   }, [customers, searchQuery, dateFilter]);
 
@@ -629,33 +539,18 @@ export default function HomePage() {
     }
   };
 
-  // Open the case the log entry is about.
-  const handleActivityClick = (activity: ActivityItem) => {
-    if (activity.caseId) router.push(`/cases/${activity.caseId}`);
-  };
-
-  // Handle KPI card click - open drill-down sheet
-  const handleKPIClick = (kpi: typeof kpis[0]) => {
+  const handleKPIClick = (kpi: DashboardTile) => {
+    setOpenTip(null);
     setSelectedKPI(kpi);
     setIsKPISheetOpen(true);
   };
 
-  // Clear date filter
-  const clearDateFilter = () => {
-    setDateFilter({ start: "", end: "" });
-  };
+  const clearDateFilter = () => setDateFilter({ start: "", end: "" });
 
-  // Compute dynamic insight from real data
   const computedInsight = useMemo(() => computeInsightState(data), [data]);
-  const currentInsightStyle = insightStyles[computedInsight.state];
-  const InsightIcon = currentInsightStyle.icon;
-  
-  // Compute radar data from real metrics
   const radarData = useMemo(() => computeRadarData(data), [data]);
-  
-  // Compute KPI breakdowns from real data
   const kpiBreakdowns = useMemo(() => computeKpiBreakdowns(data), [data]);
-  
+
   // Active agencies for manual allocation, with their recovery rate.
   const dcas = useMemo(
     () =>
@@ -670,716 +565,538 @@ export default function HomePage() {
     [data?.dcaAgencies, data?.dcaPerformance]
   );
 
+  const stripLink =
+    computedInsight.state === "crisis"
+      ? "/sla-monitoring?filter=breached"
+      : computedInsight.state === "risk"
+        ? "/sla-monitoring?filter=at-risk"
+        : "/cases";
+
+  const partners = (data?.dcaPerformance ?? []).slice(0, 3);
+
   return (
-    <TooltipProvider>
+    <TooltipProvider delayDuration={300}>
       <DashboardLayout>
-        <div className="space-y-6">
-          {/* Dynamic Insight Bar - Replaces Welcome Section */}
-          <section className={`${currentInsightStyle.bg} rounded-xl p-4 shadow-lg`}>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm">
-                  <InsightIcon className="h-5 w-5 text-white" />
-                </div>
-                <div>
-                  <p className="text-white font-bold text-lg">{computedInsight.message}</p>
-                  <p className="text-white/80 text-sm">Welcome back, {userName}</p>
-                </div>
-              </div>
-              <Button 
-                variant="secondary" 
-                size="sm" 
-                className="bg-white/20 text-white border-white/30 hover:bg-white/30 font-semibold"
-                onClick={() => {
-                  if (computedInsight.state === "crisis") {
-                    router.push("/sla-monitoring?filter=breached");
-                  } else if (computedInsight.state === "risk") {
-                    router.push("/sla-monitoring?filter=at-risk");
-                  } else {
-                    router.push("/cases");
-                  }
-                }}
-              >
-                {computedInsight.action}
-              </Button>
-            </div>
-          </section>
+        <div className="flex flex-col gap-[22px]">
+          <PageHeader eyebrow={todayEyebrow()} title="Recovery overview" />
 
-          {/* KPIs - Semantic importance hierarchy */}
-          <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            {kpis.map((kpi) => {
-              const Icon = kpi.icon;
-              const styles = getImportanceStyles(kpi.importance);
-              const isCritical = kpi.importance === "critical";
-              
-              return (
-                <Tooltip key={kpi.title}>
-                  <TooltipTrigger asChild>
-                    <Card 
-                      onClick={() => handleKPIClick(kpi)}
-                      className={`${styles.card} hover:shadow-md transition-all cursor-pointer group relative overflow-hidden hover:scale-[1.02]`}
-                    >
-                      {isCritical && (
-                        <div className="absolute top-0 right-0 w-0 h-0 border-t-[24px] border-t-rose-500 border-l-[24px] border-l-transparent" />
-                      )}
-                      <CardContent className="p-4">
-                        <div className="flex items-center justify-between mb-2">
-                          <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${styles.icon}`}>
-                            <Icon className={`h-4 w-4 ${isCritical ? "animate-pulse" : ""}`} />
-                          </div>
-                          {kpi.change && (
-                            <div className={`flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${styles.badge}`}>
-                              {kpi.trend === "up" ? (
-                                <ArrowUpRight className="h-2.5 w-2.5" />
-                              ) : (
-                                <ArrowDownRight className="h-2.5 w-2.5" />
-                              )}
-                              {kpi.change}
-                            </div>
-                          )}
-                        </div>
-                        <p className={`text-2xl font-extrabold tracking-tight ${isCritical ? "text-rose-700" : "text-foreground"}`}>
-                          {kpi.value}
-                        </p>
-                        <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider truncate">
-                          {kpi.title}
-                        </p>
-                        {kpi.subtext && (
-                          <p className={`text-[9px] mt-1 font-semibold ${
-                            isCritical ? "text-rose-600" : 
-                            kpi.importance === "warning" ? "text-amber-600" : 
-                            "text-muted-foreground"
-                          }`}>
-                            {kpi.subtext}
-                          </p>
-                        )}
-                      </CardContent>
-                    </Card>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="max-w-xs">
-                    <p className="text-sm">{kpi.tooltip}</p>
-                  </TooltipContent>
-                </Tooltip>
-              );
-            })}
-          </section>
-
-          {/* Section 8 KPIs: recovery, ageing, escalation, SLA, first contact, audit */}
-          {data?.kpis && (
-            <section className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                {kpiTiles(data.kpis).map((tile) => (
-                  <Card key={tile.label} className="border border-slate-200 bg-white">
-                    <CardContent className="p-4">
-                      <p className="text-xl font-extrabold tracking-tight text-foreground">{tile.value}</p>
-                      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{tile.label}</p>
-                      <p className="text-[9px] mt-1 font-semibold text-muted-foreground">{tile.note}</p>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-                <Card className={`${isAgent ? "lg:col-span-3" : "lg:col-span-2"} bg-white border-border shadow-sm`}>
-                  <CardHeader className="pb-2 border-b border-border/50">
-                    <CardTitle className="text-sm font-bold flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4 text-primary" />
-                      12-month trend
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-4">
-                    {!hasTrendHistory(data.kpis) ? (
-                      <NoChartData height="h-[220px]" />
-                    ) : (
-                    <div className="h-[220px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={data.kpis.trend} margin={{ top: 5, right: 10, left: -15, bottom: 0 }}>
-                          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
-                          <XAxis dataKey="month" tick={{ fontSize: 10 }} />
-                          <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} unit="%" />
-                          <ChartTooltip
-                            formatter={(value) => (typeof value === "number" ? formatPercent(value) : "–")}
-                          />
-                          <Legend wrapperStyle={{ fontSize: 11 }} />
-                          <Line type="monotone" dataKey="recoveryRate" name="Recovery rate" stroke="#2563eb" strokeWidth={2} connectNulls />
-                          <Line type="monotone" dataKey="slaCompliance" name="SLA compliance" stroke="#10b981" strokeWidth={2} connectNulls />
-                          <Line type="monotone" dataKey="escalationRate" name="Escalation rate" stroke="#f43f5e" strokeWidth={2} connectNulls />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                    )}
-                  </CardContent>
-                </Card>
-
-                <Card className="bg-white border-border shadow-sm">
-                  <CardHeader className="pb-2 border-b border-border/50">
-                    <CardTitle className="text-sm font-bold flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-amber-500" />
-                      Ageing of open cases
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-4 space-y-3">
-                    {(() => {
-                      const most = Math.max(1, ...data.kpis.ageingBuckets.map((b) => b.cases));
-                      if (data.kpis.ageingBuckets.every((b) => b.cases === 0)) {
-                        return <NoChartData message="No open cases" height="h-[160px]" />;
-                      }
-                      return data.kpis.ageingBuckets.map((bucket) => (
-                        <div key={bucket.label}>
-                          <div className="flex items-center justify-between text-xs mb-1">
-                            <span className="text-muted-foreground font-medium">{bucket.label}</span>
-                            <span className="font-bold">{bucket.cases}</span>
-                          </div>
-                          <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
-                            <div className="h-full rounded-full bg-amber-500" style={{ width: `${(bucket.cases / most) * 100}%` }} />
-                          </div>
-                        </div>
-                      ));
-                    })()}
-                  </CardContent>
-                </Card>
-
-                {!isAgent && (
-                <Card className="bg-white border-border shadow-sm">
-                  <CardHeader className="pb-2 border-b border-border/50">
-                    <CardTitle className="text-sm font-bold flex items-center gap-2">
-                      <DollarSign className="h-4 w-4 text-emerald-600" />
-                      Cost of collection (12 months)
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-4 space-y-2">
-                    {data.kpis.costOfCollection.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No recoveries yet.</p>
-                    ) : (
-                      data.kpis.costOfCollection.map((row) => (
-                        <div key={row.agencyId} className="flex items-center justify-between text-xs">
-                          <div>
-                            <p className="font-bold text-foreground">{row.agencyName}</p>
-                            <p className="text-muted-foreground">
-                              {formatInr(row.commissionCost)} on {formatInr(row.totalRecovered)}
-                            </p>
-                          </div>
-                          <span className="font-bold">{pct(row.costPercent)}</span>
-                        </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
-                )}
-              </div>
-            </section>
+          {/* First load failed: one Retry for the whole page. */}
+          {loadFailed && (
+            <ErrorState message={`The dashboard could not be loaded. ${dataError}`} onRetry={retry} />
           )}
 
-          {/* Allocation Table + Escalation Radar */}
-          <section className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            {/* Priority Queue Table */}
-            <Card className="lg:col-span-3 bg-white border-border shadow-sm">
-              <CardHeader className="pb-4 border-b border-border/50">
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg font-bold flex items-center gap-2">
-                      <UserPlus className="h-5 w-5 text-primary" />
-                      Priority Queue
-                      <Badge variant="outline" className="ml-2 text-[10px] font-bold bg-rose-50 text-rose-600 border-rose-200">
-                        {filteredCustomers.filter(c => c.priority === "high").length} Critical
-                      </Badge>
-                    </CardTitle>
-                  </div>
-                  
-                  {/* Search and Date Filter */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative flex-1 min-w-[200px]">
-                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        type="text"
-                        placeholder="Search by name, ID, or status..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-8 h-9 text-sm"
-                      />
-                      {searchQuery && (
-                        <button
-                          onClick={() => setSearchQuery("")}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                    
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-muted-foreground" />
-                      <Input
-                        type="date"
-                        value={dateFilter.start}
-                        onChange={(e) => setDateFilter(prev => ({ ...prev, start: e.target.value }))}
-                        className="h-9 text-sm w-[130px]"
-                        placeholder="Start date"
-                      />
-                      <span className="text-muted-foreground text-sm">to</span>
-                      <Input
-                        type="date"
-                        value={dateFilter.end}
-                        onChange={(e) => setDateFilter(prev => ({ ...prev, end: e.target.value }))}
-                        className="h-9 text-sm w-[130px]"
-                        placeholder="End date"
-                      />
-                      {(dateFilter.start || dateFilter.end) && (
-                        <Button variant="ghost" size="sm" onClick={clearDateFilter} className="h-9 px-2">
-                          <X className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="bg-slate-50/80 border-b border-border/50">
-                        <th className="text-left p-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider w-16">Priority</th>
-                        <th className="text-left p-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Customer</th>
-                        <th className="text-left p-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Amount</th>
-                        <th className="text-left p-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Time Pressure</th>
-                        <th className="text-left p-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Status</th>
-                        <th className="text-right p-3 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/50">
-                      {isDataLoading ? (
-                        <tr>
-                          <td colSpan={6} className="p-8 text-center text-muted-foreground">
-                            <div className="flex items-center justify-center gap-2">
-                              <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary border-t-transparent"></div>
-                              Loading cases from database...
-                            </div>
-                          </td>
-                        </tr>
-                      ) : filteredCustomers.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="p-8 text-center text-muted-foreground">
-                            {data?.cases?.length === 0 ? "No cases found in the database" : "No customers match your search criteria"}
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredCustomers.map((customer) => (
-                        <Tooltip key={customer.id}>
-                          <TooltipTrigger asChild>
-                            <tr className={`group transition-colors cursor-pointer ${
-                              customer.priority === "high" ? "bg-rose-50/30 hover:bg-rose-50/50" :
-                              customer.priority === "medium" ? "hover:bg-amber-50/30" :
-                              "hover:bg-slate-50/50"
-                            }`}>
-                              <td className="p-3">
-                                <div className={`flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${
-                                  customer.priority === "high" ? "bg-rose-100 text-rose-700" :
-                                  customer.priority === "medium" ? "bg-amber-100 text-amber-700" :
-                                  "bg-blue-100 text-blue-700"
-                                }`}>
-                                  {customer.priority === "high" ? "🔴" : customer.priority === "medium" ? "🟠" : "🔵"}
-                                </div>
-                              </td>
-                              <td className="p-3">
-                                <p className="text-sm font-bold text-foreground">{customer.name}</p>
-                                <p className="text-[10px] text-muted-foreground">Score: {customer.creditScore}</p>
-                                {customer.allocatedTo && (
-                                  <p className="text-[10px] text-primary font-medium">→ {customer.allocatedTo}</p>
-                                )}
-                              </td>
-                              <td className="p-3">
-                                <p className="text-sm font-bold text-foreground">{customer.amount}</p>
-                              </td>
-                              <td className="p-3">
-                                <div className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold ${
-                                  customer.timeLeft === "Breached" ? "bg-rose-100 text-rose-700 animate-pulse" :
-                                  customer.timeLeft.includes("h") ? "bg-amber-100 text-amber-700" :
-                                  "bg-slate-100 text-slate-600"
-                                }`}>
-                                  <Timer className="h-3 w-3" />
-                                  {customer.timeLeft}
-                                </div>
-                              </td>
-                              <td className="p-3">
-                                <Badge className={`text-[10px] font-bold ${
-                                  customer.status === "Critical" || customer.status === "Legal Escalation" ? "bg-rose-100 text-rose-700 border-rose-200" :
-                                  customer.status === "High Risk" ? "bg-amber-100 text-amber-700 border-amber-200" :
-                                  customer.status === "Medium Risk" || customer.status === "Negotiating" ? "bg-sky-100 text-sky-700 border-sky-200" :
-                                  customer.status === "Allocated" || customer.status === "Fast Track" ? "bg-emerald-100 text-emerald-700 border-emerald-200" :
-                                  "bg-emerald-100 text-emerald-700 border-emerald-200"
-                                }`}>
-                                  {customer.status}
-                                </Badge>
-                              </td>
-                              <td className="p-3 text-right">
-                                {(() => {
-                                  const can = actionsFor(customer);
-                                  const busy = busyCaseId === customer.raw.id;
-                                  const none = !can.allocate && !can.legal && !can.escalate && !can.negotiate;
-                                  return (
-                                <div className="flex items-center justify-end gap-1">
-                                  {can.allocate && (
-                                    <Button
-                                      size="sm"
-                                      className="text-[10px] h-7 px-2 font-bold bg-amber-500 hover:bg-amber-600"
-                                      disabled={busy}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleBestDCA(customer);
-                                      }}
-                                    >
-                                      <Zap className="h-3 w-3 mr-1" />
-                                      Best DCA
-                                    </Button>
-                                  )}
-                                  {can.allocate && (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="text-[10px] h-7 px-2 font-bold"
-                                      disabled={busy}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleAllocate(customer);
-                                      }}
-                                    >
-                                      Allocate
-                                    </Button>
-                                  )}
-                                  {can.legal && (
-                                    <Button
-                                      size="sm"
-                                      variant="destructive"
-                                      className="text-[10px] h-7 px-2 font-bold"
-                                      disabled={busy}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void changeStatus(customer, "legal_review", "sent to legal review");
-                                      }}
-                                    >
-                                      <Gavel className="h-3 w-3 mr-1" />
-                                      Legal
-                                    </Button>
-                                  )}
-                                  {can.escalate && (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="text-[10px] h-7 px-2 font-bold"
-                                      disabled={busy}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void changeStatus(customer, "escalated", "escalated");
-                                      }}
-                                    >
-                                      <ShieldAlert className="h-3 w-3 mr-1" />
-                                      Escalate
-                                    </Button>
-                                  )}
-                                  {can.negotiate && (
-                                    <Button
-                                      size="sm"
-                                      className="text-[10px] h-7 px-2 font-bold bg-blue-500 hover:bg-blue-600"
-                                      disabled={busy}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void changeStatus(customer, "negotiating", "moved to negotiating");
-                                      }}
-                                    >
-                                      <MessageSquare className="h-3 w-3 mr-1" />
-                                      Negotiate
-                                    </Button>
-                                  )}
-                                  {none && (
-                                    <span className="text-[10px] text-muted-foreground italic">—</span>
-                                  )}
-                                </div>
-                                  );
-                                })()}
-                              </td>
-                            </tr>
-                          </TooltipTrigger>
-                          <TooltipContent side="left" className="max-w-xs">
-                            <div className="space-y-1">
-                              <p className="font-bold">{customer.status}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {customer.status === "Critical" 
-                                  ? "Immediate action required. SLA breached or imminent." 
-                                  : customer.status === "High Risk"
-                                  ? "Payment behavior deteriorating. Escalation recommended."
-                                  : "Standard recovery workflow in progress."}
-                              </p>
-                              <p className="text-xs">{customer.caseId} · {customer.raw.status.replace("_", " ")}</p>
-                              <p className="text-xs">Days Overdue: {customer.daysOverdue}</p>
-                            </div>
-                          </TooltipContent>
-                        </Tooltip>
-                      )))}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Escalation Radar */}
-            <Card className="bg-white border-border shadow-sm">
-              <CardHeader className="pb-2 border-b border-border/50">
-                <CardTitle className="text-sm font-bold flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-amber-500" />
-                  Escalation Radar
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                {!radarData ? (
-                  <NoChartData message="No active cases" />
-                ) : (
-                <>
-                <div className="h-[200px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
-                      <PolarGrid stroke="#e2e8f0" />
-                      <PolarAngleAxis 
-                        dataKey="metric" 
-                        tick={{ fontSize: 9, fill: '#64748b', fontWeight: 600 }}
-                      />
-                      <PolarRadiusAxis 
-                        angle={30} 
-                        domain={[0, 100]} 
-                        tick={{ fontSize: 8 }}
-                        tickCount={4}
-                      />
-                      <Radar
-                        name="Risk Level"
-                        dataKey="value"
-                        stroke="#f43f5e"
-                        fill="#f43f5e"
-                        fillOpacity={0.3}
-                        strokeWidth={2}
-                        animationBegin={0}
-                        animationDuration={1500}
-                        animationEasing="ease-out"
-                      />
-                    </RadarChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="mt-3 space-y-2">
-                  {radarData.map((item) => (
-                    <Tooltip key={item.metric}>
-                      <TooltipTrigger asChild>
-                        <div className="flex items-center justify-between text-xs cursor-pointer hover:bg-slate-50 p-1 rounded transition-colors">
-                          <span className="text-muted-foreground font-medium">{item.metric}</span>
-                          <span className={`font-bold ${
-                            item.value >= 80 ? "text-rose-600" :
-                            item.value >= 60 ? "text-amber-600" :
-                            "text-emerald-600"
-                          }`}>{formatPercent(item.value)}</span>
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-xs">
-                          {item.value >= 80 ? "Critical pressure - immediate action needed" :
-                           item.value >= 60 ? "Elevated risk - monitor closely" :
-                           "Within acceptable range"}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  ))}
-                </div>
-                </>
+          {/* Alert strip: only when there are breaches or at-risk cases. */}
+          {firstLoad ? (
+            <div className="h-[50px] animate-pulse rounded-[10px] bg-divider" aria-hidden="true" />
+          ) : (
+            computedInsight.state !== "normal" && (
+              <div
+                role="status"
+                className={cn(
+                  "flex flex-wrap items-center gap-3 rounded-[10px] border px-[18px] py-3.5 text-sm",
+                  STRIP_STYLE[computedInsight.state].box
                 )}
-              </CardContent>
-            </Card>
-          </section>
+              >
+                {computedInsight.state === "crisis" ? (
+                  <AlertCircle className={cn("size-[18px] shrink-0", STRIP_STYLE.crisis.icon)} strokeWidth={1.8} aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className={cn("size-[18px] shrink-0", STRIP_STYLE.risk.icon)} strokeWidth={1.8} aria-hidden="true" />
+                )}
+                <span className="font-medium">{computedInsight.message}</span>
+                <Link href={stripLink} className={cn("ml-auto inline-flex min-h-11 items-center", STRIP_STYLE[computedInsight.state].link)}>
+                  {computedInsight.action}
+                </Link>
+              </div>
+            )
+          )}
 
-          {/* Recent Activity and Top DCA Partners */}
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="bg-white border-border shadow-sm">
-              <CardHeader className="pb-3 border-b border-border/50">
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <Clock className="h-5 w-5 text-primary" />
-                  Recent Activity
-                  <Badge variant="outline" className="ml-auto text-[10px] font-medium">
-                    Live
-                  </Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="divide-y divide-border/50">
-                  {activities.slice(0, 5).map((activity) => (
-                    <Tooltip key={activity.id}>
-                      <TooltipTrigger asChild>
-                        <div 
-                          onClick={() => handleActivityClick(activity)}
-                          className={`flex items-center justify-between px-4 py-3 cursor-pointer transition-colors group ${
-                            activity.status === "critical" ? "bg-rose-50/50 hover:bg-rose-50" :
-                            "hover:bg-slate-50"
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className={`h-2.5 w-2.5 rounded-full ${
-                              activity.status === "success" ? "bg-emerald-500" :
-                              activity.status === "warning" ? "bg-amber-500" :
-                              "bg-rose-500 animate-pulse"
-                            }`} />
-                            <div>
-                              <p className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">{activity.action}</p>
-                              <p className="text-[10px] font-mono text-muted-foreground">{activity.caseName}</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-bold text-muted-foreground">{activity.time}</span>
-                            <ExternalLink className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                          </div>
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-xs">Click to view case details</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-white border-border shadow-sm">
-              <CardHeader className="pb-3 border-b border-border/50">
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <Users className="h-5 w-5 text-primary" />
-                  Top DCA Partners
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 space-y-4">
-                {(data?.dcaPerformance?.slice(0, 3).map(d => ({
-                  name: d.agency.agencyName,
-                  rate: d.recoveryRate,
-                  cases: d.activeCases,
-                })) || []).map((dca, idx) => (
-                  <Tooltip key={idx}>
+          {/* KPI tiles: click for the breakdown. */}
+          <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5">
+            {firstLoad || loadFailed
+              ? Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" aria-hidden="true" />
+                ))
+              : kpis.map((kpi) => (
+                  <Tooltip
+                    key={kpi.title}
+                    open={openTip === kpi.title}
+                    onOpenChange={(open) => setOpenTip(open ? kpi.title : null)}
+                  >
                     <TooltipTrigger asChild>
-                      <div className="flex items-center gap-3 cursor-pointer hover:bg-slate-50 p-2 -mx-2 rounded-lg transition-colors">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-bold text-sm">
-                          {idx + 1}
-                        </div>
-                        <div className="flex-1">
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-sm font-bold text-foreground">{dca.name}</span>
-                            <span className="text-xs font-bold text-primary">{formatPercent(dca.rate)}</span>
-                          </div>
-                          <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
-                            <div 
-                              className="h-full rounded-full bg-primary transition-all duration-1000" 
-                              style={{ width: `${dca.rate}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleKPIClick(kpi)}
+                        className="cursor-pointer rounded-lg text-left transition-colors [&>div]:h-full [&>div]:hover:border-control-border"
+                      >
+                        <KpiTile
+                          label={kpi.title}
+                          value={kpi.value}
+                          note={kpi.change ? `${kpi.trend === "up" ? "↑" : "↓"} ${kpi.change.replace(/^[+-]/, "")} vs last month` : kpi.subtext}
+                          tone={kpi.change && kpi.trend === "up" ? "positive" : "muted"}
+                        />
+                      </button>
                     </TooltipTrigger>
-                    <TooltipContent>
-                      <p className="text-xs">{dca.cases} active cases</p>
+                    <TooltipContent side="bottom" className="max-w-xs">
+                      {kpi.tooltip}
                     </TooltipContent>
                   </Tooltip>
                 ))}
-                {(!data?.dcaPerformance || data.dcaPerformance.length === 0) && (
-                  <p className="text-sm text-muted-foreground text-center py-4">No DCA partners data available</p>
-                )}
-              </CardContent>
-            </Card>
           </section>
 
-          {/* Allocation Dialog */}
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle className="text-lg font-bold flex items-center gap-2">
-                  <UserPlus className="h-5 w-5 text-primary" />
-                  Allocate Customer
-                </DialogTitle>
-              </DialogHeader>
-              {selectedCustomer && (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-lg bg-slate-50 border border-border/50">
-                    <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Customer Details</p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Name</p>
-                        <p className="text-sm font-bold text-foreground">{selectedCustomer.name}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Amount</p>
-                        <p className="text-sm font-bold text-foreground">{selectedCustomer.amount}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Credit Score</p>
-                        <p className="text-sm font-bold text-foreground">{selectedCustomer.creditScore}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Status</p>
-                        <p className="text-sm font-bold text-foreground">{selectedCustomer.status}</p>
-                      </div>
-                    </div>
-                  </div>
-                  
-                  <div>
-                    <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">Select DCA Partner</p>
-                    <div className="space-y-2">
-                      {dcas.map((dca) => (
-                        <div 
-                          key={dca.id}
-                          onClick={() => setSelectedDCA(dca)}
-                          className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all group ${
-                            selectedDCA?.id === dca.id 
-                              ? "border-primary bg-primary/5 ring-2 ring-primary/20" 
-                              : "border-border/50 hover:border-primary/30 hover:bg-primary/[0.02]"
-                          }`}
-                        >
-                          <div>
-                            <p className={`text-sm font-bold transition-colors ${
-                              selectedDCA?.id === dca.id ? "text-primary" : "text-foreground group-hover:text-primary"
-                            }`}>{dca.name}</p>
-                            <p className="text-xs text-muted-foreground">{dca.specialisation}</p>
+          {/* Section 8 KPIs: recovery, ageing, escalation, SLA, first contact, audit */}
+          {firstLoad ? (
+            <div className="h-[74px] animate-pulse rounded-lg bg-divider" aria-hidden="true" />
+          ) : (
+            data?.kpis && <MetricStrip items={kpiTiles(data.kpis).map((tile) => ({ label: tile.label, value: tile.value }))} />
+          )}
+
+          {/* Priority queue + ageing */}
+          <div className="flex flex-wrap gap-[18px]">
+            <Panel
+              divided
+              title="Priority queue"
+              action={
+                <Link href="/cases" className="inline-flex min-h-11 items-center text-[13px]">
+                  All cases
+                </Link>
+              }
+              className="flex-[2_1_560px]"
+            >
+              <div className="flex flex-wrap items-center gap-2 border-b border-divider px-4 py-3 sm:px-5">
+                <div className="relative min-w-[min(100%,200px)] flex-1 max-sm:basis-full">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    type="text"
+                    aria-label="Filter the queue"
+                    placeholder="Filter by name, case or risk"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="h-10 pl-9 text-sm"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear filter"
+                      onClick={() => setSearchQuery("")}
+                      className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-ink"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 max-sm:w-full sm:flex-wrap">
+                  <Calendar className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    type="date"
+                    aria-label="Created from"
+                    value={dateFilter.start}
+                    onChange={(e) => setDateFilter(prev => ({ ...prev, start: e.target.value }))}
+                    className="h-10 w-[150px] text-sm max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
+                  />
+                  <span className="text-sm text-muted-foreground">to</span>
+                  <Input
+                    type="date"
+                    aria-label="Created until"
+                    value={dateFilter.end}
+                    onChange={(e) => setDateFilter(prev => ({ ...prev, end: e.target.value }))}
+                    className="h-10 w-[150px] text-sm max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
+                  />
+                  {(dateFilter.start || dateFilter.end) && (
+                    <Button variant="ghost" size="icon" onClick={clearDateFilter} aria-label="Clear dates">
+                      <X className="size-4" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {firstLoad ? (
+                <LoadingState rows={5} className="p-5" label="Loading the priority queue" />
+              ) : loadFailed ? (
+                <div className="p-5">
+                  <ErrorState message="The priority queue could not be loaded." onRetry={retry} />
+                </div>
+              ) : filteredCustomers.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState>
+                    {customers.length === 0 ? "No active cases. New cases appear here in priority order." : "No cases match these filters."}
+                  </EmptyState>
+                </div>
+              ) : (
+                <>
+                <ul className="divide-y divide-divider border-t border-divider sm:hidden">
+                  {filteredCustomers.map((customer) => (
+                    <li key={customer.id}>
+                      <Link
+                        href={`/cases/${customer.raw.id}`}
+                        className="flex flex-col gap-1 px-4 py-3 hover:bg-selected/70 active:bg-selected/70"
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <CaseId>{customer.caseId}</CaseId>
+                          <PriorityPill priority={customer.raw.priority} score={customer.raw.priorityScore} />
+                        </span>
+                        <span className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="min-w-0 truncate font-medium">{customer.name}</span>
+                          <span className="shrink-0 tabular-nums">{customer.amount}</span>
+                        </span>
+                        <span className="truncate text-xs text-muted-foreground">{customer.allocatedTo ?? "Unassigned"}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <div className="relative overflow-x-auto max-sm:hidden">
+                  <table className="w-full min-w-[860px] border-collapse text-sm">
+                    <thead>
+                      <tr className="eyebrow text-left">
+                        <th scope="col" className="px-5 py-2.5 font-medium">Case</th>
+                        <th scope="col" className="px-2 py-2.5 font-medium">Customer</th>
+                        <th scope="col" className="px-2 py-2.5 text-right font-medium">Outstanding</th>
+                        <th scope="col" className="px-2 py-2.5 text-right font-medium">Recovery</th>
+                        <th scope="col" className="px-2 py-2.5 font-medium">Priority</th>
+                        <th scope="col" className="px-2 py-2.5 font-medium">SLA</th>
+                        <th scope="col" className="px-2 py-2.5 font-medium">Status</th>
+                        <th scope="col" className="py-2.5 pr-5 pl-2 text-right font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredCustomers.map((customer) => {
+                        const can = actionsFor(customer);
+                        const busy = busyCaseId === customer.raw.id;
+                        const none = !can.allocate && !can.legal && !can.escalate && !can.negotiate;
+                        const recovery = probabilityPercent(customer.raw.recoveryProbability);
+                        return (
+                          <tr key={customer.id} className="border-t border-divider hover:bg-selected/70">
+                            <td className="px-5 py-3">
+                              <Link href={`/cases/${customer.raw.id}`} className="hover:underline">
+                                <CaseId>{customer.caseId}</CaseId>
+                              </Link>
+                            </td>
+                            <td className="px-2 py-3">
+                              {customer.name}
+                              <div className="text-xs text-muted-foreground">{customer.allocatedTo ?? "Unassigned"}</div>
+                            </td>
+                            <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums">{customer.amount}</td>
+                            <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums">
+                              {recovery === null ? <span className="text-muted-foreground">—</span> : formatPercent(recovery)}
+                            </td>
+                            <td className="px-2 py-3">
+                              <PriorityPill priority={customer.raw.priority} score={customer.raw.priorityScore} />
+                            </td>
+                            <td className="px-2 py-3">
+                              <StatusDot tone={timeTone(customer.timeLeft)}>{customer.timeLeft}</StatusDot>
+                            </td>
+                            <td className="px-2 py-3">
+                              <WorkflowTag>{STATUS_META[customer.raw.status]?.label ?? customer.raw.status}</WorkflowTag>
+                            </td>
+                            <td className="py-3 pr-5 pl-2">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {can.allocate && (
+                                  <Button size="sm" disabled={busy} onClick={() => void handleBestDCA(customer)}>
+                                    <Zap aria-hidden="true" /> Best DCA
+                                  </Button>
+                                )}
+                                {can.allocate && (
+                                  <Button size="sm" variant="outline" disabled={busy} onClick={() => handleAllocate(customer)}>
+                                    Allocate
+                                  </Button>
+                                )}
+                                {can.legal && (
+                                  <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    disabled={busy}
+                                    onClick={() => void changeStatus(customer, "legal_review", "sent to legal review")}
+                                  >
+                                    <Gavel aria-hidden="true" /> Legal
+                                  </Button>
+                                )}
+                                {can.escalate && (
+                                  <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    disabled={busy}
+                                    onClick={() => void changeStatus(customer, "escalated", "escalated")}
+                                  >
+                                    <ShieldAlert aria-hidden="true" /> Escalate
+                                  </Button>
+                                )}
+                                {can.negotiate && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => void changeStatus(customer, "negotiating", "moved to negotiating")}
+                                  >
+                                    <MessageSquare aria-hidden="true" /> Negotiate
+                                  </Button>
+                                )}
+                                {none && <span className="text-muted-foreground">—</span>}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                </>
+              )}
+            </Panel>
+
+            <Panel title="Ageing of open cases" className="flex-[1_1_300px]" bodyClassName="pt-2">
+              {firstLoad ? (
+                <LoadingState rows={4} rowClassName="h-9" label="Loading ageing" />
+              ) : loadFailed ? (
+                <ErrorState message="Ageing could not be loaded." onRetry={retry} />
+              ) : !data?.kpis || data.kpis.ageingBuckets.every((b) => b.cases === 0) ? (
+                <NoChartData message="No open cases" height={160} />
+              ) : (
+                (() => {
+                  const buckets = data.kpis.ageingBuckets;
+                  const most = Math.max(1, ...buckets.map((b) => b.cases));
+                  return (
+                    <div className="flex flex-col gap-3.5">
+                      {buckets.map((bucket, i) => (
+                        <div key={bucket.label}>
+                          <div className="mb-1.5 flex justify-between text-sm">
+                            <span>{bucket.label}</span>
+                            <span className="tabular-nums">{bucket.cases}</span>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-primary">{formatPercent(dca.rate)}</span>
-                            <div className="h-2 w-8 rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full rounded-full bg-primary" style={{ width: `${dca.rate}%` }} />
-                            </div>
-                          </div>
+                          <Bar percent={(bucket.cases / most) * 100} colorClass={ageingColor(i, buckets.length)} />
                         </div>
                       ))}
                     </div>
-                  </div>
+                  );
+                })()
+              )}
+            </Panel>
+          </div>
 
-                  {dcas.length === 0 && (
-                    <p className="text-sm text-muted-foreground">No active agencies.</p>
-                  )}
+          {/* Trend + agency scorecards */}
+          <div className="flex flex-wrap gap-[18px]">
+            <Panel title="12-month trend" className="flex-[2_1_560px]">
+              {firstLoad ? (
+                <ChartSkeleton height={220} />
+              ) : loadFailed ? (
+                <ErrorState message="The trend could not be loaded." onRetry={retry} />
+              ) : !data?.kpis || !hasTrendHistory(data.kpis) ? (
+                <NoChartData height={220} />
+              ) : (
+                <div className="h-[220px] w-full sm:h-[240px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={data.kpis.trend} margin={{ top: 8, right: 8, left: isPhone ? 0 : -12, bottom: 0 }}>
+                      <CartesianGrid {...gridProps} />
+                      <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} interval={isPhone ? 2 : undefined} />
+                      <YAxis domain={[0, 100]} tick={axisTick} unit="%" axisLine={false} tickLine={false} tickCount={isPhone ? 3 : undefined} width={isPhone ? 40 : undefined} />
+                      <ChartTooltip
+                        {...tooltipProps}
+                        formatter={(value) => (typeof value === "number" ? formatPercent(value) : "–")}
+                      />
+                      <Legend {...legendProps} verticalAlign={isPhone ? "bottom" : "top"} align={isPhone ? "center" : "right"} height={isPhone ? 40 : 28} />
+                      <Line type="monotone" dataKey="recoveryRate" name="Recovery rate" stroke={CHART.gold} strokeWidth={2} dot={false} connectNulls />
+                      <Line type="monotone" dataKey="slaCompliance" name="SLA compliance" stroke={CHART.green} strokeWidth={2} dot={false} connectNulls />
+                      <Line type="monotone" dataKey="escalationRate" name="Escalation rate" stroke={CHART.brick} strokeWidth={2} dot={false} connectNulls />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </Panel>
+
+            <Panel title="Agency scorecards" description="Recovery rate · active cases" className="flex-[1_1_300px]" bodyClassName="pt-1">
+              {firstLoad ? (
+                <LoadingState rows={3} rowClassName="h-11" label="Loading agencies" />
+              ) : loadFailed ? (
+                <ErrorState message="Agencies could not be loaded." onRetry={retry} />
+              ) : partners.length === 0 ? (
+                <EmptyState>No agency results yet.</EmptyState>
+              ) : (
+                partners.map((dca) => (
+                  <div key={dca.agency.id} className="flex items-center gap-3 border-t border-divider py-[11px] first:border-t-0">
+                    <div
+                      aria-hidden="true"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-md bg-tile font-serif text-sidebar-active"
+                    >
+                      {dca.agency.agencyName.charAt(0)}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm">{dca.agency.agencyName}</div>
+                      <div className="text-xs text-muted-foreground">{dca.activeCases} active</div>
+                    </div>
+                    <div className="text-right text-sm tabular-nums">{formatPercent(dca.recoveryRate)}</div>
+                  </div>
+                ))
+              )}
+            </Panel>
+          </div>
+
+          {/* Escalation radar, recent activity, cost of collection */}
+          <div className="flex flex-wrap gap-[18px]">
+            <Panel title="Escalation radar" description="Share of active cases" className="flex-[1_1_300px]">
+              {firstLoad ? (
+                <ChartSkeleton height={200} />
+              ) : loadFailed ? (
+                <ErrorState message="The radar could not be loaded." onRetry={retry} />
+              ) : !radarData ? (
+                <NoChartData message="No active cases" />
+              ) : (
+                <>
+                  <div className="h-[200px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
+                        <PolarGrid stroke={CHART.grid} />
+                        <PolarAngleAxis dataKey="metric" tick={{ ...axisTick, fontSize: isPhone ? 12 : 10 }} />
+                        <PolarRadiusAxis angle={30} domain={[0, 100]} tick={isPhone ? false : { ...axisTick, fontSize: 9 }} tickCount={4} axisLine={false} />
+                        <Radar name="Share" dataKey="value" stroke={CHART.brick} fill={CHART.brick} fillOpacity={0.14} strokeWidth={1.5} />
+                      </RadarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <dl className="mt-2 flex flex-col">
+                    {radarData.map((item) => (
+                      <div key={item.metric} className="flex items-center justify-between border-t border-divider py-2 text-sm first:border-t-0">
+                        <dt className="text-muted-foreground">{item.metric}</dt>
+                        <dd className="tabular-nums">{formatPercent(item.value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              )}
+            </Panel>
+
+            <Panel title="Recent activity" className="flex-[2_1_420px]" bodyClassName="pt-1">
+              {firstLoad ? (
+                <LoadingState rows={5} rowClassName="h-10" label="Loading activity" />
+              ) : loadFailed ? (
+                <ErrorState message="Activity could not be loaded." onRetry={retry} />
+              ) : activities.length === 0 ? (
+                <EmptyState>No activity yet.</EmptyState>
+              ) : (
+                <ul className="flex flex-col">
+                  {activities.slice(0, 5).map((activity) => {
+                    const row = (
+                      <>
+                        <span className="min-w-0 flex-1">
+                          <StatusDot tone={ACTIVITY_TONE[activity.status]} className="text-sm whitespace-normal">
+                            {activity.action}
+                          </StatusDot>
+                          <span className="block pl-3.5 font-mono text-xs text-id">{activity.caseName}</span>
+                        </span>
+                        <span className="text-xs whitespace-nowrap text-muted-foreground">{activity.time}</span>
+                        {activity.caseId && <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />}
+                      </>
+                    );
+                    return (
+                      <li key={activity.id} className="border-t border-divider first:border-t-0">
+                        {activity.caseId ? (
+                          <Link
+                            href={`/cases/${activity.caseId}`}
+                            className="flex min-h-11 items-center gap-3 py-2.5 text-ink hover:bg-selected/70 hover:text-ink"
+                          >
+                            {row}
+                          </Link>
+                        ) : (
+                          <div className="flex min-h-11 items-center gap-3 py-2.5">{row}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Panel>
+
+            {!isAgent && (
+              <Panel title="Cost of collection" description="Commission ÷ recovered, 12 months" className="flex-[1_1_300px]" bodyClassName="pt-1">
+                {firstLoad ? (
+                  <LoadingState rows={3} rowClassName="h-11" label="Loading cost of collection" />
+                ) : loadFailed ? (
+                  <ErrorState message="Cost of collection could not be loaded." onRetry={retry} />
+                ) : !data?.kpis || data.kpis.costOfCollection.length === 0 ? (
+                  <EmptyState>No recoveries yet.</EmptyState>
+                ) : (
+                  data.kpis.costOfCollection.map((row) => (
+                    <div key={row.agencyId} className="flex items-center justify-between gap-3 border-t border-divider py-[11px] text-sm first:border-t-0">
+                      <div className="min-w-0">
+                        <p className="truncate">{row.agencyName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatInr(row.commissionCost)} on {formatInr(row.totalRecovered)}
+                        </p>
+                      </div>
+                      <span className="tabular-nums">{formatPercent(row.costPercent)}</span>
+                    </div>
+                  ))
+                )}
+              </Panel>
+            )}
+          </div>
+
+          {/* Allocation dialog: a manual choice overrides the engine. */}
+          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Allocate {selectedCustomer?.caseId}</DialogTitle>
+                {selectedCustomer && (
+                  <DialogDescription>
+                    {selectedCustomer.name} · {selectedCustomer.amount} outstanding · {selectedCustomer.status.toLowerCase()}
+                  </DialogDescription>
+                )}
+              </DialogHeader>
+              {selectedCustomer && (
+                <div className="flex flex-col gap-4">
+                  <fieldset>
+                    <legend className="eyebrow mb-2">Pick an agency</legend>
+                    {dcas.length === 0 ? (
+                      <EmptyState>No active agencies.</EmptyState>
+                    ) : (
+                      <div className="overflow-hidden rounded-[10px] border border-border">
+                        {dcas.map((dca) => (
+                          <label
+                            key={dca.id}
+                            className={cn(
+                              "flex min-h-12 cursor-pointer items-center gap-3 border-t border-divider px-3.5 py-2.5 text-sm first:border-t-0",
+                              selectedDCA?.id === dca.id && "bg-selected"
+                            )}
+                          >
+                            <input
+                              type="radio"
+                              name="dashboard-allocate-agency"
+                              checked={selectedDCA?.id === dca.id}
+                              onChange={() => setSelectedDCA(dca)}
+                              className="size-4 accent-primary"
+                            />
+                            <span className="min-w-0 flex-1">
+                              {dca.name}
+                              <span className="block text-xs text-muted-foreground">{dca.specialisation}</span>
+                            </span>
+                            <RecoveryBar percent={dca.rate} />
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </fieldset>
 
                   <div>
-                    <label htmlFor="allocation-override-reason" className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-                      Reason
+                    <label htmlFor="allocation-override-reason" className="mb-1.5 block text-sm font-medium">
+                      Reason for override <span className="text-danger">*</span>
                     </label>
                     <Input
                       id="allocation-override-reason"
                       value={allocationReason}
                       onChange={(e) => setAllocationReason(e.target.value)}
-                      placeholder="Why this agency instead of the engine's choice"
-                      className="mt-2"
+                      placeholder="Why this agency instead of the engine's choice?"
                       maxLength={500}
                     />
-                    <p className="text-[11px] text-muted-foreground mt-1">
+                    <p className="mt-1.5 text-xs text-muted-foreground">
                       A manual choice overrides the allocation engine and is recorded in the audit log.
                     </p>
                   </div>
 
-                  <div className="flex gap-2 pt-2">
-                    <Button variant="outline" className="flex-1" onClick={() => setIsDialogOpen(false)}>
+                  <div className="flex flex-col-reverse gap-2.5 border-t border-divider pt-4 sm:flex-row sm:justify-end">
+                    <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
                       Cancel
                     </Button>
-                    <Button 
-                      className="flex-1" 
+                    <Button
                       onClick={() => void handleConfirmAllocation()}
                       disabled={!selectedDCA || !allocationReason.trim() || busyCaseId !== null}
                     >
-                      {selectedDCA ? `Allocate to ${selectedDCA.name}` : "Select a DCA"}
+                      {selectedDCA ? `Allocate to ${selectedDCA.name}` : "Select an agency"}
                     </Button>
                   </div>
                 </div>
@@ -1387,64 +1104,39 @@ export default function HomePage() {
             </DialogContent>
           </Dialog>
 
-          {/* KPI Drill-Down Sheet */}
+          {/* KPI drill-down */}
           <Sheet open={isKPISheetOpen} onOpenChange={setIsKPISheetOpen}>
-            <SheetContent className="sm:max-w-md">
-              <SheetHeader>
-                <SheetTitle className="flex items-center gap-2">
-                  {selectedKPI && (
-                    <>
-                      <selectedKPI.icon className={`h-5 w-5 ${
-                        selectedKPI.importance === "critical" ? "text-rose-600" :
-                        selectedKPI.importance === "warning" ? "text-amber-600" :
-                        selectedKPI.importance === "healthy" ? "text-emerald-600" :
-                        "text-primary"
-                      }`} />
-                      {selectedKPI.title}
-                    </>
-                  )}
-                </SheetTitle>
+            <SheetContent className="w-full sm:max-w-md">
+              <SheetHeader className="px-5 pt-5">
+                <SheetTitle>{selectedKPI?.title}</SheetTitle>
+                {selectedKPI && <SheetDescription>{selectedKPI.tooltip}</SheetDescription>}
               </SheetHeader>
               {selectedKPI && (
-                <div className="mt-6 space-y-6">
-                  {/* KPI Summary */}
-                  <div className={`p-4 rounded-lg ${
-                    selectedKPI.importance === "critical" ? "bg-rose-50 border border-rose-200" :
-                    selectedKPI.importance === "warning" ? "bg-amber-50 border border-amber-200" :
-                    selectedKPI.importance === "healthy" ? "bg-emerald-50 border border-emerald-200" :
-                    "bg-slate-50 border border-slate-200"
-                  }`}>
-                    <p className={`text-3xl font-extrabold ${
-                      selectedKPI.importance === "critical" ? "text-rose-700" :
-                      selectedKPI.importance === "warning" ? "text-amber-700" :
-                      selectedKPI.importance === "healthy" ? "text-emerald-700" :
-                      "text-foreground"
-                    }`}>{selectedKPI.value}</p>
-                    <p className="text-sm text-muted-foreground mt-1">{selectedKPI.tooltip}</p>
-                    {selectedKPI.change && (
-                      <div className="inline-flex items-center gap-1 mt-2 text-sm font-bold text-emerald-600">
-                        {selectedKPI.trend === "up" ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}
-                        {selectedKPI.change} vs last month
-                      </div>
+                <div className="flex flex-col gap-6 overflow-y-auto px-5 pb-6">
+                  <div className="rounded-lg border border-border bg-canvas px-5 py-4">
+                    <p className="font-serif text-[34px] leading-tight tabular-nums">{selectedKPI.value}</p>
+                    {selectedKPI.change ? (
+                      <p className={cn("mt-1 text-[13px]", selectedKPI.trend === "up" ? "text-success" : "text-muted-foreground")}>
+                        {selectedKPI.trend === "up" ? "↑" : "↓"} {selectedKPI.change.replace(/^[+-]/, "")} vs last month
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[13px] text-muted-foreground">{selectedKPI.subtext}</p>
                     )}
                   </div>
 
-                  {/* Breakdown */}
                   <div>
-                    <h4 className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-3">Breakdown</h4>
-                    <div className="space-y-3">
-                      {kpiBreakdowns[selectedKPI.title]?.map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-border/50">
-                          <span className="text-sm font-medium text-foreground">{item.label}</span>
-                          <span className="text-sm font-bold text-foreground">{item.value}</span>
+                    <h3 className="eyebrow mb-2">Breakdown</h3>
+                    <dl className="overflow-hidden rounded-[10px] border border-border bg-panel">
+                      {(kpiBreakdowns[selectedKPI.title] ?? []).map((item, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-3 border-t border-divider px-4 py-3 text-sm first:border-t-0">
+                          <dt>{item.label}</dt>
+                          <dd className="tabular-nums">{item.value}</dd>
                         </div>
                       ))}
-                    </div>
+                    </dl>
                   </div>
 
-                  {/* Action Button */}
-                  <Button 
-                    className="w-full" 
+                  <Button
                     onClick={() => {
                       setIsKPISheetOpen(false);
                       if (selectedKPI.importance === "critical") {
@@ -1456,8 +1148,7 @@ export default function HomePage() {
                       }
                     }}
                   >
-                    View Full Report
-                    <ExternalLink className="h-4 w-4 ml-2" />
+                    View full report <ArrowRight aria-hidden="true" />
                   </Button>
                 </div>
               )}

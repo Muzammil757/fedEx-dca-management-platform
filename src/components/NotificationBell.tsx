@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { Bell, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
+import { cn } from "@/lib/utils";
 import { governanceApi, type NotificationItem } from "@/lib/data/governance-api";
 
 const REFRESH_MS = 60_000;
@@ -34,13 +36,19 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const result = await governanceApi.notifications();
     if (result.ok) {
       setItems(result.data.notifications);
       setUnread(result.data.unread);
+      setError(null);
+    } else {
+      setError(result.error);
     }
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -76,43 +84,63 @@ export function NotificationBell() {
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) load(); }}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications, ${unread} unread`}>
-          <Bell className="h-5 w-5 text-muted-foreground" />
+        <Button
+          variant="outline"
+          size="icon"
+          className="relative border-control-border"
+          aria-label={`Notifications, ${unread} unread`}
+        >
+          <Bell className="size-[18px] text-ink" strokeWidth={1.7} />
           {unread > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-white">
+            <span className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-medium text-white tabular-nums">
               {unread > 99 ? "99+" : unread}
             </span>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 p-0">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+      <PopoverContent align="end" collisionPadding={8} className="w-[min(24rem,calc(100vw-2rem))] p-0">
+        <div className="flex items-center justify-between gap-2 border-b border-divider px-4 py-3">
           <div>
-            <p className="text-sm font-semibold text-foreground">Notifications</p>
+            <p className="font-serif text-lg leading-tight text-ink">Notifications</p>
             <p className="text-xs text-muted-foreground">{unread} unread</p>
           </div>
-          <Button variant="ghost" size="sm" onClick={readAll} disabled={unread === 0} className="gap-1 text-xs">
-            <CheckCheck className="h-3.5 w-3.5" /> Mark all read
+          <Button variant="ghost" size="sm" onClick={readAll} disabled={unread === 0} className="text-xs">
+            <CheckCheck className="size-3.5" /> Mark all read
           </Button>
         </div>
-        {items.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">No notifications yet.</p>
+        {!loaded ? (
+          <LoadingState rows={3} rowClassName="h-12" className="p-4" label="Loading notifications" />
+        ) : error && items.length === 0 ? (
+          <div className="p-4">
+            <ErrorState message={error} onRetry={load} />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="p-4">
+            <EmptyState className="py-8">No notifications yet.</EmptyState>
+          </div>
         ) : (
           <div className="max-h-96 overflow-y-auto">
-            <ul className="divide-y divide-border">
+            <ul className="divide-y divide-divider">
               {items.map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
                     onClick={() => openItem(item)}
-                    className={`flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary ${item.readAt ? "" : "bg-primary/5"}`}
+                    className={cn(
+                      "flex min-h-11 w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-accent",
+                      !item.readAt && "bg-selected"
+                    )}
                   >
-                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.readAt ? "bg-transparent" : "bg-primary"}`} />
-                    <span className="flex-1">
-                      <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    <span
+                      aria-hidden="true"
+                      className={cn("mt-1.5 size-2 shrink-0 rounded-full", item.readAt ? "bg-transparent" : "bg-gold")}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="eyebrow block text-[11px] max-sm:text-xs">
                         {TYPE_LABEL[item.type] ?? item.type} · {timeAgo(item.createdAt)}
                       </span>
-                      <span className="block text-sm text-foreground">{item.message}</span>
+                      <span className="block text-sm text-ink">{item.message}</span>
+                      {!item.readAt && <span className="sr-only">Unread</span>}
                     </span>
                   </button>
                 </li>

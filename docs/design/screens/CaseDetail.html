@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Case DCA-2026-001</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F2E9}
+a{color:#7E5F22}a:hover{color:#5C4416}
+button:focus-visible,a:focus-visible{outline:2px solid #B08A3E;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #14261F; background: #F6F2E9">
+
+<nav aria-label="Main" style="flex: 1 1 232px; max-width: 100%; background: #0F2A22; box-sizing: border-box; padding: 24px 14px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 10px 22px">
+<div style="width: 28px; height: 28px; border: 1.5px solid #B08A3E; border-radius: 7px; display: flex; align-items: center; justify-content: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#B08A3E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18c4-1 7-4 9-8s4-5 7-6"/><path d="M15.5 4h4.5v4.5"/></svg></div>
+<span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 19px; color: #F4EFE3">RecoverIQ</span>
+</div>
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="8">
+<a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; text-decoration: none; font-size: 14px; color: {{n.color}}; background: {{n.bg}}"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: {{n.dot}}"></span>{{n.label}}</a>
+</sc-for>
+</nav>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; align-items: center; gap: 16px; padding: 14px 32px; border-bottom: 1px solid #E6DFCF; background: #FBF8F1; min-height: 40px">
+<nav aria-label="Breadcrumb" style="font-size: 14px; color: #6E6A5E"><a href="Cases.dc.html" style="color: #6E6A5E; text-decoration: none">Cases</a> <span aria-hidden="true">/</span> <span style="color: #14261F">DCA-2026-001</span></nav>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 10px">
+<div aria-hidden="true" style="width: 36px; height: 36px; border-radius: 50%; background: #1B3D32; color: #F4EFE3; font-size: 13px; display: flex; align-items: center; justify-content: center">AU</div>
+<div style="line-height: 1.25"><div style="font-size: 14px; font-weight: 500">Admin User</div><div style="font-size: 12px; color: #6E6A5E">Enterprise Admin</div></div>
+</div>
+</header>
+
+<main style="padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 18px; max-width: 1280px; box-sizing: border-box; width: 100%">
+
+<section style="background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 24px">
+<div style="display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between">
+<div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-family: ui-monospace, monospace; font-size: 14px; color: #1F4D3E">DCA-2026-001</span>
+<span style="padding: 3px 10px; border-radius: 6px; font-size: 12px; border: 1px solid #E0D8C6; color: #3C4A43">Payment plan</span>
+<span style="padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; background: #E6F0EA; color: #1F5A3D">Medium 60</span>
+<span style="font-size: 13px; color: #8A6418">● SLA at risk</span>
+</div>
+<h1 style="margin: 10px 0 4px; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 34px">Rajesh Kumar</h1>
+<p style="margin: 0; font-size: 14px; color: #6E6A5E">rajesh.kumar@example.com · 98765 43210 · Consumer</p>
+</div>
+<dl style="margin: 0; display: grid; grid-template-columns: auto auto; gap: 6px 20px; font-size: 14px; align-content: start">
+<dt style="color: #6E6A5E">Agency</dt><dd style="margin: 0">Partner Collection Agency</dd>
+<dt style="color: #6E6A5E">Agent</dt><dd style="margin: 0">Arjun Mehta</dd>
+<dt style="color: #6E6A5E">Due date</dt><dd style="margin: 0">8 Nov 2026 · 45 days overdue</dd>
+<dt style="color: #6E6A5E">Last contact</dt><dd style="margin: 0">21 Dec 2026, promise to pay</dd>
+</dl>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 22px 0 10px">
+<div style="padding: 14px 16px; border-radius: 10px; background: #F6F2E9"><div style="font-size: 12px; color: #6E6A5E">Overdue</div><div style="font-family: 'Source Serif 4', Georgia, serif; font-size: 26px">₹98,500.00</div></div>
+<div style="padding: 14px 16px; border-radius: 10px; background: #F6F2E9"><div style="font-size: 12px; color: #6E6A5E">Paid</div><div style="font-family: 'Source Serif 4', Georgia, serif; font-size: 26px; color: #1F6B47">₹26,500.00</div></div>
+<div style="padding: 14px 16px; border-radius: 10px; background: #F6F2E9"><div style="font-size: 12px; color: #6E6A5E">Outstanding</div><div style="font-family: 'Source Serif 4', Georgia, serif; font-size: 26px">₹72,000.00</div></div>
+</div>
+<div style="height: 6px; border-radius: 3px; background: #EFE9DC"><div style="height: 6px; width: 27%; border-radius: 3px; background: #1F6B47"></div></div>
+<p style="margin: 8px 0 18px; font-size: 13px; color: #6E6A5E">26.9% of the overdue amount paid</p>
+
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button style="height: 42px; padding: 0 16px; border: 0; border-radius: 8px; background: #0F2A22; color: #F4EFE3; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Record payment</button>
+<button style="height: 42px; padding: 0 16px; border: 1px solid #D8CFBB; border-radius: 8px; background: #FFFDF8; color: #14261F; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Back to negotiation</button>
+<button style="height: 42px; padding: 0 16px; border: 1px solid #D8CFBB; border-radius: 8px; background: #FFFDF8; color: #14261F; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Resolve with reason</button>
+<button style="height: 42px; padding: 0 16px; border: 1px solid #E8C9BF; border-radius: 8px; background: #FFFDF8; color: #7A2819; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Escalate</button>
+</div>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 3 1 520px; min-width: 0; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px">
+<div role="tablist" aria-label="Case activity" style="display: flex; gap: 22px; padding: 0 20px; border-bottom: 1px solid #EFE9DC">
+<button role="tab" aria-selected="true" style="height: 48px; border: 0; border-bottom: 2px solid #B08A3E; background: transparent; font: 500 14px 'IBM Plex Sans', sans-serif; color: #14261F">Timeline</button>
+<button role="tab" aria-selected="false" style="height: 48px; border: 0; background: transparent; font: 14px 'IBM Plex Sans', sans-serif; color: #6E6A5E">Notes 2</button>
+<button role="tab" aria-selected="false" style="height: 48px; border: 0; background: transparent; font: 14px 'IBM Plex Sans', sans-serif; color: #6E6A5E">Contacts 4</button>
+<button role="tab" aria-selected="false" style="height: 48px; border: 0; background: transparent; font: 14px 'IBM Plex Sans', sans-serif; color: #6E6A5E">Payments 2</button>
+</div>
+<ol style="list-style: none; margin: 0; padding: 8px 20px 16px">
+<sc-for list="{{events}}" as="e" hint-placeholder-count="6">
+<li style="display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid #F1ECE1">
+<span aria-hidden="true" style="flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: {{e.dot}}"></span>
+<div style="flex: 1; min-width: 0"><div style="font-size: 14px">{{e.text}}</div><div style="font-size: 12px; color: #6E6A5E; margin-top: 2px">{{e.meta}}</div></div>
+</li>
+</sc-for>
+</ol>
+</section>
+
+<div style="flex: 2 1 340px; display: flex; flex-direction: column; gap: 18px">
+<section style="background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 20px">
+<h2 style="margin: 0 0 12px; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 20px">Recovery outlook</h2>
+<div style="display: flex; align-items: baseline; gap: 10px"><span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 44px; color: #1F6B47">60%</span><span style="font-size: 13px; color: #6E6A5E">chance at least 80% is paid</span></div>
+<div style="height: 6px; border-radius: 3px; background: #EFE9DC; margin: 10px 0 16px"><div style="height: 6px; width: 60%; border-radius: 3px; background: #1F6B47"></div></div>
+<sc-for list="{{factors}}" as="f" hint-placeholder-count="4">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #EFE9DC">
+<div style="min-width: 0"><div style="font-size: 14px">{{f.title}}</div><div style="font-size: 12px; color: #6E6A5E">{{f.detail}}</div></div>
+<span style="flex: none; align-self: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: {{f.bg}}; color: {{f.fg}}">{{f.pts}}</span>
+</div>
+</sc-for>
+</section>
+
+<section style="background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 20px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 20px">Why this agency?</h2><span style="font-size: 12px; color: #6E6A5E">Admin only</span></div>
+<p style="margin: 6px 0 12px; font-size: 13px; color: #3C4A43">Auto-allocated as the best fit on 3 Dec 2026.</p>
+<sc-for list="{{fits}}" as="g" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 0">
+<span style="flex: 1; font-size: 14px; font-weight: {{g.weight}}">{{g.name}}</span>
+<div style="width: 90px; height: 5px; border-radius: 3px; background: #EFE9DC"><div style="height: 5px; border-radius: 3px; width: {{g.w}}; background: {{g.c}}"></div></div>
+<span style="width: 34px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums">{{g.fit}}</span>
+</div>
+</sc-for>
+</section>
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1160}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const navItems = ['Dashboard','Cases','Recovery insights','SLA monitoring','Agencies','Collaboration','Automation','Audit log'];
+    const up = ['#E6F0EA','#1F5A3D'], down = ['#F5E4DF','#7A2819'], flat = ['#EEEBE3','#55524A'];
+    return {
+      nav: navItems.map((l, i) => ({ label: l, color: i === 1 ? '#F4EFE3' : '#9DB5AA', bg: i === 1 ? '#1B3D32' : 'transparent', dot: i === 1 ? '#B08A3E' : 'transparent' })),
+      events: [
+        { text: 'Status changed to Payment plan', meta: 'Arjun Mehta · 21 Dec, 16:10', dot: '#B08A3E' },
+        { text: 'Contact logged: call, promise to pay on 28 Dec', meta: 'Arjun Mehta · 21 Dec, 15:52', dot: '#1F6B47' },
+        { text: 'Payment recorded: ₹16,500.00 by UPI', meta: 'Arjun Mehta · 18 Dec, 11:04', dot: '#1F6B47' },
+        { text: 'Contact logged: call, no answer', meta: 'Arjun Mehta · 16 Dec, 10:20', dot: '#9DB5AA' },
+        { text: 'Assigned to Arjun Mehta', meta: 'Partner Manager · 4 Dec, 09:30', dot: '#9DB5AA' },
+        { text: 'Auto-allocated to Partner Collection Agency (fit 0.81)', meta: 'Engine · 3 Dec, 18:02', dot: '#9DB5AA' }
+      ],
+      factors: [
+        { title: 'Similar past cases', detail: '25k–1L, 31–90 days, medium risk: 41 of 70 recovered', pts: '58%', bg: flat[0], fg: flat[1] },
+        { title: 'Credit score 642', detail: 'Below 650 lowers the chance slightly', pts: '−2 pts', bg: down[0], fg: down[1] },
+        { title: '1 promise to pay in 30 days', detail: 'Logged on 21 Dec', pts: '+12 pts', bg: up[0], fg: up[1] },
+        { title: '1 unanswered contact before it', detail: 'The run of unanswered calls ended', pts: '−8 pts', bg: down[0], fg: down[1] }
+      ],
+      fits: [
+        { name: 'Partner Collection Agency', fit: '0.81', w: '81%', c: '#B08A3E', weight: 500 },
+        { name: 'Northstar Collections', fit: '0.79', w: '79%', c: '#C9B88F', weight: 400 },
+        { name: 'Ridgeview Recovery Partners', fit: '0.69', w: '69%', c: '#C9B88F', weight: 400 }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

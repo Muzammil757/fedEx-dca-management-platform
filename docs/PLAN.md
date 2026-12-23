@@ -298,7 +298,7 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
 - **Audit log:** `GET /api/activity-logs` adds `offset`, an `entityId` filter and a `total` of matching rows. `GET /api/activity-logs/export` (admin) returns the filtered rows as CSV, up to 10,000 (more: 400, narrow the filters); cells starting with = + - @ are prefixed with ' so spreadsheets do not run them; the export is audited.
 - **Login role tab:** `POST /api/auth/login` requires `role`. The password is checked first:
   - Wrong password: 401 "Invalid email or password", whatever the tab.
-  - Right password, wrong role: 403 `role_mismatch` with "This is a DCA Manager account. Switch to the DCA Manager tab to sign in." No session and no cookies are created.
+  - Right password, wrong role: 403 `role_mismatch` with "This is a DCA Manager account. Switch to the DCA manager tab to sign in." (the tab name in sentence case since v0.8.0). No session and no cookies are created.
 - **Toast-only buttons.** Each one is wired to a real endpoint or removed:
   - SLA Monitoring keeps escalate, legal review, resolve, extend SLA, bulk escalate and extend, alert read, refresh and export. It drops reminders, pause SLA, bulk pause and reassign, and call and email.
   - DCA Performance keeps pause/resume, flag, set target, export and print. It drops reallocate, contact, deadline, remove from rotation, assign priority cases, note and share.
@@ -425,15 +425,30 @@ Also in this release:
 
 ### Phase 7: Interface polish — `v0.8.0`
 
-- [ ] Consistent design system on Tailwind and shadcn/ui, light and dark themes
-- [ ] Empty, loading and error states on every page; mobile layout for the DCA portal
+Branch `feat/v0.8-interface`. No behaviour or API changes: `npm run smoke` must still pass.
 
-Design direction chosen: **"Private Bank"**:
-- Deep green `#0F2A22` sidebar
-- Cream `#F6F2E9` background
-- Warm white `#FFFDF8` panels
-- Gold `#B08A3E` accent, used sparingly
-- Serif headings and numbers, sans-serif body text
+- [x] Design tokens (colour, radius, type) in `globals.css` from `docs/design/DESIGN.md`; fonts through `next/font` (Source Serif 4, IBM Plex Sans, IBM Plex Mono for case numbers)
+- [x] Existing shadcn/ui components restyled to the tokens; no new UI libraries
+- [x] App shell (sidebar and header) as in the reference screens; role-based nav unchanged
+- [x] Login page as the Login screen (split layout, "R" monogram, role tabs, mismatch alert); the 80-frame login animation and everything only it used removed
+- [x] Every page restyled: Dashboard, Cases, Case detail, allocation dialog, Recovery Insights, SLA Monitoring, DCA Performance, Collaboration, Automation, Audit Log, notifications
+- [x] Prototype styling removed: saturated blues, gradients, glows, emoji in UI text, decorative badges
+- [x] Loading skeletons, empty states and error states with Retry on every list and chart
+- [x] Mobile layout for the DCA portal (sidebar collapses, tables scroll, touch targets ≥ 44px); admin and manager pages do not overflow at phone width
+- [x] Unused prototype components and the `framer-motion` and `next-themes` packages removed
+- [x] Phone layout (360–430px) on every page for all three roles: no page-level horizontal scroll; KPI tiles in two columns; main lists (Cases, the dashboard priority queue, SLA cases, Agencies, Automation rules, Audit log, notifications) as stacked cards below 640px; secondary toolbar actions in a "More" menu; dialogs and sheets full width with stacked actions; the header bell and account menu stay pinned right and opening a menu, sheet or dialog shifts nothing; page titles and descriptions use the full width. Desktop (≥1024px) unchanged
+- [x] `npm run mobile-check`: Playwright (devDependency, Chromium only) signs in as each role, opens every page it may see plus a case detail and the main dialogs at 390×844, fails on page-level horizontal overflow or when opening the account menu or the bell moves the header or changes the page width, and saves screenshots to the git-ignored `mobile-check/` folder
+
+Design decisions (v0.8.0, 23 Dec 2026):
+- Design direction **"Private Bank"**: deep green `#0F2A22` sidebar, cream `#F6F2E9` canvas, warm white `#FFFDF8` panels, gold `#B08A3E` accent used sparingly (gold text on light backgrounds uses `#7E5F22`), serif headings and figures, sans-serif UI text.
+- **Light theme only.** Dark mode is out of scope.
+- Logo: the rising-arc icon in a gold-outlined square, with "RecoverIQ" in serif.
+- `docs/design/DESIGN.md` is the spec. `docs/design/screens/*.html` are the reference layouts (Login, Dashboard, Cases, Case detail, Allocation dialog). Pages without a screen use the same components.
+- Nav labels in sentence case, as in the screens; "DCA Performance" is labelled "Agencies". Routes are unchanged.
+- The header search field is removed until a real search exists. No search is added in this phase.
+- "Forgot password?" is a text button that shows "Ask your enterprise admin to reset your password." There is no reset flow.
+- Controls with nothing behind them are removed, not restyled: on Collaboration the "Post update" box, "Upload document", the generated shared-documents list (file names made from case numbers, random sizes) and the "Enterprise view / Agency view" switch, which only changed the label of the removed box; on Agencies the recovery-funnel agency selector, which filtered nothing. Nothing replaces them in this phase.
+- Released as `v0.8.0`.
 
 No styling changes before Phase 7; until then the current visual style stays.
 

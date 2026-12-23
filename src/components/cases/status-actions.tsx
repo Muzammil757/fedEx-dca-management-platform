@@ -98,7 +98,9 @@ export function useStatusChange(onChanged: (updated: Case) => void | Promise<voi
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <Label htmlFor="status-reason">Reason *</Label>
+          <Label htmlFor="status-reason">
+            Reason <span className="text-danger">*</span>
+          </Label>
           <Textarea
             id="status-reason"
             rows={3}
@@ -117,7 +119,7 @@ export function useStatusChange(onChanged: (updated: Case) => void | Promise<voi
             disabled={busy || reason.trim() === ""}
             onClick={() => pending && submit(pending.c, pending.to, reason.trim())}
           >
-            {busy ? "Saving..." : pending ? TRANSITION_LABELS[pending.to] : ""}
+            {busy ? "Saving…" : pending ? TRANSITION_LABELS[pending.to] : ""}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -140,15 +142,18 @@ export function StatusActionButtons({
   const transitions = useAllowedTransitions(c);
   const { start, dialog, busy } = useStatusChange(onChanged);
   if (transitions.length === 0) return dialog;
+  // One primary button: the first forward step. Risky steps are danger-outline.
+  const primary = transitions.find((t) => !DESTRUCTIVE.includes(t.to) && t.to !== "closed")?.to;
   return (
     <>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
         {transitions.map((t) => (
           <Button
             key={t.to}
             size={size}
+            className="max-sm:h-auto max-sm:min-h-11 max-sm:px-2 max-sm:whitespace-normal"
             disabled={busy}
-            variant={DESTRUCTIVE.includes(t.to) ? "destructive" : t.to === "closed" ? "outline" : "default"}
+            variant={DESTRUCTIVE.includes(t.to) ? "destructive" : t.to === primary ? "default" : "outline"}
             onClick={() => start(c, t)}
           >
             {TRANSITION_LABELS[t.to]}
@@ -175,7 +180,7 @@ export function StatusSelect({
 
   if (transitions.length === 0) {
     return (
-      <span className={`inline-flex h-7 items-center rounded-md border px-2 text-[9px] font-bold uppercase ${meta.className}`}>
+      <span className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${meta.className}`}>
         {meta.label}
       </span>
     );
@@ -190,18 +195,20 @@ export function StatusSelect({
           if (t) start(c, t);
         }}
       >
-        <SelectTrigger className={`h-7 w-[120px] border-0 text-[9px] font-bold ${meta.className}`}>
+        <SelectTrigger
+          size="sm"
+          aria-label={`Status of ${c.caseNumber}: ${meta.label}. Change status`}
+          className={`h-8 min-w-[132px] gap-1.5 rounded-sm px-2 text-xs font-medium data-[size=sm]:h-8 ${meta.className}`}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={c.status} disabled>
-            <span className="text-[10px] font-bold">{meta.label} (current)</span>
+            <span className="text-[13px]">{meta.label} (current)</span>
           </SelectItem>
           {transitions.map((t) => (
             <SelectItem key={t.to} value={t.to}>
-              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${STATUS_META[t.to].className}`}>
-                {TRANSITION_LABELS[t.to]}
-              </span>
+              <span className={`text-[13px] ${DESTRUCTIVE.includes(t.to) ? "text-danger-fg" : ""}`}>{TRANSITION_LABELS[t.to]}</span>
             </SelectItem>
           ))}
         </SelectContent>

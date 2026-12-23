@@ -1,12 +1,34 @@
 import type { Metadata } from "next";
+import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/auth-context";
 import { AppDataProvider } from "@/lib/data/app-data-context";
 
+const sourceSerif = Source_Serif_4({
+  subsets: ["latin"],
+  weight: ["400", "600"],
+  variable: "--font-source-serif",
+  display: "swap",
+});
+
+const plexSans = IBM_Plex_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-plex-sans",
+  display: "swap",
+});
+
+const plexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-plex-mono",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "DCA Case Management Platform | Enterprise Debt Recovery",
-  description: "Centralized, intelligent debt recovery and governance platform for managing overdue accounts handled by external DCAs",
+  title: "RecoverIQ | DCA management",
+  description: "Allocate overdue accounts to collection agencies, enforce service levels and keep a complete audit trail",
 };
 
 export default function RootLayout({
@@ -15,8 +37,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="antialiased">
+    <html lang="en" className={`${sourceSerif.variable} ${plexSans.variable} ${plexMono.variable}`}>
+      <body>
         <AuthProvider>
           <AppDataProvider>
             {children}

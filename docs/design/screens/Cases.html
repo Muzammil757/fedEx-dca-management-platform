@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cases</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F2E9}
+a{color:#7E5F22}a:hover{color:#5C4416}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #B08A3E;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #14261F; background: #F6F2E9">
+
+<nav aria-label="Main" style="flex: 1 1 232px; max-width: 100%; background: #0F2A22; box-sizing: border-box; padding: 24px 14px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 10px 22px">
+<div style="width: 28px; height: 28px; border: 1.5px solid #B08A3E; border-radius: 7px; display: flex; align-items: center; justify-content: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#B08A3E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18c4-1 7-4 9-8s4-5 7-6"/><path d="M15.5 4h4.5v4.5"/></svg></div>
+<span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 19px; color: #F4EFE3">RecoverIQ</span>
+</div>
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="8">
+<a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; text-decoration: none; font-size: 14px; color: {{n.color}}; background: {{n.bg}}"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: {{n.dot}}"></span>{{n.label}}</a>
+</sc-for>
+</nav>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px 32px; border-bottom: 1px solid #E6DFCF; background: #FBF8F1">
+<div style="flex: 1 1 280px; max-width: 420px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid #E0D8C6; border-radius: 8px; background: #FFFDF8">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6E6A5E" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+<input aria-label="Search" placeholder="Search cases, customers, agencies" style="flex: 1; border: 0; background: transparent; font: 14px 'IBM Plex Sans', sans-serif; color: #14261F; outline: none">
+</div>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 10px">
+<div aria-hidden="true" style="width: 36px; height: 36px; border-radius: 50%; background: #1B3D32; color: #F4EFE3; font-size: 13px; display: flex; align-items: center; justify-content: center">AU</div>
+<div style="line-height: 1.25"><div style="font-size: 14px; font-weight: 500">Admin User</div><div style="font-size: 12px; color: #6E6A5E">Enterprise Admin</div></div>
+</div>
+</header>
+
+<main style="padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 18px; max-width: 1280px; box-sizing: border-box; width: 100%">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div>
+<h1 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 34px">Cases</h1>
+<p style="margin: 4px 0 0; font-size: 14px; color: #6E6A5E">6 open cases, sorted by priority</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button style="height: 42px; padding: 0 16px; border: 1px solid #D8CFBB; border-radius: 8px; background: #FFFDF8; color: #14261F; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Import CSV</button>
+<button style="height: 42px; padding: 0 16px; border: 1px solid #D8CFBB; border-radius: 8px; background: #FFFDF8; color: #14261F; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Auto-allocate selected (1)</button>
+<button style="height: 42px; padding: 0 16px; border: 0; border-radius: 8px; background: #0F2A22; color: #F4EFE3; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Create case</button>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+<div role="tablist" aria-label="Case view" style="display: flex; gap: 4px; padding: 4px; background: #EAE3D3; border-radius: 10px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+<button role="tab" aria-selected="{{t.sel}}" style="min-height: 36px; padding: 0 14px; border: {{t.border}}; border-radius: 7px; background: {{t.bg}}; color: #14261F; font: 500 13px 'IBM Plex Sans', sans-serif; cursor: pointer">{{t.label}} <span style="color: #6E6A5E; font-weight: 400">{{t.n}}</span></button>
+</sc-for>
+</div>
+<label style="margin-left: auto; font-size: 13px; color: #6E6A5E; display: flex; align-items: center; gap: 8px">Agency
+<select style="height: 38px; padding: 0 10px; border: 1px solid #D8CFBB; border-radius: 8px; background: #FFFDF8; font: 14px 'IBM Plex Sans', sans-serif; color: #14261F"><option>All agencies</option></select></label>
+<label style="font-size: 13px; color: #6E6A5E; display: flex; align-items: center; gap: 8px">SLA
+<select style="height: 38px; padding: 0 10px; border: 1px solid #D8CFBB; border-radius: 8px; background: #FFFDF8; font: 14px 'IBM Plex Sans', sans-serif; color: #14261F"><option>Any status</option></select></label>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 999 1 760px; min-width: 0; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px">
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 840px">
+<thead><tr style="text-align: left; color: #6E6A5E; font-size: 12px; letter-spacing: 0.04em">
+<th style="padding: 12px 8px 12px 18px; width: 28px"><input type="checkbox" aria-label="Select all cases"></th>
+<th style="padding: 12px 8px; font-weight: 500">CASE</th><th style="padding: 12px 8px; font-weight: 500">CUSTOMER</th><th style="padding: 12px 8px; font-weight: 500; text-align: right">OUTSTANDING</th><th style="padding: 12px 8px; font-weight: 500">RECOVERY</th><th style="padding: 12px 8px; font-weight: 500; white-space: nowrap">PRIORITY ↓</th><th style="padding: 12px 8px; font-weight: 500">SLA</th><th style="padding: 12px 18px 12px 8px; font-weight: 500">STATUS</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+<tr style="border-top: 1px solid #EFE9DC; background: {{r.rowBg}}">
+<td style="padding: 12px 8px 12px 18px"><input type="checkbox" aria-label="Select {{r.id}}" checked="{{r.checked}}"></td>
+<td style="padding: 12px 8px; white-space: nowrap"><a href="CaseDetail.dc.html" style="font-family: ui-monospace, monospace; font-size: 13px; color: #1F4D3E; text-decoration: none">{{r.id}}</a><div style="font-size: 12px; color: #6E6A5E">{{r.age}}</div></td>
+<td style="padding: 12px 8px; white-space: nowrap">{{r.name}}<div style="font-size: 12px; color: #6E6A5E">{{r.agency}}</div></td>
+<td style="padding: 12px 8px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap">{{r.amount}}</td>
+<td style="padding: 12px 8px"><div style="display: flex; align-items: center; gap: 8px"><div style="width: 40px; height: 5px; border-radius: 3px; background: #EFE9DC"><div style="height: 5px; border-radius: 3px; width: {{r.recW}}; background: {{r.recC}}"></div></div><span style="font-variant-numeric: tabular-nums">{{r.rec}}</span></div></td>
+<td style="padding: 12px 8px; white-space: nowrap"><span style="display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; background: {{r.pbg}}; color: {{r.pfg}}">{{r.prio}}</span></td>
+<td style="padding: 12px 8px; white-space: nowrap"><span style="font-size: 13px; color: {{r.slaC}}">● {{r.sla}}</span></td>
+<td style="padding: 12px 18px 12px 8px; white-space: nowrap"><span style="display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: 12px; border: 1px solid #E0D8C6; color: #3C4A43">{{r.status}}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-top: 1px solid #EFE9DC; font-size: 13px; color: #6E6A5E">
+<span>Showing 1–6 of 6</span>
+<div style="display: flex; gap: 6px"><button disabled style="height: 34px; padding: 0 12px; border: 1px solid #E0D8C6; border-radius: 7px; background: #FFFDF8; color: #8A857A; font: 13px 'IBM Plex Sans', sans-serif">Previous</button><button style="height: 34px; padding: 0 12px; border: 1px solid #E0D8C6; border-radius: 7px; background: #FFFDF8; color: #14261F; font: 13px 'IBM Plex Sans', sans-serif">Next</button></div>
+</div>
+</section>
+
+<aside style="flex: 1 1 270px; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 20px">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<span style="font-family: ui-monospace, monospace; font-size: 13px; color: #1F4D3E">DCA-2026-005</span>
+<span style="padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; background: #F5E4DF; color: #7A2819">Critical 93</span>
+</div>
+<h2 style="margin: 10px 0 2px; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 24px">Vikram Singh</h2>
+<p style="margin: 0 0 16px; font-size: 13px; color: #6E6A5E">Ridgeview Recovery Partners · Contacted</p>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding: 14px 0; border-top: 1px solid #EFE9DC; border-bottom: 1px solid #EFE9DC">
+<div><div style="font-size: 12px; color: #6E6A5E">Outstanding</div><div style="font-family: 'Source Serif 4', Georgia, serif; font-size: 22px">₹1,60,000</div></div>
+<div><div style="font-size: 12px; color: #6E6A5E">Chance of recovery</div><div style="font-family: 'Source Serif 4', Georgia, serif; font-size: 22px">50.0%</div></div>
+<div><div style="font-size: 12px; color: #6E6A5E">Days overdue</div><div style="font-size: 15px">38</div></div>
+<div><div style="font-size: 12px; color: #6E6A5E">SLA</div><div style="font-size: 15px; color: #6E4E10">At risk · 84% used</div></div>
+</div>
+<p style="margin: 14px 0; font-size: 14px; line-height: 1.5; color: #3C4A43">Customer asked to split the balance into two instalments; awaiting approval.</p>
+<div style="display: flex; gap: 10px">
+<a href="CaseDetail.dc.html" style="flex: 1; height: 42px; border-radius: 8px; background: #0F2A22; color: #F4EFE3; font-size: 14px; font-weight: 500; text-decoration: none; display: flex; align-items: center; justify-content: center">Open case</a>
+<a href="Allocate.dc.html" style="flex: 1; height: 42px; border-radius: 8px; border: 1px solid #D8CFBB; color: #14261F; font-size: 14px; font-weight: 500; text-decoration: none; display: flex; align-items: center; justify-content: center">Re-allocate</a>
+</div>
+</aside>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const navItems = ['Dashboard','Cases','Recovery insights','SLA monitoring','Agencies','Collaboration','Automation','Audit log'];
+    const P = { Critical: ['#F5E4DF','#7A2819'], High: ['#F6EBD3','#6E4E10'], Medium: ['#E6F0EA','#1F5A3D'], Low: ['#EEEBE3','#55524A'] };
+    const S = { 'On track': '#1F6B47', 'At risk': '#8A6418', 'Breached': '#9A3324', 'Not started': '#6E6A5E' };
+    const data = [
+      ['DCA-2026-005','Vikram Singh','Ridgeview Recovery','₹1,60,000',50,'Critical 93','At risk','Contacted','38 days overdue'],
+      ['DCA-2026-003','Amit Verma','Partner Collection','₹2,40,000',36,'Critical 90','Breached','Escalated','90 days overdue'],
+      ['DCA-2026-006','Ananya Das','Ridgeview Recovery','₹60,000',76,'High 86','On track','Allocated','15 days overdue'],
+      ['DCA-2026-004','Sneha Reddy','Unassigned','₹45,000',73,'High 71','Not started','Unassigned','12 days overdue'],
+      ['DCA-2026-001','Rajesh Kumar','Partner Collection','₹72,000',60,'Medium 60','At risk','Payment plan','45 days overdue'],
+      ['DCA-2026-002','Priya Sharma','Partner Collection','₹50,000',85,'Low 12','On track','Negotiating','28 days overdue']
+    ];
+    const tabs = [['All open','6'],['Unassigned','1'],['Escalated','1'],['Review','1']];
+    return {
+      nav: navItems.map((l, i) => ({ label: l, color: i === 1 ? '#F4EFE3' : '#9DB5AA', bg: i === 1 ? '#1B3D32' : 'transparent', dot: i === 1 ? '#B08A3E' : 'transparent' })),
+      tabs: tabs.map((t, i) => ({ label: t[0], n: t[1], sel: String(i === 0), bg: i === 0 ? '#FFFDF8' : 'transparent', border: i === 0 ? '1px solid #DCD3BF' : '1px solid transparent' })),
+      rows: data.map((d, i) => { const k = d[5].split(' ')[0]; return { id: d[0], name: d[1], agency: d[2], amount: d[3], rec: d[4].toFixed(1) + '%', recW: d[4] + '%', recC: d[4] >= 70 ? '#1F6B47' : d[4] >= 45 ? '#B08A3E' : '#9A3324', prio: d[5], pbg: P[k][0], pfg: P[k][1], sla: d[6], slaC: S[d[6]], status: d[7], age: d[8], rowBg: i === 0 ? '#FBF6EA' : 'transparent', checked: i === 3 }; })
+    };
+  }
+}
+</script>
+</body>
+</html>
