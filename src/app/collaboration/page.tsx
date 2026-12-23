@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { formatDateTime } from "@/components/cases/case-display";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   MessageSquare,
@@ -106,7 +107,7 @@ export default function CollaborationPage() {
         role: a.action.includes("allocat") ? "DCA Agent" : "Enterprise Recovery",
         organization: "Platform",
         content: a.description || a.action,
-        timestamp: new Date(a.createdAt).toLocaleString(),
+        timestamp: formatDateTime(a.createdAt),
         type: a.action.includes("escalat") ? "escalation" : 
               a.action.includes("note") ? "review" : 
               a.action.includes("alert") || a.action.includes("SLA") ? "alert" : "contact",
@@ -217,7 +218,8 @@ export default function CollaborationPage() {
                 </Panel>
               </div>
 
-              <div className="flex min-w-0 flex-col gap-[22px]">
+              <div className="min-w-0">
+                <div className="flex flex-col gap-[22px] lg:sticky lg:top-[86px]">
                 <Panel title="Participants">
                   {firstLoad ? (
                     <LoadingState rows={3} rowClassName="h-9" label="Loading participants" />
@@ -238,6 +240,7 @@ export default function CollaborationPage() {
                     </ul>
                   )}
                 </Panel>
+                </div>
               </div>
             </div>
           </TabsContent>
