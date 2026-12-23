@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
+import { Bar } from "@/components/shared/status";
 import type { CustomerSegment, DcaAgency } from "@/lib/data/types";
 
 const SEGMENTS: { value: CustomerSegment; label: string }[] = [
@@ -84,11 +84,15 @@ export function AllocationSettings({
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted-foreground">Open cases / case cap</span>
-          <span className="font-semibold">
+          <span className="font-medium tabular-nums">
             {openCases} / {agency.maxActiveCases}
           </span>
         </div>
-        <Progress value={loadPct} className="h-2" aria-label={`${openCases} of ${agency.maxActiveCases} open cases`} />
+        <Bar
+          percent={loadPct}
+          colorClass={openCases >= agency.maxActiveCases ? "bg-danger" : loadPct >= 80 ? "bg-gold" : "bg-success"}
+          label={`${openCases} of ${agency.maxActiveCases} open cases`}
+        />
         <p className="text-xs text-muted-foreground">
           {openCases >= agency.maxActiveCases
             ? "At its cap: auto-allocation skips this agency until cases close."
@@ -113,9 +117,9 @@ export function AllocationSettings({
           </div>
           <div className="space-y-1.5">
             <Label>Specializes in</Label>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap gap-x-4">
               {SEGMENTS.map((s) => (
-                <label key={s.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                <label key={s.value} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm pointer-coarse:min-h-11">
                   <Checkbox checked={segments.includes(s.value)} onCheckedChange={() => toggle(s.value)} />
                   {s.label}
                 </label>
@@ -133,7 +137,7 @@ export function AllocationSettings({
       ) : (
         <p className="text-sm">
           <span className="text-muted-foreground">Specializes in: </span>
-          <span className="font-semibold">
+          <span className="font-medium">
             {agency.specializations.length > 0
               ? SEGMENTS.filter((s) => agency.specializations.includes(s.value))
                   .map((s) => s.label)

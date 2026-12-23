@@ -2,14 +2,10 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -18,12 +14,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
   Select,
   SelectContent,
@@ -54,59 +44,37 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  BarChart3,
-  TrendingUp,
-  TrendingDown,
-  Trophy,
-  Target,
-  Clock,
-  DollarSign,
-  Users,
-  Award,
-  CheckCircle2,
-  AlertTriangle,
-  AlertCircle,
-  Download,
-  Shield,
-  ArrowRight,
-  Star,
-  Info,
-  Zap,
-  XCircle,
-  Search,
-  Filter,
-  MoreVertical,
-  Phone,
-  Mail,
-  Eye,
-  RefreshCw,
-  Pause,
-  Play,
-  FileText,
-  ChevronUp,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  X,
+  ChevronUp,
+  Download,
+  Eye,
   Flag,
-  MessageSquare,
-  Settings,
-  Printer,
-  Copy,
-  Scale,
+  History,
   LayoutGrid,
   LayoutList,
-  Minus,
-  ExternalLink,
-  History,
+  Mail,
+  MoreVertical,
+  Pause,
+  Phone,
+  Play,
+  Printer,
+  RefreshCw,
+  Search,
+  Target,
+  Trophy,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { KpiTile, PageHeader, Panel } from "@/components/shared/page";
+import { Bar, StatusDot, Tag, recoveryColor, type Tone } from "@/components/shared/status";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { useAppData } from "@/lib/data/app-data-context";
 import { governanceApi, type Scorecard } from "@/lib/data/governance-api";
 import { useAuth } from "@/lib/auth/auth-context";
 import { AllocationSettings } from "@/components/agencies/allocation-settings";
 import { isOpenStatus } from "@/lib/workflow/case-workflow";
 import { formatInr, formatPercent, round1 } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 // Types
 interface DCA {
@@ -162,70 +130,61 @@ const initialFunnelStages: FunnelStage[] = [];
 // Priority cases loaded from backend
 const initialPriorityCases: { id: string; debtor: string; amount: number; type: string; priority: string }[] = [];
 
-// Loading Skeleton Component
-function LoadingSkeleton() {
-  return (
-    <DashboardLayout>
-      <div className="space-y-6">
-        <div className="flex justify-between items-center">
-          <Skeleton className="h-8 w-48" />
-          <div className="flex gap-2">
-            <Skeleton className="h-10 w-24" />
-            <Skeleton className="h-10 w-24" />
-          </div>
-        </div>
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-        <Skeleton className="h-20 w-full" />
+// Health of an agency or a funnel stage.
+const IMPORTANCE: Record<DCA["importance"], { tone: Tone; label: string }> = {
+  critical: { tone: "danger", label: "Critical" },
+  warning: { tone: "warning", label: "At risk" },
+  attention: { tone: "neutral", label: "Watch" },
+  healthy: { tone: "success", label: "Healthy" },
+};
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-32 w-full" />
-          ))}
-        </div>
-
-        <Skeleton className="h-12 w-full" />
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Skeleton className="h-96 lg:col-span-2" />
-          <Skeleton className="h-96" />
-        </div>
-      </div>
-    </DashboardLayout>
-  );
+// Text colour that matches the recovery bar colour.
+function recoveryText(rate: number) {
+  if (rate >= 70) return "text-success-fg";
+  if (rate >= 45) return "text-gold-text";
+  return "text-danger-fg";
 }
 
-// Empty State Component
-function EmptyState({ message, onRefresh }: { message: string; onRefresh: () => void }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <div className="rounded-full bg-muted p-4 mb-4">
-        <Users className="h-8 w-8 text-muted-foreground" />
-      </div>
-      <h3 className="text-lg font-semibold mb-2">No DCAs Found</h3>
-      <p className="text-muted-foreground mb-4 max-w-md">{message}</p>
-      <Button onClick={onRefresh} variant="outline">
-        <RefreshCw className="h-4 w-4 mr-2" />
-        Refresh Data
-      </Button>
-    </div>
-  );
+function slaTone(rate: number): Tone {
+  if (rate >= 90) return "success";
+  if (rate >= 85) return "warning";
+  return "danger";
 }
+
+function efficiencyTone(score: number): Tone {
+  if (score >= 85) return "success";
+  if (score >= 75) return "neutral";
+  if (score >= 65) return "warning";
+  return "danger";
+}
+
+const TREND_BAR: Record<DCA["trend"], string> = {
+  up: "bg-success",
+  down: "bg-danger",
+  stable: "bg-neutral",
+};
 
 // Monthly recovery rate from the agency's scorecard (months with a value).
-function Sparkline({ data, color = "text-primary" }: { data: number[]; color?: string }) {
+function Sparkline({ data, trend, className }: { data: number[]; trend: DCA["trend"]; className?: string }) {
   if (data.length < 2) {
-    return <span className="text-[10px] text-muted-foreground">Not enough history yet</span>;
+    return <span className="text-xs text-muted-foreground">Not enough history yet</span>;
   }
   const max = Math.max(...data);
   const min = Math.min(...data);
   const range = max - min || 1;
 
   return (
-    <div className="flex items-end gap-0.5 h-6">
+    <div
+      className={cn("flex h-6 items-end gap-0.5", className)}
+      role="img"
+      aria-label={`Monthly recovery rate, ${data.length} months, trend ${trend}`}
+    >
       {data.map((value, i) => (
         <div
           key={i}
-          className={`w-1 rounded-sm ${color.replace("text-", "bg-")}`}
+          className={cn("w-1 rounded-sm", TREND_BAR[trend])}
           style={{ height: `${((value - min) / range) * 100}%`, minHeight: "4px" }}
         />
       ))}
@@ -233,64 +192,48 @@ function Sparkline({ data, color = "text-primary" }: { data: number[]; color?: s
   );
 }
 
-// Helper Functions
-function getImportanceStyles(importance: string) {
-  switch (importance) {
-    case "critical":
-      return {
-        row: "bg-rose-50/50 border-l-4 border-l-rose-500",
-        badge: "bg-rose-100 text-rose-700 border-rose-200",
-        indicator: "🔴",
-      };
-    case "warning":
-      return {
-        row: "bg-amber-50/30 border-l-4 border-l-amber-500",
-        badge: "bg-amber-100 text-amber-700 border-amber-200",
-        indicator: "🟠",
-      };
-    case "attention":
-      return {
-        row: "bg-blue-50/20 border-l-2 border-l-blue-400",
-        badge: "bg-blue-100 text-blue-700 border-blue-200",
-        indicator: "🔵",
-      };
-    case "healthy":
-      return {
-        row: "bg-emerald-50/10 border-l-2 border-l-emerald-400",
-        badge: "bg-emerald-100 text-emerald-700 border-emerald-200",
-        indicator: "🟢",
-      };
-    default:
-      return {
-        row: "bg-white",
-        badge: "bg-slate-100 text-slate-600 border-slate-200",
-        indicator: "⚪",
-      };
-  }
+// Initial of the agency in a quiet square.
+function AgencyMark({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-9 shrink-0 items-center justify-center rounded-md border border-divider bg-canvas font-serif text-[15px] text-ink",
+        className
+      )}
+    >
+      {name.charAt(0)}
+    </span>
+  );
 }
 
-function getRecoveryColor(rate: number) {
-  if (rate >= 80) return { bg: "bg-emerald-500", text: "text-emerald-600" };
-  if (rate >= 75) return { bg: "bg-blue-500", text: "text-blue-600" };
-  if (rate >= 70) return { bg: "bg-amber-500", text: "text-amber-600" };
-  return { bg: "bg-rose-500", text: "text-rose-600" };
-}
-
-function getSlaColor(rate: number) {
-  if (rate >= 90) return { icon: CheckCircle2, color: "text-emerald-600" };
-  if (rate >= 85) return { icon: AlertTriangle, color: "text-amber-600" };
-  return { icon: XCircle, color: "text-rose-600" };
+// Page-shaped skeleton for the first load.
+function LoadingSkeleton() {
+  return (
+    <div className="flex flex-col gap-[22px]" aria-busy="true">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3.5">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-[122px] animate-pulse rounded-lg bg-divider" />
+        ))}
+      </div>
+      <div className="h-[42px] animate-pulse rounded-md bg-divider" />
+      <div className="grid grid-cols-1 gap-[22px] lg:grid-cols-3">
+        <div className="h-96 animate-pulse rounded-lg bg-divider lg:col-span-2" />
+        <div className="h-96 animate-pulse rounded-lg bg-divider" />
+      </div>
+      <span className="sr-only">Loading agencies</span>
+    </div>
+  );
 }
 
 export default function DCAPerformancePage() {
   // Backend data integration
-  const { data, isLoading: isDataLoading, refresh: refreshData } = useAppData();
+  const { data, isLoading: isDataLoading, error: dataError, refresh: refreshData } = useAppData();
   // Managing agencies (reallocating, targets, pausing, flagging, deadlines)
   // is an enterprise-admin action; DCA managers see their own figures only.
   const { isAdmin } = useAuth();
 
   // Loading State
-  const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
@@ -343,9 +286,13 @@ export default function DCAPerformancePage() {
   // Scorecards (GET /api/dca-agencies/scorecards): admin, every agency;
   // DCA manager, its own.
   const [scorecards, setScorecards] = useState<Scorecard[]>([]);
+  const [scorecardsError, setScorecardsError] = useState<string | null>(null);
   const loadScorecards = useCallback(async () => {
     const result = await governanceApi.scorecards();
-    if (result.ok) setScorecards(result.data.scorecards);
+    if (result.ok) {
+      setScorecards(result.data.scorecards);
+      setScorecardsError(null);
+    } else setScorecardsError(result.error);
   }, []);
   useEffect(() => {
     loadScorecards();
@@ -425,12 +372,6 @@ export default function DCAPerformancePage() {
   const [compareDCAs, setCompareDCAs] = useState<string[]>([]);
   const [selectedFunnelStage, setSelectedFunnelStage] = useState<FunnelStage | null>(null);
   const [funnelDcaFilter, setFunnelDcaFilter] = useState<string>("all");
-
-  // Simulate loading
-  useEffect(() => {
-    const timer = setTimeout(() => setIsLoading(false), 1000);
-    return () => clearTimeout(timer);
-  }, []);
 
   // Auto-refresh effect
   useEffect(() => {
@@ -650,537 +591,391 @@ export default function DCAPerformancePage() {
     return Math.round(dca.recoveryRate * recoveryWeight + dca.slaCompliance * slaWeight + speedScore * speedWeight);
   };
 
-  if (isLoading) {
-    return <LoadingSkeleton />;
-  }
+  // First load (no data yet) shows skeletons; a failed first load shows Retry.
+  const firstLoad = !data && isDataLoading;
+  const loadFailed = !data && !isDataLoading && Boolean(dataError);
+  const hasFilters = tierFilter !== "all" || statusFilter !== "all" || specializationFilter !== "all" || searchQuery !== "";
+  const belowTarget = stats.warningCount + stats.criticalCount;
+  const totalActive = dcas.reduce((sum, d) => sum + d.activeCases, 0);
+  const byRecovery = [...dcas].sort((a, b) => b.recoveryRate - a.recoveryRate);
+  const bestCommercial = getBestForType("commercial");
+  const bestConsumer = getBestForType("consumer");
+
+  const sortHead = (field: keyof DCA, label: string, align: "left" | "center" = "left") => (
+    <TableHead
+      className={align === "center" ? "text-center" : undefined}
+      aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : undefined}
+    >
+      <button
+        type="button"
+        className="eyebrow inline-flex min-h-8 items-center gap-1 hover:text-ink"
+        onClick={() => handleSort(field)}
+      >
+        {label}
+        {sortField === field &&
+          (sortDirection === "asc" ? <ChevronUp className="size-3.5" aria-hidden="true" /> : <ChevronDown className="size-3.5" aria-hidden="true" />)}
+      </button>
+    </TableHead>
+  );
+
+  const filterChip = (label: string, onClear: () => void) => (
+    <button
+      type="button"
+      onClick={onClear}
+      className="inline-flex min-h-8 items-center gap-1 rounded-sm border border-control-border bg-panel px-2 text-xs text-ink hover:bg-accent"
+    >
+      {label}
+      <X className="size-3" aria-label="Remove filter" />
+    </button>
+  );
+
+  const statusTags = (dca: DCA) => (
+    <>
+      {dca.status === "paused" && <Tag tone="neutral">Paused</Tag>}
+      {dca.status === "flagged" && <Tag tone="danger">Flagged</Tag>}
+    </>
+  );
+
+  const tiles = [
+    { key: "dcas", label: "Agencies", value: String(stats.totalDCAs), note: `${stats.activeDCAs} active` },
+    { key: "recovery", label: "Average recovery rate", value: formatPercent(stats.avgRecoveryRate), note: `${stats.topPerformers} at 80% or more` },
+    { key: "recovered", label: "Total recovered", value: formatInr(stats.totalRecovered), note: "Across all agencies" },
+    {
+      key: "sla",
+      label: "Average SLA compliance",
+      value: formatPercent(stats.avgSLA),
+      note: belowTarget > 0 ? `${belowTarget} agencies below target` : "No agency below target",
+      tone: belowTarget > 0 ? ("negative" as const) : undefined,
+    },
+  ];
+
+  const drillTitle: Record<string, string> = {
+    dcas: "Agency breakdown",
+    recovery: "Recovery rate by agency",
+    recovered: "Amount recovered by agency",
+    sla: "SLA compliance by agency",
+  };
 
   return (
-    <TooltipProvider>
-      <DashboardLayout>
-        <div className="space-y-6">
-          {/* Header Section */}
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-                <BarChart3 className="h-6 w-6 text-primary" />
-                DCA Performance
-              </h1>
-              <p className="text-sm text-muted-foreground font-medium">
-                Comparative analysis • Last updated: {lastRefresh.toLocaleTimeString()}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAutoRefresh(!autoRefresh)}
-                className={autoRefresh ? "bg-green-500/10 border-green-500" : ""}
-              >
-                {autoRefresh ? <Pause className="h-4 w-4 mr-2" /> : <Play className="h-4 w-4 mr-2" />}
-                Auto-Refresh
+    <DashboardLayout>
+      <div className="flex flex-col gap-[22px]">
+        <PageHeader
+          eyebrow="Agency performance"
+          title="Agencies"
+          description={`Comparative analysis · updated ${lastRefresh.toLocaleTimeString()}`}
+          actions={
+            <>
+              <Button variant="outline" onClick={() => setAutoRefresh(!autoRefresh)} aria-pressed={autoRefresh}>
+                {autoRefresh ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                {autoRefresh ? "Auto-refresh on" : "Auto-refresh"}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRefresh}
-                disabled={isRefreshing}
-              >
-                <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
+              <Button variant="outline" onClick={handleRefresh} disabled={isRefreshing}>
+                <RefreshCw className={cn(isRefreshing && "animate-spin")} aria-hidden="true" />
                 Refresh
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowLeaderboardSheet(true)}
-              >
-                <Trophy className="h-4 w-4 mr-2" />
+              <Button variant="outline" onClick={() => setShowLeaderboardSheet(true)}>
+                <Trophy aria-hidden="true" />
                 Leaderboard
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowHistorySheet(true)}
-              >
-                <History className="h-4 w-4 mr-2" />
+              <Button variant="outline" onClick={() => setShowHistorySheet(true)}>
+                <History aria-hidden="true" />
                 History
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowExportDialog(true)}
-              >
-                <Download className="h-4 w-4 mr-2" />
+              <Button variant="outline" onClick={() => setShowExportDialog(true)}>
+                <Download aria-hidden="true" />
                 Export
               </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={handlePrint}
-              >
-                <Printer className="h-4 w-4" />
+              <Button variant="outline" size="icon" onClick={handlePrint} aria-label="Print">
+                <Printer aria-hidden="true" />
               </Button>
-            </div>
-          </div>
+            </>
+          }
+        />
 
-          {/* Quick Stats Bar */}
-          <div className="flex gap-4 overflow-x-auto pb-2 bg-muted/30 rounded-lg p-3">
-            <div className="flex items-center gap-2 px-3 py-1 bg-background rounded-md">
-              <Users className="h-4 w-4 text-primary" />
-              <span className="text-sm font-medium">{stats.activeDCAs} Active DCAs</span>
+        {loadFailed && (
+          <ErrorState message={`Agency figures could not be loaded. ${dataError}`} onRetry={() => refreshData()} />
+        )}
+
+        {firstLoad ? (
+          <LoadingSkeleton />
+        ) : !loadFailed && (
+          <>
+            {/* Key figures: click for the breakdown */}
+            <section aria-label="Key figures" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3.5">
+              {tiles.map((tile) => (
+                <button
+                  key={tile.key}
+                  type="button"
+                  onClick={() => setShowCardDrillDown(tile.key)}
+                  className="rounded-lg text-left [&>div]:h-full [&>div]:transition-colors hover:[&>div]:border-gold"
+                >
+                  <KpiTile label={tile.label} value={tile.value} note={tile.note} tone={tile.tone} />
+                </button>
+              ))}
+            </section>
+
+            {/* Filters */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative min-w-[220px] flex-[1_1_260px]">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  placeholder="Search agencies by name or email"
+                  aria-label="Search agencies"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+              <Select value={tierFilter} onValueChange={setTierFilter}>
+                <SelectTrigger className="w-[190px]" aria-label="Performance">
+                  <SelectValue placeholder="Performance" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All tiers</SelectItem>
+                  <SelectItem value="top">Top performers (80% or more)</SelectItem>
+                  <SelectItem value="average">Average (70–79%)</SelectItem>
+                  <SelectItem value="underperformer">Underperformers (below 70%)</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-[140px]" aria-label="Status">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All statuses</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="paused">Paused</SelectItem>
+                  <SelectItem value="flagged">Flagged</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={specializationFilter} onValueChange={setSpecializationFilter}>
+                <SelectTrigger className="w-[150px]" aria-label="Case type">
+                  <SelectValue placeholder="Case type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All case types</SelectItem>
+                  <SelectItem value="commercial">Commercial</SelectItem>
+                  <SelectItem value="consumer">Consumer</SelectItem>
+                  <SelectItem value="both">Both</SelectItem>
+                </SelectContent>
+              </Select>
+              <div className="flex items-center rounded-md bg-segment p-1" role="group" aria-label="View">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn("size-9", viewMode === "table" && "bg-panel")}
+                  onClick={() => setViewMode("table")}
+                  aria-pressed={viewMode === "table"}
+                  aria-label="Table view"
+                >
+                  <LayoutList aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn("size-9", viewMode === "grid" && "bg-panel")}
+                  onClick={() => setViewMode("grid")}
+                  aria-pressed={viewMode === "grid"}
+                  aria-label="Card view"
+                >
+                  <LayoutGrid aria-hidden="true" />
+                </Button>
+              </div>
+              <Button variant="outline" onClick={() => setCompactMode(!compactMode)} aria-pressed={compactMode}>
+                Compact
+              </Button>
+              {hasFilters && (
+                <Button variant="ghost" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              )}
             </div>
-            <div className="flex items-center gap-2 px-3 py-1 bg-background rounded-md">
-              <Target className="h-4 w-4 text-primary" />
-              <span className="text-sm font-medium">{formatPercent(stats.avgRecoveryRate)} Avg Recovery</span>
-            </div>
-            <div className="flex items-center gap-2 px-3 py-1 bg-background rounded-md">
-              <DollarSign className="h-4 w-4 text-emerald-500" />
-              <span className="text-sm font-medium">{formatInr(stats.totalRecovered)} Recovered</span>
-            </div>
-            <div className="flex items-center gap-2 px-3 py-1 bg-background rounded-md">
-              <CheckCircle2 className="h-4 w-4 text-blue-500" />
-              <span className="text-sm font-medium">{formatPercent(stats.avgSLA)} SLA</span>
-            </div>
-            {stats.criticalCount > 0 && (
-              <div className="flex items-center gap-2 px-3 py-1 bg-red-100 rounded-md">
-                <AlertCircle className="h-4 w-4 text-red-500" />
-                <span className="text-sm font-medium text-red-700">{stats.criticalCount} Critical</span>
+
+            {hasFilters && (
+              <div className="-mt-2 flex flex-wrap gap-2">
+                {searchQuery && filterChip(`Search: ${searchQuery}`, () => setSearchQuery(""))}
+                {tierFilter !== "all" && filterChip(`Tier: ${tierFilter}`, () => setTierFilter("all"))}
+                {statusFilter !== "all" && filterChip(`Status: ${statusFilter}`, () => setStatusFilter("all"))}
+                {specializationFilter !== "all" && filterChip(`Type: ${specializationFilter}`, () => setSpecializationFilter("all"))}
               </div>
             )}
-          </div>
 
-          {/* Performance Overview Cards with Drill-Down */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card 
-              className="bg-white border-border hover:shadow-md transition-all cursor-pointer"
-              onClick={() => setShowCardDrillDown("dcas")}
-            >
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                    <Users className="h-5 w-5" />
-                  </div>
-                </div>
-                <p className="text-2xl font-extrabold text-foreground">{stats.totalDCAs}</p>
-                <p className="text-[10px] font-bold text-muted-foreground uppercase">Total DCAs Active</p>
-              </CardContent>
-            </Card>
-
-            <Card 
-              className="bg-white border-border hover:shadow-md transition-all cursor-pointer"
-              onClick={() => setShowCardDrillDown("recovery")}
-            >
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                    <Target className="h-5 w-5" />
-                  </div>
-                </div>
-                <p className="text-2xl font-extrabold text-foreground">{formatPercent(stats.avgRecoveryRate)}</p>
-                <p className="text-[10px] font-bold text-muted-foreground uppercase">Avg Recovery Rate</p>
-              </CardContent>
-            </Card>
-
-            <Card 
-              className="border-l-4 border-l-emerald-500 bg-emerald-50/30 hover:shadow-md transition-all cursor-pointer"
-              onClick={() => setShowCardDrillDown("recovered")}
-            >
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
-                    <DollarSign className="h-5 w-5" />
-                  </div>
-                </div>
-                <p className="text-2xl font-extrabold text-emerald-700">{formatInr(stats.totalRecovered)}</p>
-                <p className="text-[10px] font-bold text-muted-foreground uppercase">Total Recovered</p>
-              </CardContent>
-            </Card>
-
-            <Card 
-              className={`hover:shadow-md transition-all cursor-pointer ${
-                stats.warningCount + stats.criticalCount > 0 
-                  ? "border-l-4 border-l-amber-500 bg-amber-50/30" 
-                  : "bg-white border-border"
-              }`}
-              onClick={() => setShowCardDrillDown("sla")}
-            >
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                    stats.warningCount + stats.criticalCount > 0 
-                      ? "bg-amber-100 text-amber-600" 
-                      : "bg-slate-100 text-slate-600"
-                  }`}>
-                    <Clock className="h-5 w-5" />
-                  </div>
-                  {(stats.warningCount + stats.criticalCount) > 0 && (
-                    <Badge className="bg-amber-100 text-amber-700 text-[10px] font-bold">
-                      {stats.warningCount + stats.criticalCount} Below Target
-                    </Badge>
+            {/* Bulk actions */}
+            {selectedDCAs.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-rec-border bg-rec-bg px-[18px] py-3 text-sm text-rec-fg">
+                <span className="font-medium">
+                  {selectedDCAs.length} agency(s) selected
+                  {(selectedDCAs.length < 2 || selectedDCAs.length > 3) && (
+                    <span className="font-normal"> · select 2 or 3 to compare</span>
                   )}
-                </div>
-                <p className={`text-2xl font-extrabold ${
-                  stats.warningCount + stats.criticalCount > 0 ? "text-amber-700" : "text-foreground"
-                }`}>{formatPercent(stats.avgSLA)}</p>
-                <p className="text-[10px] font-bold text-muted-foreground uppercase">Avg SLA Compliance</p>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Filters and Search */}
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex flex-col lg:flex-row gap-4">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search DCAs by name or email..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-10"
-                  />
-                </div>
+                </span>
                 <div className="flex flex-wrap gap-2">
-                  <Select value={tierFilter} onValueChange={setTierFilter}>
-                    <SelectTrigger className="w-[150px]">
-                      <SelectValue placeholder="Performance" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Tiers</SelectItem>
-                      <SelectItem value="top">Top Performers (≥80%)</SelectItem>
-                      <SelectItem value="average">Average (70-79%)</SelectItem>
-                      <SelectItem value="underperformer">Underperformers (&lt;70%)</SelectItem>
-                    </SelectContent>
-                  </Select>
-
-                  <Select value={statusFilter} onValueChange={setStatusFilter}>
-                    <SelectTrigger className="w-[130px]">
-                      <SelectValue placeholder="Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Status</SelectItem>
-                      <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="paused">Paused</SelectItem>
-                      <SelectItem value="flagged">Flagged</SelectItem>
-                    </SelectContent>
-                  </Select>
-
-                  <Select value={specializationFilter} onValueChange={setSpecializationFilter}>
-                    <SelectTrigger className="w-[140px]">
-                      <SelectValue placeholder="Type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Types</SelectItem>
-                      <SelectItem value="commercial">Commercial</SelectItem>
-                      <SelectItem value="consumer">Consumer</SelectItem>
-                      <SelectItem value="both">Both</SelectItem>
-                    </SelectContent>
-                  </Select>
-
-                  <div className="flex items-center gap-1 border rounded-md">
-                    <Button
-                      variant={viewMode === "table" ? "secondary" : "ghost"}
-                      size="icon"
-                      className="h-9 w-9"
-                      onClick={() => setViewMode("table")}
-                    >
-                      <LayoutList className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant={viewMode === "grid" ? "secondary" : "ghost"}
-                      size="icon"
-                      className="h-9 w-9"
-                      onClick={() => setViewMode("grid")}
-                    >
-                      <LayoutGrid className="h-4 w-4" />
-                    </Button>
-                  </div>
-
                   <Button
-                    variant={compactMode ? "secondary" : "outline"}
+                    variant="outline"
                     size="sm"
-                    onClick={() => setCompactMode(!compactMode)}
+                    onClick={() => {
+                      setCompareDCAs(selectedDCAs.slice(0, 3));
+                      setShowCompareDialog(true);
+                    }}
+                    disabled={selectedDCAs.length < 2 || selectedDCAs.length > 3}
                   >
-                    <Minus className="h-4 w-4 mr-1" />
-                    Compact
+                    Compare
                   </Button>
-
-                  <Button variant="outline" size="icon" onClick={clearFilters}>
-                    <X className="h-4 w-4" />
+                  <Button variant="outline" size="sm" onClick={() => setShowExportDialog(true)}>
+                    Export selected
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => { setSelectedDCAs([]); setSelectAll(false); }}>
+                    Clear selection
                   </Button>
                 </div>
               </div>
+            )}
 
-              {/* Active Filters */}
-              {(tierFilter !== "all" || statusFilter !== "all" || specializationFilter !== "all" || searchQuery) && (
-                <div className="flex flex-wrap gap-2 mt-4">
-                  {searchQuery && (
-                    <Badge variant="secondary" className="gap-1">
-                      Search: {searchQuery}
-                      <X className="h-3 w-3 cursor-pointer" onClick={() => setSearchQuery("")} />
-                    </Badge>
-                  )}
-                  {tierFilter !== "all" && (
-                    <Badge variant="secondary" className="gap-1">
-                      Tier: {tierFilter}
-                      <X className="h-3 w-3 cursor-pointer" onClick={() => setTierFilter("all")} />
-                    </Badge>
-                  )}
-                  {statusFilter !== "all" && (
-                    <Badge variant="secondary" className="gap-1">
-                      Status: {statusFilter}
-                      <X className="h-3 w-3 cursor-pointer" onClick={() => setStatusFilter("all")} />
-                    </Badge>
-                  )}
-                  {specializationFilter !== "all" && (
-                    <Badge variant="secondary" className="gap-1">
-                      Type: {specializationFilter}
-                      <X className="h-3 w-3 cursor-pointer" onClick={() => setSpecializationFilter("all")} />
-                    </Badge>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Bulk Actions Bar */}
-          {selectedDCAs.length > 0 && (
-            <Card className="bg-primary/5 border-primary/20">
-              <CardContent className="py-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Checkbox checked={selectAll} onCheckedChange={handleSelectAll} />
-                    <span className="font-medium">{selectedDCAs.length} DCA(s) selected</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setCompareDCAs(selectedDCAs.slice(0, 3));
-                        setShowCompareDialog(true);
-                      }}
-                      disabled={selectedDCAs.length < 2 || selectedDCAs.length > 3}
-                    >
-                      <Scale className="h-4 w-4 mr-2" />
-                      Compare
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setShowExportDialog(true)}>
-                      <Download className="h-4 w-4 mr-2" />
-                      Export Selected
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => { setSelectedDCAs([]); setSelectAll(false); }}>
-                      Clear Selection
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Agency Performance Matrix */}
-            <Card className="lg:col-span-2 bg-white border-border shadow-sm overflow-hidden">
-              <CardHeader className="pb-4 border-b border-border/50 bg-slate-50/50">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg font-bold flex items-center gap-2">
-                    <Shield className="h-5 w-5 text-primary" />
-                    Agency Performance Matrix
-                    {stats.criticalCount > 0 && (
-                      <Badge className="bg-rose-100 text-rose-700 border-rose-200 text-[10px] font-bold ml-2">
-                        {stats.criticalCount} Critical
-                      </Badge>
-                    )}
-                  </CardTitle>
-                  <Badge variant="outline" className="bg-primary/5 text-primary border-primary/20 font-bold">
-                    Last 30 Days
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="p-0">
+            <div className="grid grid-cols-1 gap-[22px] lg:grid-cols-3">
+              {/* Agency performance matrix */}
+              <Panel
+                className="lg:col-span-2"
+                title="Agency performance matrix"
+                description="Last 30 days"
+                action={stats.criticalCount > 0 ? <Tag tone="danger">{stats.criticalCount} critical</Tag> : undefined}
+                divided
+              >
                 {paginatedDCAs.length === 0 ? (
-                  <EmptyState
-                    message="No DCAs match your current filters. Try adjusting your search criteria."
-                    onRefresh={clearFilters}
-                  />
+                  <div className="p-5">
+                    <EmptyState
+                      action={
+                        hasFilters ? (
+                          <Button variant="outline" onClick={clearFilters}>
+                            Clear filters
+                          </Button>
+                        ) : undefined
+                      }
+                    >
+                      {hasFilters ? "No agencies match these filters." : "No agencies yet."}
+                    </EmptyState>
+                  </div>
                 ) : viewMode === "table" ? (
                   <>
-                    <Table>
-                      <TableHeader className="bg-slate-50">
-                        <TableRow className="border-border hover:bg-transparent">
-                          <TableHead className="w-10">
-                            <Checkbox checked={selectAll} onCheckedChange={handleSelectAll} />
+                    <Table className="min-w-[760px]">
+                      <TableHeader>
+                        <TableRow className="hover:bg-transparent">
+                          <TableHead className="w-10 pl-5">
+                            <Checkbox checked={selectAll} onCheckedChange={handleSelectAll} aria-label="Select all on this page" />
                           </TableHead>
-                          <TableHead className="text-muted-foreground font-extrabold text-[10px] uppercase py-4 w-12">
-                            Status
-                          </TableHead>
-                          <TableHead 
-                            className="text-muted-foreground font-extrabold text-[10px] uppercase py-4 cursor-pointer hover:bg-slate-100"
-                            onClick={() => handleSort("name")}
-                          >
-                            <div className="flex items-center gap-1">
-                              Agency
-                              {sortField === "name" && (sortDirection === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                            </div>
-                          </TableHead>
-                          <TableHead 
-                            className="text-muted-foreground font-extrabold text-[10px] uppercase py-4 text-center cursor-pointer hover:bg-slate-100"
-                            onClick={() => handleSort("recoveryRate")}
-                          >
-                            <div className="flex items-center justify-center gap-1">
-                              Recovery
-                              {sortField === "recoveryRate" && (sortDirection === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                            </div>
-                          </TableHead>
-                          <TableHead className="text-muted-foreground font-extrabold text-[10px] uppercase py-4 text-center">
-                            SLA
-                          </TableHead>
-                          <TableHead className="text-muted-foreground font-extrabold text-[10px] uppercase py-4 text-center">
-                            Efficiency
-                          </TableHead>
-                          <TableHead className="text-muted-foreground font-extrabold text-[10px] uppercase py-4 text-center">
-                            Trend
-                          </TableHead>
-                          <TableHead className="text-muted-foreground font-extrabold text-[10px] uppercase py-4 text-right">
-                            Actions
-                          </TableHead>
+                          {sortHead("name", "Agency")}
+                          {sortHead("recoveryRate", "Recovery", "center")}
+                          <TableHead className="text-center">SLA</TableHead>
+                          <TableHead className="text-center">Efficiency</TableHead>
+                          <TableHead className="text-center">Trend</TableHead>
+                          <TableHead className="pr-5 text-right"><span className="sr-only">Actions</span></TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {paginatedDCAs.map((dca, idx) => {
-                          const styles = getImportanceStyles(dca.importance);
-                          const recoveryColor = getRecoveryColor(dca.recoveryRate);
-                          const slaStatus = getSlaColor(dca.slaCompliance);
-                          const SlaIcon = slaStatus.icon;
+                        {paginatedDCAs.map((dca) => {
+                          const health = IMPORTANCE[dca.importance];
                           const efficiencyScore = getEfficiencyScore(dca);
+                          const pad = compactMode ? "py-2" : "py-3.5";
 
                           return (
-                            <TableRow 
-                              key={dca.id} 
-                              className={`border-border hover:bg-slate-50/50 transition-colors ${styles.row} ${
-                                selectedDCAs.includes(dca.id) ? "bg-primary/5" : ""
-                              } ${compactMode ? "h-12" : ""}`}
+                            <TableRow
+                              key={dca.id}
+                              data-state={selectedDCAs.includes(dca.id) ? "selected" : undefined}
                             >
-                              <TableCell className={compactMode ? "py-2" : "py-4"}>
+                              <TableCell className={cn("pl-5", pad)}>
                                 <Checkbox
                                   checked={selectedDCAs.includes(dca.id)}
                                   onCheckedChange={() => handleSelectDCA(dca.id)}
+                                  aria-label={`Select ${dca.name}`}
                                 />
                               </TableCell>
-                              <TableCell className={compactMode ? "py-2" : "py-4"}>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-lg">{styles.indicator}</span>
-                                  {dca.rank === 1 && <Trophy className="h-4 w-4 text-amber-500" />}
-                                  {dca.status === "paused" && <Pause className="h-3 w-3 text-muted-foreground" />}
-                                  {dca.status === "flagged" && <Flag className="h-3 w-3 text-red-500" />}
-                                </div>
-                              </TableCell>
-                              <TableCell className={compactMode ? "py-2" : "py-4"}>
+                              <TableCell className={pad}>
                                 <button
-                                  className="flex items-center gap-3 hover:opacity-80 transition-opacity"
+                                  type="button"
+                                  className="flex min-h-9 items-center gap-3 text-left"
                                   onClick={() => handleViewDetails(dca)}
                                 >
-                                  <div className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-bold border ${
-                                    dca.importance === "critical" 
-                                      ? "bg-rose-100 text-rose-700 border-rose-200" 
-                                      : dca.importance === "warning"
-                                        ? "bg-amber-100 text-amber-700 border-amber-200"
-                                        : "bg-primary/10 text-primary border-primary/10"
-                                  }`}>
-                                    {dca.name.charAt(0)}
-                                  </div>
-                                  <div className="text-left">
-                                    <p className={`text-sm font-bold ${dca.importance === "critical" ? "text-rose-700" : "text-foreground"}`}>
-                                      {dca.name}
-                                    </p>
+                                  {!compactMode && <AgencyMark name={dca.name} />}
+                                  <span className="min-w-0">
+                                    <span className="flex flex-wrap items-center gap-1.5">
+                                      <StatusDot tone={health.tone}>
+                                        <span className="font-medium text-ink hover:underline">{dca.name}</span>
+                                      </StatusDot>
+                                      {statusTags(dca)}
+                                    </span>
                                     {!compactMode && (
-                                      <p className="text-[10px] font-medium text-muted-foreground">
-                                        {dca.activeCases} active • {formatInr(dca.totalRecovered)} recovered
-                                      </p>
+                                      <span className="block text-xs text-muted-foreground">
+                                        {health.label} · {dca.activeCases} active · {formatInr(dca.totalRecovered)} recovered
+                                      </span>
                                     )}
-                                  </div>
+                                  </span>
                                 </button>
                               </TableCell>
-                              <TableCell className={`text-center ${compactMode ? "py-2" : "py-4"}`}>
-                                <div className="flex flex-col items-center gap-1">
-                                  <span className={`text-sm font-extrabold ${recoveryColor.text}`}>
+                              <TableCell className={cn("text-center", pad)}>
+                                <div className="mx-auto flex w-20 flex-col items-center gap-1">
+                                  <span className={cn("text-sm font-medium tabular-nums", recoveryText(dca.recoveryRate))}>
                                     {formatPercent(dca.recoveryRate)}
                                   </span>
-                                  {!compactMode && (
-                                    <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                      <div className={`h-full ${recoveryColor.bg}`} style={{ width: `${formatPercent(dca.recoveryRate)}` }} />
-                                    </div>
-                                  )}
+                                  {!compactMode && <Bar percent={dca.recoveryRate} height={5} />}
                                 </div>
                               </TableCell>
-                              <TableCell className={`text-center ${compactMode ? "py-2" : "py-4"}`}>
-                                <div className="flex items-center justify-center gap-1">
-                                  <SlaIcon className={`h-4 w-4 ${slaStatus.color}`} />
-                                  <span className={`text-sm font-bold ${slaStatus.color}`}>
-                                    {formatPercent(dca.slaCompliance)}
-                                  </span>
+                              <TableCell className={cn("text-center", pad)}>
+                                <StatusDot tone={slaTone(dca.slaCompliance)} className="tabular-nums">
+                                  {formatPercent(dca.slaCompliance)}
+                                </StatusDot>
+                              </TableCell>
+                              <TableCell className={cn("text-center", pad)}>
+                                <Tag tone={efficiencyTone(efficiencyScore)} className="tabular-nums">{efficiencyScore}</Tag>
+                              </TableCell>
+                              <TableCell className={cn("text-center", pad)}>
+                                <div className="flex justify-center">
+                                  <Sparkline data={dca.monthlyTrend} trend={dca.trend} />
                                 </div>
                               </TableCell>
-                              <TableCell className={`text-center ${compactMode ? "py-2" : "py-4"}`}>
-                                <Badge variant="outline" className={`text-xs font-bold ${
-                                  efficiencyScore >= 85 ? "bg-emerald-50 text-emerald-700 border-emerald-200" :
-                                  efficiencyScore >= 75 ? "bg-blue-50 text-blue-700 border-blue-200" :
-                                  efficiencyScore >= 65 ? "bg-amber-50 text-amber-700 border-amber-200" :
-                                  "bg-red-50 text-red-700 border-red-200"
-                                }`}>
-                                  {efficiencyScore}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className={`text-center ${compactMode ? "py-2" : "py-4"}`}>
-                                <Sparkline data={dca.monthlyTrend} color={
-                                  dca.trend === "up" ? "text-green-500" :
-                                  dca.trend === "down" ? "text-red-500" : "text-gray-400"
-                                } />
-                              </TableCell>
-                              <TableCell className={`text-right ${compactMode ? "py-2" : "py-4"}`}>
+                              <TableCell className={cn("pr-5 text-right", pad)}>
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8">
-                                      <MoreVertical className="h-4 w-4" />
+                                    <Button variant="ghost" size="icon" aria-label={`Actions for ${dca.name}`}>
+                                      <MoreVertical aria-hidden="true" />
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
                                     <DropdownMenuItem onClick={() => handleViewDetails(dca)}>
-                                      <Eye className="h-4 w-4 mr-2" />
-                                      View Details
+                                      <Eye aria-hidden="true" />
+                                      View details
                                     </DropdownMenuItem>
                                     {isAdmin && (
-                                    <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem onClick={() => {
-                                      setSelectedDCA(dca);
-                                      setNewTarget(dca.performanceTarget.toString());
-                                      setShowTargetDialog(true);
-                                    }}>
-                                      <Target className="h-4 w-4 mr-2" />
-                                      Set Target
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem onClick={() => handlePauseResume(dca)}>
-                                      {dca.status !== "active" ? (
-                                        <>
-                                          <Play className="h-4 w-4 mr-2" />
-                                          Resume
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Pause className="h-4 w-4 mr-2" />
-                                          Pause
-                                        </>
-                                      )}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => {
-                                      setSelectedDCA(dca);
-                                      setShowFlagDialog(true);
-                                    }}>
-                                      <Flag className="h-4 w-4 mr-2" />
-                                      Flag for Review
-                                    </DropdownMenuItem>
-                                    </>
+                                      <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem onClick={() => {
+                                          setSelectedDCA(dca);
+                                          setNewTarget(dca.performanceTarget.toString());
+                                          setShowTargetDialog(true);
+                                        }}>
+                                          <Target aria-hidden="true" />
+                                          Set target
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem onClick={() => handlePauseResume(dca)}>
+                                          {dca.status !== "active" ? (
+                                            <>
+                                              <Play aria-hidden="true" />
+                                              Resume
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Pause aria-hidden="true" />
+                                              Pause
+                                            </>
+                                          )}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => {
+                                          setSelectedDCA(dca);
+                                          setShowFlagDialog(true);
+                                        }}>
+                                          <Flag aria-hidden="true" />
+                                          Flag for review
+                                        </DropdownMenuItem>
+                                      </>
                                     )}
                                   </DropdownMenuContent>
                                 </DropdownMenu>
@@ -1190,894 +985,707 @@ export default function DCAPerformancePage() {
                         })}
                       </TableBody>
                     </Table>
-
-                    {/* Pagination */}
-                    <div className="flex items-center justify-between p-4 border-t">
-                      <p className="text-sm text-muted-foreground">
-                        Showing {(currentPage - 1) * itemsPerPage + 1} to{" "}
-                        {Math.min(currentPage * itemsPerPage, sortedDCAs.length)} of {sortedDCAs.length} DCAs
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          disabled={currentPage === 1}
-                          onClick={() => setCurrentPage((p) => p - 1)}
-                        >
-                          <ChevronLeft className="h-4 w-4" />
-                        </Button>
-                        <span className="text-sm px-2">
-                          Page {currentPage} of {totalPages}
-                        </span>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          disabled={currentPage === totalPages}
-                          onClick={() => setCurrentPage((p) => p + 1)}
-                        >
-                          <ChevronRight className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
                   </>
                 ) : (
-                  /* Grid View */
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
+                  /* Card view */
+                  <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-2">
                     {paginatedDCAs.map((dca) => {
-                      const styles = getImportanceStyles(dca.importance);
-                      const recoveryColor = getRecoveryColor(dca.recoveryRate);
+                      const health = IMPORTANCE[dca.importance];
                       const efficiencyScore = getEfficiencyScore(dca);
+                      const selected = selectedDCAs.includes(dca.id);
 
                       return (
-                        <Card 
+                        <div
                           key={dca.id}
-                          className={`cursor-pointer hover:shadow-md transition-all ${styles.row} ${
-                            selectedDCAs.includes(dca.id) ? "ring-2 ring-primary" : ""
-                          }`}
-                          onClick={() => handleViewDetails(dca)}
+                          className={cn(
+                            "rounded-md border p-4",
+                            selected ? "border-gold bg-selected" : "border-divider bg-panel"
+                          )}
                         >
-                          <CardContent className="p-4">
-                            <div className="flex items-start justify-between mb-3">
-                              <div className="flex items-center gap-3">
-                                <Checkbox
-                                  checked={selectedDCAs.includes(dca.id)}
-                                  onCheckedChange={() => {
-                                    handleSelectDCA(dca.id);
-                                  }}
-                                  onClick={(e) => e.stopPropagation()}
-                                />
-                                <div className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold border ${
-                                  dca.importance === "critical" 
-                                    ? "bg-rose-100 text-rose-700 border-rose-200" 
-                                    : "bg-primary/10 text-primary border-primary/10"
-                                }`}>
-                                  {dca.name.charAt(0)}
-                                </div>
-                                <div>
-                                  <p className="font-bold">{dca.name}</p>
-                                  <p className="text-xs text-muted-foreground">{dca.specialization}</p>
-                                </div>
+                          <div className="flex items-start gap-3">
+                            <Checkbox
+                              checked={selected}
+                              onCheckedChange={() => handleSelectDCA(dca.id)}
+                              aria-label={`Select ${dca.name}`}
+                              className="mt-2.5"
+                            />
+                            <button
+                              type="button"
+                              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                              onClick={() => handleViewDetails(dca)}
+                            >
+                              <AgencyMark name={dca.name} className="size-10" />
+                              <span className="min-w-0">
+                                <span className="block truncate font-medium text-ink hover:underline">{dca.name}</span>
+                                <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                                  <StatusDot tone={health.tone} className="text-xs">{health.label}</StatusDot>
+                                  · {cap(dca.specialization)}
+                                  {statusTags(dca)}
+                                </span>
+                              </span>
+                            </button>
+                          </div>
+                          <dl className="mt-4 grid grid-cols-3 gap-2">
+                            {[
+                              ["Recovery", formatPercent(dca.recoveryRate), recoveryText(dca.recoveryRate)],
+                              ["SLA", formatPercent(dca.slaCompliance), ""],
+                              ["Efficiency", String(efficiencyScore), ""],
+                            ].map(([label, value, tone]) => (
+                              <div key={label} className="rounded-md bg-canvas px-2 py-2 text-center">
+                                <dd className={cn("font-serif text-lg tabular-nums", tone)}>{value}</dd>
+                                <dt className="text-xs text-muted-foreground">{label}</dt>
                               </div>
-                              <span className="text-xl">{styles.indicator}</span>
-                            </div>
-                            <div className="grid grid-cols-3 gap-2 mt-4">
-                              <div className="text-center p-2 bg-muted/50 rounded">
-                                <p className={`text-lg font-bold ${recoveryColor.text}`}>{formatPercent(dca.recoveryRate)}</p>
-                                <p className="text-[10px] text-muted-foreground">Recovery</p>
-                              </div>
-                              <div className="text-center p-2 bg-muted/50 rounded">
-                                <p className="text-lg font-bold">{formatPercent(dca.slaCompliance)}</p>
-                                <p className="text-[10px] text-muted-foreground">SLA</p>
-                              </div>
-                              <div className="text-center p-2 bg-muted/50 rounded">
-                                <p className="text-lg font-bold">{efficiencyScore}</p>
-                                <p className="text-[10px] text-muted-foreground">Efficiency</p>
-                              </div>
-                            </div>
-                            <div className="mt-3">
-                              <Sparkline data={dca.monthlyTrend} color={
-                                dca.trend === "up" ? "text-green-500" :
-                                dca.trend === "down" ? "text-red-500" : "text-gray-400"
-                              } />
-                            </div>
-                          </CardContent>
-                        </Card>
+                            ))}
+                          </dl>
+                          <div className="mt-3">
+                            <Sparkline data={dca.monthlyTrend} trend={dca.trend} />
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
                 )}
-              </CardContent>
-            </Card>
 
-            {/* Sidebar */}
-            <div className="space-y-6">
-              {/* Top Performers */}
-              <Card className="bg-slate-900 border-slate-800 shadow-sm">
-                <CardHeader className="pb-4 border-b border-slate-800">
-                  <CardTitle className="text-lg font-bold text-white flex items-center gap-2">
-                    <Trophy className="h-5 w-5 text-amber-400" />
-                    Top Performers
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-6">
-                  <div className="space-y-3">
-                    {dcas.sort((a, b) => b.recoveryRate - a.recoveryRate).slice(0, 3).map((performer, idx) => (
-                      <div
-                        key={performer.id}
-                        className={`flex items-center gap-4 p-3 rounded-xl transition-all cursor-pointer hover:opacity-90 ${
-                          idx === 0
-                            ? "bg-amber-500/20 border border-amber-500/30"
-                            : "bg-slate-800/50 border border-slate-700"
-                        }`}
-                        onClick={() => handleViewDetails(performer)}
-                      >
-                        <div className="flex items-center justify-center h-10 w-10 rounded-xl shrink-0">
-                          {idx === 0 && <Trophy className="h-6 w-6 text-amber-400" />}
-                          {idx === 1 && <Award className="h-6 w-6 text-slate-400" />}
-                          {idx === 2 && <Star className="h-6 w-6 text-slate-500" />}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-white truncate">{performer.name}</p>
-                          <p className="text-[10px] text-slate-400">{formatInr(performer.totalRecovered)} recovered</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-lg font-extrabold text-emerald-400">{formatPercent(performer.recoveryRate)}</p>
-                        </div>
+                {paginatedDCAs.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider px-[18px] py-3 text-[13px] text-muted-foreground">
+                    <span>
+                      Showing {(currentPage - 1) * itemsPerPage + 1}–
+                      {Math.min(currentPage * itemsPerPage, sortedDCAs.length)} of {sortedDCAs.length}
+                    </span>
+                    {totalPages > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => setCurrentPage((p) => p - 1)}>
+                          Previous
+                        </Button>
+                        <span className="px-2 tabular-nums">
+                          Page {currentPage} of {totalPages}
+                        </span>
+                        <Button variant="outline" size="sm" disabled={currentPage === totalPages} onClick={() => setCurrentPage((p) => p + 1)}>
+                          Next
+                        </Button>
                       </div>
-                    ))}
+                    )}
                   </div>
-                  <div className="mt-4 pt-4 border-t border-slate-700">
-                    <p className="text-xs text-slate-400 mb-2">Best for case types:</p>
-                    <div className="flex gap-2">
-                      <Badge className="bg-blue-500/20 text-blue-300 border-blue-500/30 text-xs">
-                        Commercial: {getBestForType("commercial")?.name.split(" ")[0]}
-                      </Badge>
-                      <Badge className="bg-purple-500/20 text-purple-300 border-purple-500/30 text-xs">
-                        Consumer: {getBestForType("consumer")?.name.split(" ")[0]}
-                      </Badge>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+                )}
+              </Panel>
 
-              {/* Underperformers Alert */}
-              {(stats.criticalCount + stats.warningCount) > 0 && (
-                <Card className="border-l-4 border-l-rose-500 bg-rose-50/50">
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-base font-bold text-rose-700 flex items-center gap-2">
-                      <AlertCircle className="h-5 w-5" />
-                      Underperforming DCAs
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {dcas
-                      .filter(d => d.importance === "critical" || d.importance === "warning")
-                      .map((dca) => (
-                        <div
-                          key={dca.id}
-                          className={`p-3 rounded-lg border cursor-pointer hover:shadow-sm transition-all ${
-                            dca.importance === "critical" 
-                              ? "bg-rose-100 border-rose-200" 
-                              : "bg-amber-100 border-amber-200"
-                          }`}
-                          onClick={() => handleViewDetails(dca)}
-                        >
-                          <div className="flex items-center justify-between mb-2">
-                            <div>
-                              <p className={`text-sm font-bold ${
-                                dca.importance === "critical" ? "text-rose-700" : "text-amber-700"
-                              }`}>
-                                {dca.name}
-                              </p>
-                              <p className="text-[10px] text-muted-foreground">
-                                {formatPercent(dca.recoveryRate)} recovery • {formatPercent(dca.slaCompliance)} SLA
-                              </p>
-                            </div>
-                            <Badge className={
-                              dca.importance === "critical" 
-                                ? "bg-rose-200 text-rose-800 text-[9px] font-bold" 
-                                : "bg-amber-200 text-amber-800 text-[9px] font-bold"
-                            }>
-                              {dca.importance === "critical" ? "CRITICAL" : "AT RISK"}
-                            </Badge>
+              {/* Side column */}
+              <div className="flex min-w-0 flex-col gap-[22px]">
+                <Panel title="Top performers" description="By recovery rate">
+                  {byRecovery.length === 0 ? (
+                    <EmptyState>No agencies yet.</EmptyState>
+                  ) : (
+                    <>
+                      <ol className="divide-y divide-divider">
+                        {byRecovery.slice(0, 3).map((performer, idx) => (
+                          <li key={performer.id}>
+                            <button
+                              type="button"
+                              className="flex min-h-11 w-full items-center gap-3 py-2.5 text-left"
+                              onClick={() => handleViewDetails(performer)}
+                            >
+                              <span className={cn("w-6 font-serif text-xl tabular-nums", idx === 0 ? "text-gold-text" : "text-muted-foreground")}>
+                                {idx + 1}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium hover:underline">{performer.name}</span>
+                                <span className="block text-xs text-muted-foreground">{formatInr(performer.totalRecovered)} recovered</span>
+                              </span>
+                              <span className={cn("font-serif text-lg tabular-nums", recoveryText(performer.recoveryRate))}>
+                                {formatPercent(performer.recoveryRate)}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                      <div className="mt-3 border-t border-divider pt-3">
+                        <p className="eyebrow mb-1.5">Best for case type</p>
+                        <dl className="space-y-1 text-sm">
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-muted-foreground">Commercial</dt>
+                            <dd className="truncate">{bestCommercial?.name ?? "—"}</dd>
                           </div>
-                        </div>
-                      ))}
-                    <Button 
-                      className="w-full mt-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs"
-                      onClick={() => setShowWorkloadDialog(true)}
-                    >
-                      View Workload Balance
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-muted-foreground">Consumer</dt>
+                            <dd className="truncate">{bestConsumer?.name ?? "—"}</dd>
+                          </div>
+                        </dl>
+                      </div>
+                    </>
+                  )}
+                </Panel>
+
+                {belowTarget > 0 && (
+                  <Panel title="Underperforming agencies" description="Recovery rate at or below 60%">
+                    <ul className="divide-y divide-divider">
+                      {dcas
+                        .filter((d) => d.importance === "critical" || d.importance === "warning")
+                        .map((dca) => (
+                          <li key={dca.id}>
+                            <button
+                              type="button"
+                              className="flex min-h-11 w-full items-center justify-between gap-3 py-2.5 text-left"
+                              onClick={() => handleViewDetails(dca)}
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate text-sm font-medium hover:underline">{dca.name}</span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {formatPercent(dca.recoveryRate)} recovery · {formatPercent(dca.slaCompliance)} SLA
+                                </span>
+                              </span>
+                              <Tag tone={IMPORTANCE[dca.importance].tone}>{IMPORTANCE[dca.importance].label}</Tag>
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                    <Button variant="outline" className="mt-3 w-full" onClick={() => setShowWorkloadDialog(true)}>
+                      View workload balance
                     </Button>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Recovery Trend */}
-              <Card className="bg-white border-border shadow-sm">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 border border-emerald-100">
-                      <TrendingUp className="h-6 w-6 text-emerald-600" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-bold text-muted-foreground uppercase">Avg Recovery Yield</p>
-                      <p className="text-3xl font-extrabold text-foreground">{formatPercent(stats.avgRecoveryRate)}</p>
-                    </div>
-                  </div>
-                  <Progress value={stats.avgRecoveryRate} className="h-2 bg-slate-100" />
-                  <p className="text-[10px] text-muted-foreground mt-3 font-medium">
-                    <span className="font-bold text-emerald-600">+1.2%</span> improvement since last quarter
-                  </p>
-                </CardContent>
-              </Card>
+                  </Panel>
+                )}
+              </div>
             </div>
-          </div>
 
-          {/* DCA Recovery Funnel */}
-          <Card className="bg-white border-border shadow-sm">
-            <CardHeader className="pb-4 border-b border-border/50 bg-slate-50/50">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-lg font-bold flex items-center gap-2">
-                  <ArrowRight className="h-5 w-5 text-primary" />
-                  Recovery Funnel by Stage
-                </CardTitle>
+            {/* Recovery funnel */}
+            <Panel
+              title="Recovery funnel by stage"
+              description="Open cases by age, with the share already recovered"
+              action={
                 <Select value={funnelDcaFilter} onValueChange={setFunnelDcaFilter}>
-                  <SelectTrigger className="w-[180px]">
-                    <SelectValue placeholder="Filter by DCA" />
+                  <SelectTrigger className="w-[190px]" aria-label="Agency">
+                    <SelectValue placeholder="Agency" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All DCAs</SelectItem>
-                    {dcas.map(dca => (
+                    <SelectItem value="all">All agencies</SelectItem>
+                    {dcas.map((dca) => (
                       <SelectItem key={dca.id} value={dca.id}>{dca.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-            </CardHeader>
-            <CardContent className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                {funnelStages.map((stage, idx) => {
-                  const rate = (stage.recovered / stage.cases) * 100;
-                  const rateColor = getRecoveryColor(rate);
-                  const prevStage = idx > 0 ? funnelStages[idx - 1] : null;
-                  const conversionRate = prevStage ? (prevStage.cases ? (stage.cases / prevStage.cases) * 100 : null) : 100;
-                  
-                  return (
-                    <Tooltip key={stage.id}>
-                      <TooltipTrigger asChild>
-                        <div
-                          className={`relative p-4 rounded-xl border cursor-pointer hover:shadow-md transition-all ${
-                            stage.importance === "critical" 
-                              ? "border-l-4 border-l-rose-500 bg-rose-50/30" 
-                              : stage.importance === "warning"
-                                ? "border-l-4 border-l-amber-500 bg-amber-50/20"
-                                : "border-border bg-white hover:border-primary/30"
-                          }`}
-                          onClick={() => {
-                            setSelectedFunnelStage(stage);
-                            setShowFunnelDetailDialog(true);
-                          }}
-                        >
-                          <div className="flex items-center justify-between mb-3">
-                            <Badge variant="outline" className="text-[10px] font-bold">
-                              {stage.stage}
-                            </Badge>
-                            <span className="text-sm">{idx === 3 ? "🔴" : idx === 2 ? "🟠" : "🔵"}</span>
-                          </div>
-                          <p className="text-sm font-bold text-foreground mb-3">{stage.name}</p>
-                          
-                          {/* Conversion Rate from previous stage */}
-                          {idx > 0 && (
-                            <div className="absolute -left-3 top-1/2 transform -translate-y-1/2 bg-background border rounded-full px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                              {formatPercent(conversionRate)}
-                            </div>
+              }
+            >
+              {funnelStages.length === 0 ? (
+                <EmptyState>No cases yet.</EmptyState>
+              ) : (
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3">
+                  {funnelStages.map((stage, idx) => {
+                    const rate = stage.cases ? (stage.recovered / stage.cases) * 100 : 0;
+                    const prevStage = idx > 0 ? funnelStages[idx - 1] : null;
+                    const conversionRate = prevStage ? (prevStage.cases ? (stage.cases / prevStage.cases) * 100 : null) : null;
+
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        className="rounded-md border border-divider bg-canvas p-4 text-left transition-colors hover:border-gold"
+                        onClick={() => {
+                          setSelectedFunnelStage(stage);
+                          setShowFunnelDetailDialog(true);
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <StatusDot tone={IMPORTANCE[stage.importance].tone}>
+                            <span className="eyebrow">{stage.stage}</span>
+                          </StatusDot>
+                          {conversionRate !== null && (
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {formatPercent(conversionRate)} of previous
+                            </span>
                           )}
-                          
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-muted-foreground uppercase">Active</span>
-                              <span className="text-sm font-bold text-foreground">{stage.cases}</span>
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-muted-foreground uppercase">Recovered</span>
-                              <span className={`text-sm font-bold ${rateColor.text}`}>{stage.recovered}</span>
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-muted-foreground uppercase">Value</span>
-                              <span className="text-sm font-bold text-primary">{stage.value}</span>
-                            </div>
-                          </div>
-                          <div className="mt-3 pt-3 border-t border-border/50">
-                            <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                              <div 
-                                className={`h-full ${rateColor.bg} transition-all duration-1000`} 
-                                style={{ width: `${rate}%` }} 
-                              />
-                            </div>
-                            <p className={`text-[10px] mt-1 text-center font-bold ${rateColor.text}`}>
-                              {rate.toFixed(1)}% recovery
-                            </p>
-                          </div>
                         </div>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-xs">
-                          {stage.recovered} of {stage.cases} cases recovered at this stage
-                          <br />
-                          Click for detailed breakdown
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* DCA Details Sheet */}
-          <Sheet open={showDCADetails} onOpenChange={setShowDCADetails}>
-            <SheetContent className="w-[500px] sm:w-[600px] overflow-y-auto">
-              <SheetHeader>
-                <SheetTitle>DCA Profile - {selectedDCA?.name}</SheetTitle>
-                <SheetDescription>
-                  Complete agency information and performance history
-                </SheetDescription>
-              </SheetHeader>
-              {selectedDCA && (
-                <div className="space-y-6 mt-6">
-                  <div className="flex items-center gap-4">
-                    <div className={`flex h-16 w-16 items-center justify-center rounded-xl text-xl font-bold border ${
-                      selectedDCA.importance === "critical" 
-                        ? "bg-rose-100 text-rose-700 border-rose-200" 
-                        : "bg-primary/10 text-primary border-primary/10"
-                    }`}>
-                      {selectedDCA.name.charAt(0)}
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-bold">{selectedDCA.name}</h3>
-                      <div className="flex gap-2 mt-1">
-                        <Badge className={getImportanceStyles(selectedDCA.importance).badge}>
-                          {selectedDCA.importance}
-                        </Badge>
-                        <Badge variant="outline">{selectedDCA.status}</Badge>
-                        <Badge variant="outline">{selectedDCA.specialization}</Badge>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">Recovery Rate</p>
-                      <p className={`text-2xl font-bold ${getRecoveryColor(selectedDCA.recoveryRate).text}`}>
-                        {formatPercent(selectedDCA.recoveryRate)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">Target: {formatPercent(selectedDCA.performanceTarget)}</p>
-                    </div>
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">SLA Compliance</p>
-                      <p className="text-2xl font-bold">{formatPercent(selectedDCA.slaCompliance)}</p>
-                    </div>
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">Active Cases</p>
-                      <p className="text-2xl font-bold">{selectedDCA.activeCases}</p>
-                    </div>
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">Total Recovered</p>
-                      <p className="text-2xl font-bold text-emerald-600">{formatInr(selectedDCA.totalRecovered)}</p>
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const agency = data?.dcaAgencies.find((a) => a.id === selectedDCA.id);
-                    if (!agency) return null;
-                    const openCases = (data?.cases ?? []).filter(
-                      (c) => c.dcaAgencyId === agency.id && isOpenStatus(c.status)
-                    ).length;
-                    return (
-                      <div className="border-t pt-4">
-                        <h4 className="font-semibold mb-3">Allocation settings</h4>
-                        <AllocationSettings agency={agency} openCases={openCases} canEdit={isAdmin} onSaved={refreshData} />
-                      </div>
-                    );
-                  })()}
-
-                  <div className="border-t pt-4">
-                    <h4 className="font-semibold mb-3">Recovery rate by month (last 12 months)</h4>
-                    <div className="h-16">
-                      <Sparkline data={selectedDCA.monthlyTrend} color={
-                        selectedDCA.trend === "up" ? "text-green-500" :
-                        selectedDCA.trend === "down" ? "text-red-500" : "text-gray-400"
-                      } />
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const card = scorecards.find((c) => c.agency.id === selectedDCA.id);
-                    if (!card) return null;
-                    const pct = formatPercent;
-                    const rows: [string, string][] = [
-                      [`SLA compliance (last ${card.windowDays} days)`, `${pct(card.recent.slaCompliance)} of ${card.recent.slaCasesDue} due`],
-                      ["Median time to first contact", card.recent.medianFirstContactHours === null ? "—" : `${card.recent.medianFirstContactHours} h`],
-                      [`Escalation rate (last ${card.windowDays} days)`, pct(card.recent.escalationRate)],
-                      ["Recovery rate (12 months)", `${pct(card.lastYear.recoveryRate)} (target ${pct(card.agency.performanceTarget)})`],
-                      ["Average days to resolve (12 months)", card.lastYear.avgResolutionDays === null ? "—" : String(card.lastYear.avgResolutionDays)],
-                      ["Cost of collection (12 months)", `${pct(card.lastYear.costPercent)} of ${formatInr(card.lastYear.totalRecovered)} recovered`],
-                      ["Capacity used", `${card.openCases} of ${card.agency.maxActiveCases} open cases (${pct(card.capacityUsed)})`],
-                    ];
-                    return (
-                      <div className="border-t pt-4">
-                        <h4 className="font-semibold mb-3 flex items-center gap-2">
-                          Scorecard
-                          {card.targetMet !== null && (
-                            <Badge variant="outline" className={card.targetMet ? "text-emerald-700" : "text-rose-700"}>
-                              {card.targetMet ? "Target met" : "Below target"}
-                            </Badge>
-                          )}
-                        </h4>
-                        <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-                          {rows.map(([k, v]) => (
-                            <div key={k}>
-                              <dt className="text-muted-foreground">{k}</dt>
-                              <dd className="font-medium">{v}</dd>
-                            </div>
-                          ))}
+                        <p className="mt-2 text-sm font-medium text-ink">{stage.name}</p>
+                        <dl className="mt-3 space-y-1.5 text-[13px]">
+                          <div className="flex justify-between"><dt className="text-muted-foreground">Active</dt><dd className="tabular-nums">{stage.cases}</dd></div>
+                          <div className="flex justify-between"><dt className="text-muted-foreground">Recovered</dt><dd className="tabular-nums">{stage.recovered}</dd></div>
+                          <div className="flex justify-between"><dt className="text-muted-foreground">Value</dt><dd className="tabular-nums">{stage.value}</dd></div>
                         </dl>
-                      </div>
+                        <div className="mt-3 border-t border-divider pt-3">
+                          <Bar percent={rate} label={`${rate.toFixed(1)}% recovered`} />
+                          <p className={cn("mt-1 text-xs tabular-nums", recoveryText(rate))}>{rate.toFixed(1)}% recovered</p>
+                        </div>
+                      </button>
                     );
-                  })()}
+                  })}
+                </div>
+              )}
+            </Panel>
+          </>
+        )}
 
-                  <div className="border-t pt-4">
-                    <h4 className="font-semibold mb-3">Contact Information</h4>
-                    <div className="space-y-2">
-                      <p className="flex items-center gap-2">
-                        <Mail className="h-4 w-4 text-muted-foreground" />
-                        <a href={`mailto:${selectedDCA.email}`} className="text-primary hover:underline">
-                          {selectedDCA.email}
-                        </a>
-                      </p>
-                      <p className="flex items-center gap-2">
-                        <Phone className="h-4 w-4 text-muted-foreground" />
-                        <a href={`tel:${selectedDCA.phone}`} className="text-primary hover:underline">
-                          {selectedDCA.phone}
-                        </a>
-                      </p>
+        {/* Agency details sheet */}
+        <Sheet open={showDCADetails} onOpenChange={setShowDCADetails}>
+          <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+            <SheetHeader className="px-5 pt-5">
+              <SheetTitle>{selectedDCA?.name ?? "Agency"}</SheetTitle>
+              <SheetDescription>Agency profile and performance</SheetDescription>
+            </SheetHeader>
+            {selectedDCA && (
+              <div className="space-y-5 px-5 pb-6">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Tag tone={IMPORTANCE[selectedDCA.importance].tone}>{IMPORTANCE[selectedDCA.importance].label}</Tag>
+                  <Tag tone={selectedDCA.status === "flagged" ? "danger" : "neutral"}>{cap(selectedDCA.status)}</Tag>
+                  <Tag tone="neutral">{cap(selectedDCA.specialization)}</Tag>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-3">
+                  <div className="rounded-md bg-canvas px-4 py-3">
+                    <dt className="text-xs text-muted-foreground">Recovery rate</dt>
+                    <dd className={cn("font-serif text-2xl tabular-nums", recoveryText(selectedDCA.recoveryRate))}>
+                      {formatPercent(selectedDCA.recoveryRate)}
+                    </dd>
+                    <dd className="text-xs text-muted-foreground">Target {formatPercent(selectedDCA.performanceTarget)}</dd>
+                  </div>
+                  <div className="rounded-md bg-canvas px-4 py-3">
+                    <dt className="text-xs text-muted-foreground">SLA compliance</dt>
+                    <dd className="font-serif text-2xl tabular-nums">{formatPercent(selectedDCA.slaCompliance)}</dd>
+                  </div>
+                  <div className="rounded-md bg-canvas px-4 py-3">
+                    <dt className="text-xs text-muted-foreground">Active cases</dt>
+                    <dd className="font-serif text-2xl tabular-nums">{selectedDCA.activeCases}</dd>
+                  </div>
+                  <div className="rounded-md bg-canvas px-4 py-3">
+                    <dt className="text-xs text-muted-foreground">Total recovered</dt>
+                    <dd className="font-serif text-2xl tabular-nums">{formatInr(selectedDCA.totalRecovered)}</dd>
+                  </div>
+                </dl>
+
+                {(() => {
+                  const agency = data?.dcaAgencies.find((a) => a.id === selectedDCA.id);
+                  if (!agency) return null;
+                  const openCases = (data?.cases ?? []).filter(
+                    (c) => c.dcaAgencyId === agency.id && isOpenStatus(c.status)
+                  ).length;
+                  return (
+                    <div className="border-t border-divider pt-4">
+                      <h3 className="eyebrow mb-2.5">Allocation settings</h3>
+                      <AllocationSettings agency={agency} openCases={openCases} canEdit={isAdmin} onSaved={refreshData} />
                     </div>
-                  </div>
+                  );
+                })()}
 
-                  <div className="border-t pt-4">
-                    <h4 className="font-semibold mb-3">Notes</h4>
-                    <p className="text-sm whitespace-pre-wrap">{selectedDCA.notes}</p>
-                  </div>
+                <div className="border-t border-divider pt-4">
+                  <h3 className="eyebrow mb-2.5">Recovery rate by month (last 12 months)</h3>
+                  <Sparkline data={selectedDCA.monthlyTrend} trend={selectedDCA.trend} className="h-16" />
+                </div>
 
-                  <div className="border-t pt-4 flex flex-wrap gap-2">
-                    {isAdmin && (
-                    <>
+                {scorecardsError ? (
+                  <div className="border-t border-divider pt-4">
+                    <ErrorState message={`The scorecard could not be loaded. ${scorecardsError}`} onRetry={() => void loadScorecards()} />
+                  </div>
+                ) : (() => {
+                  const card = scorecards.find((c) => c.agency.id === selectedDCA.id);
+                  if (!card) return null;
+                  const pct = formatPercent;
+                  const rows: [string, string][] = [
+                    [`SLA compliance (last ${card.windowDays} days)`, `${pct(card.recent.slaCompliance)} of ${card.recent.slaCasesDue} due`],
+                    ["Median time to first contact", card.recent.medianFirstContactHours === null ? "—" : `${card.recent.medianFirstContactHours} h`],
+                    [`Escalation rate (last ${card.windowDays} days)`, pct(card.recent.escalationRate)],
+                    ["Recovery rate (12 months)", `${pct(card.lastYear.recoveryRate)} (target ${pct(card.agency.performanceTarget)})`],
+                    ["Average days to resolve (12 months)", card.lastYear.avgResolutionDays === null ? "—" : String(card.lastYear.avgResolutionDays)],
+                    ["Cost of collection (12 months)", `${pct(card.lastYear.costPercent)} of ${formatInr(card.lastYear.totalRecovered)} recovered`],
+                    ["Capacity used", `${card.openCases} of ${card.agency.maxActiveCases} open cases (${pct(card.capacityUsed)})`],
+                  ];
+                  return (
+                    <div className="border-t border-divider pt-4">
+                      <div className="mb-2.5 flex items-center gap-2">
+                        <h3 className="eyebrow">Scorecard</h3>
+                        {card.targetMet !== null && (
+                          <Tag tone={card.targetMet ? "success" : "danger"}>
+                            {card.targetMet ? "Target met" : "Below target"}
+                          </Tag>
+                        )}
+                      </div>
+                      <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                        {rows.map(([k, v]) => (
+                          <div key={k}>
+                            <dt className="text-xs text-muted-foreground">{k}</dt>
+                            <dd className="tabular-nums">{v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  );
+                })()}
+
+                <div className="border-t border-divider pt-4">
+                  <h3 className="eyebrow mb-2.5">Contact</h3>
+                  <div className="space-y-1.5 text-sm">
+                    <p className="flex items-center gap-2">
+                      <Mail className="size-4 text-muted-foreground" aria-hidden="true" />
+                      {selectedDCA.email ? (
+                        <a href={`mailto:${selectedDCA.email}`} className="break-all text-gold-text hover:underline">{selectedDCA.email}</a>
+                      ) : "–"}
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <Phone className="size-4 text-muted-foreground" aria-hidden="true" />
+                      {selectedDCA.phone ? (
+                        <a href={`tel:${selectedDCA.phone}`} className="text-gold-text hover:underline">{selectedDCA.phone}</a>
+                      ) : "–"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="border-t border-divider pt-4">
+                  <h3 className="eyebrow mb-2.5">Notes</h3>
+                  <p className="text-sm whitespace-pre-wrap">{selectedDCA.notes || "No notes."}</p>
+                </div>
+
+                {isAdmin && (
+                  <div className="flex flex-wrap gap-2 border-t border-divider pt-4">
                     <Button variant="outline" onClick={() => {
                       setShowDCADetails(false);
                       setNewTarget(selectedDCA.performanceTarget.toString());
                       setShowTargetDialog(true);
                     }}>
-                      <Target className="h-4 w-4 mr-2" />
-                      Set Target
+                      Set target
                     </Button>
-                    </>
-                    )}
                   </div>
-                </div>
-              )}
-            </SheetContent>
-          </Sheet>
-
-          {/* Set Target Dialog */}
-          <Dialog open={showTargetDialog} onOpenChange={setShowTargetDialog}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Set Performance Target</DialogTitle>
-                <DialogDescription>
-                  Set a recovery rate target for {selectedDCA?.name}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div>
-                  <label className="text-sm font-medium">Target Recovery Rate (%)</label>
-                  <Input
-                    type="number"
-                    placeholder="Enter target percentage"
-                    value={newTarget}
-                    onChange={(e) => setNewTarget(e.target.value)}
-                    min={0}
-                    max={100}
-                    className="mt-2"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Current rate: {formatPercent(selectedDCA?.recoveryRate)} | Previous target: {formatPercent(selectedDCA?.performanceTarget)}
-                  </p>
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowTargetDialog(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleSetTarget} disabled={!newTarget}>
-                  <Target className="h-4 w-4 mr-2" />
-                  Set Target
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Flag Dialog */}
-          <Dialog open={showFlagDialog} onOpenChange={setShowFlagDialog}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Flag for Review</DialogTitle>
-                <DialogDescription>
-                  Flag {selectedDCA?.name} for management review
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div>
-                  <label className="text-sm font-medium">Reason for Flagging</label>
-                  <Textarea
-                    placeholder="Enter reason..."
-                    value={flagReason}
-                    onChange={(e) => setFlagReason(e.target.value)}
-                    className="mt-2"
-                    rows={4}
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowFlagDialog(false)}>
-                  Cancel
-                </Button>
-                <Button variant="destructive" onClick={handleFlag} disabled={!flagReason}>
-                  <Flag className="h-4 w-4 mr-2" />
-                  Flag DCA
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Compare Dialog */}
-          <Dialog open={showCompareDialog} onOpenChange={setShowCompareDialog}>
-            <DialogContent className="max-w-4xl">
-              <DialogHeader>
-                <DialogTitle>DCA Comparison</DialogTitle>
-                <DialogDescription>
-                  Side-by-side comparison of selected DCAs
-                </DialogDescription>
-              </DialogHeader>
-              <div className="py-4">
-                <div className="grid grid-cols-3 gap-4">
-                  {compareDCAs.map(id => {
-                    const dca = dcas.find(d => d.id === id);
-                    if (!dca) return null;
-                    const styles = getImportanceStyles(dca.importance);
-                    
-                    return (
-                      <Card key={dca.id} className={styles.row}>
-                        <CardContent className="p-4">
-                          <div className="flex items-center gap-3 mb-4">
-                            <div className={`flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold ${
-                              dca.importance === "critical" ? "bg-rose-100 text-rose-700" : "bg-primary/10 text-primary"
-                            }`}>
-                              {dca.name.charAt(0)}
-                            </div>
-                            <div>
-                              <p className="font-bold">{dca.name}</p>
-                              <Badge className={styles.badge}>{dca.importance}</Badge>
-                            </div>
-                          </div>
-                          <div className="space-y-3">
-                            <div className="flex justify-between">
-                              <span className="text-sm text-muted-foreground">Recovery Rate</span>
-                              <span className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>{formatPercent(dca.recoveryRate)}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-sm text-muted-foreground">SLA Compliance</span>
-                              <span className="font-bold">{formatPercent(dca.slaCompliance)}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-sm text-muted-foreground">Efficiency Score</span>
-                              <span className="font-bold">{getEfficiencyScore(dca)}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-sm text-muted-foreground">Avg Resolution</span>
-                              <span className="font-bold">{dca.avgResolutionDays} days</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-sm text-muted-foreground">Active Cases</span>
-                              <span className="font-bold">{dca.activeCases}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-sm text-muted-foreground">Total Recovered</span>
-                              <span className="font-bold text-emerald-600">{formatInr(dca.totalRecovered)}</span>
-                            </div>
-                          </div>
-                          <div className="mt-4">
-                            <p className="text-xs text-muted-foreground mb-1">Weekly Trend</p>
-                            <Sparkline data={dca.monthlyTrend} color={
-                              dca.trend === "up" ? "text-green-500" : dca.trend === "down" ? "text-red-500" : "text-gray-400"
-                            } />
-                          </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowCompareDialog(false)}>
-                  Close
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Export Dialog */}
-          <Dialog open={showExportDialog} onOpenChange={setShowExportDialog}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Export DCA Report</DialogTitle>
-                <DialogDescription>
-                  Export {selectedDCAs.length > 0 ? `${selectedDCAs.length} selected` : filteredDCAs.length} DCA(s)
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <p className="text-sm text-muted-foreground">CSV with name, recovery rate, SLA compliance, active cases, total recovered, status and specialization.</p>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowExportDialog(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleExport}>
-                  <Download className="h-4 w-4 mr-2" />
-                  Export
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Funnel Detail Dialog */}
-          <Dialog open={showFunnelDetailDialog} onOpenChange={setShowFunnelDetailDialog}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>{selectedFunnelStage?.name}</DialogTitle>
-                <DialogDescription>
-                  Detailed breakdown for {selectedFunnelStage?.stage}
-                </DialogDescription>
-              </DialogHeader>
-              {selectedFunnelStage && (
-                <div className="space-y-4 py-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">Active Cases</p>
-                      <p className="text-2xl font-bold">{selectedFunnelStage.cases}</p>
-                    </div>
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">Recovered</p>
-                      <p className="text-2xl font-bold text-emerald-600">{selectedFunnelStage.recovered}</p>
-                    </div>
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">Value</p>
-                      <p className="text-2xl font-bold">{selectedFunnelStage.value}</p>
-                    </div>
-                    <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm text-muted-foreground">Recovery Rate</p>
-                      <p className="text-2xl font-bold">
-                        {formatPercent(selectedFunnelStage.cases ? (selectedFunnelStage.recovered / selectedFunnelStage.cases) * 100 : null)}
-                      </p>
-                    </div>
-                  </div>
-                  <div>
-                    <h4 className="font-semibold mb-3">Cases by DCA</h4>
-                    <div className="space-y-2">
-                      {dcas.slice(0, 3).map(dca => (
-                        <div key={dca.id} className="flex items-center justify-between p-2 bg-muted/30 rounded">
-                          <span className="text-sm font-medium">{dca.name}</span>
-                          <span className="text-sm">{Math.floor(selectedFunnelStage.cases / 3)} cases</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowFunnelDetailDialog(false)}>
-                  Close
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          {/* Leaderboard Sheet */}
-          <Sheet open={showLeaderboardSheet} onOpenChange={setShowLeaderboardSheet}>
-            <SheetContent className="w-[400px] sm:w-[500px]">
-              <SheetHeader>
-                <SheetTitle className="flex items-center gap-2">
-                  <Trophy className="h-5 w-5 text-amber-500" />
-                  Performance Leaderboard
-                </SheetTitle>
-                <SheetDescription>
-                  Ranked by recovery rate
-                </SheetDescription>
-              </SheetHeader>
-              <div className="mt-6 space-y-3">
-                {[...dcas].sort((a, b) => b.recoveryRate - a.recoveryRate).map((dca, idx) => {
-                  const styles = getImportanceStyles(dca.importance);
-                  const prevRank = dcas.findIndex(d => d.id === dca.id) + 1;
-                  const rankChange = prevRank - (idx + 1);
-                  
-                  return (
-                    <div 
-                      key={dca.id}
-                      className={`flex items-center gap-4 p-3 rounded-lg border ${styles.row} cursor-pointer hover:shadow-sm`}
-                      onClick={() => {
-                        setSelectedDCA(dca);
-                        setShowLeaderboardSheet(false);
-                        setShowDCADetails(true);
-                      }}
-                    >
-                      <div className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${
-                        idx === 0 ? "bg-amber-100 text-amber-700" :
-                        idx === 1 ? "bg-gray-100 text-gray-700" :
-                        idx === 2 ? "bg-orange-100 text-orange-700" :
-                        "bg-muted text-muted-foreground"
-                      }`}>
-                        {idx + 1}
-                      </div>
-                      <div className="flex-1">
-                        <p className="font-bold">{dca.name}</p>
-                        <p className="text-xs text-muted-foreground">{dca.specialization}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>
-                          {formatPercent(dca.recoveryRate)}
-                        </p>
-                        {rankChange !== 0 && (
-                          <div className={`flex items-center justify-end gap-1 text-xs ${
-                            rankChange > 0 ? "text-green-500" : "text-red-500"
-                          }`}>
-                            {rankChange > 0 ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                            {Math.abs(rankChange)}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </SheetContent>
-          </Sheet>
-
-          {/* History Sheet */}
-          <Sheet open={showHistorySheet} onOpenChange={setShowHistorySheet}>
-            <SheetContent className="w-[400px] sm:w-[500px]">
-              <SheetHeader>
-                <SheetTitle>Activity History</SheetTitle>
-                <SheetDescription>
-                  Recent actions and changes
-                </SheetDescription>
-              </SheetHeader>
-              <div className="mt-6 space-y-4 max-h-[calc(100vh-200px)] overflow-y-auto">
-                {activityLog.length === 0 ? (
-                  <p className="text-center text-muted-foreground py-8">No activity recorded yet</p>
-                ) : (
-                  activityLog.map((activity) => (
-                    <div key={activity.id} className="flex items-start gap-3 p-3 rounded-lg border">
-                      <div className="p-2 rounded-full bg-primary/10">
-                        <History className="h-4 w-4 text-primary" />
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium">{activity.action}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {activity.dcaName} • {activity.user} • {new Date(activity.timestamp).toLocaleString()}
-                        </p>
-                      </div>
-                    </div>
-                  ))
                 )}
               </div>
-            </SheetContent>
-          </Sheet>
+            )}
+          </SheetContent>
+        </Sheet>
 
-          {/* Workload Balance Dialog */}
-          <Dialog open={showWorkloadDialog} onOpenChange={setShowWorkloadDialog}>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>Workload Balance</DialogTitle>
-                <DialogDescription>
-                  Case distribution across all DCAs
-                </DialogDescription>
-              </DialogHeader>
-              <div className="py-4 space-y-4">
-                {dcas.map(dca => {
-                  const percentage = (dca.activeCases / dcas.reduce((sum, d) => sum + d.activeCases, 0)) * 100;
-                  return (
-                    <div key={dca.id} className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium">{dca.name}</span>
-                        <span className="text-sm text-muted-foreground">{dca.activeCases} cases ({percentage.toFixed(1)}%)</span>
-                      </div>
-                      <div className="h-3 bg-muted rounded-full overflow-hidden">
-                        <div 
-                          className={`h-full ${getRecoveryColor(dca.recoveryRate).bg}`}
-                          style={{ width: `${percentage}%` }}
-                        />
+        {/* Set target dialog */}
+        <Dialog open={showTargetDialog} onOpenChange={setShowTargetDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Set performance target</DialogTitle>
+              <DialogDescription>
+                Recovery rate target for {selectedDCA?.name}.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <label htmlFor="agency-target" className="text-sm font-medium">Target recovery rate (%)</label>
+              <Input
+                id="agency-target"
+                type="number"
+                placeholder="Target percentage"
+                value={newTarget}
+                onChange={(e) => setNewTarget(e.target.value)}
+                min={0}
+                max={100}
+              />
+              <p className="text-xs text-muted-foreground">
+                Current rate {formatPercent(selectedDCA?.recoveryRate)} · previous target {formatPercent(selectedDCA?.performanceTarget)}
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowTargetDialog(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSetTarget} disabled={!newTarget}>
+                Set target
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Flag dialog */}
+        <Dialog open={showFlagDialog} onOpenChange={setShowFlagDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Flag for review</DialogTitle>
+              <DialogDescription>
+                Flag {selectedDCA?.name} for management review. Flagged agencies get no automatic allocations.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <label htmlFor="agency-flag-reason" className="text-sm font-medium">
+                Reason <span className="text-danger">*</span>
+              </label>
+              <Textarea
+                id="agency-flag-reason"
+                placeholder="Why this agency needs review"
+                value={flagReason}
+                onChange={(e) => setFlagReason(e.target.value)}
+                rows={4}
+              />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowFlagDialog(false)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={handleFlag} disabled={!flagReason}>
+                Flag agency
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Compare dialog */}
+        <Dialog open={showCompareDialog} onOpenChange={setShowCompareDialog}>
+          <DialogContent className="sm:max-w-4xl">
+            <DialogHeader>
+              <DialogTitle>Compare agencies</DialogTitle>
+              <DialogDescription>Side-by-side figures for the selected agencies.</DialogDescription>
+            </DialogHeader>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {compareDCAs.map((id) => {
+                const dca = dcas.find((d) => d.id === id);
+                if (!dca) return null;
+                const rows: [string, string, string?][] = [
+                  ["Recovery rate", formatPercent(dca.recoveryRate), recoveryText(dca.recoveryRate)],
+                  ["SLA compliance", formatPercent(dca.slaCompliance)],
+                  ["Efficiency score", String(getEfficiencyScore(dca))],
+                  ["Average resolution", `${dca.avgResolutionDays} days`],
+                  ["Active cases", String(dca.activeCases)],
+                  ["Total recovered", formatInr(dca.totalRecovered)],
+                ];
+
+                return (
+                  <div key={dca.id} className="rounded-md border border-divider p-4">
+                    <div className="mb-3 flex items-center gap-3">
+                      <AgencyMark name={dca.name} />
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{dca.name}</p>
+                        <StatusDot tone={IMPORTANCE[dca.importance].tone} className="text-xs">{IMPORTANCE[dca.importance].label}</StatusDot>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowWorkloadDialog(false)}>
-                  Close
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+                    <dl className="space-y-2 text-sm">
+                      {rows.map(([label, value, tone]) => (
+                        <div key={label} className="flex justify-between gap-2">
+                          <dt className="text-muted-foreground">{label}</dt>
+                          <dd className={cn("font-medium tabular-nums", tone)}>{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <div className="mt-4">
+                      <p className="mb-1 text-xs text-muted-foreground">Monthly recovery rate</p>
+                      <Sparkline data={dca.monthlyTrend} trend={dca.trend} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowCompareDialog(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
-          {/* Card Drill-Down Dialog */}
-          <Dialog open={!!showCardDrillDown} onOpenChange={() => setShowCardDrillDown(null)}>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>
-                  {showCardDrillDown === "dcas" && "DCA Breakdown"}
-                  {showCardDrillDown === "recovery" && "Recovery Rate by DCA"}
-                  {showCardDrillDown === "recovered" && "Amount Recovered by DCA"}
-                  {showCardDrillDown === "sla" && "SLA Compliance Details"}
-                </DialogTitle>
-              </DialogHeader>
-              <div className="py-4 space-y-3 max-h-[400px] overflow-y-auto">
-                {dcas.map(dca => {
-                  const styles = getImportanceStyles(dca.importance);
-                  return (
-                    <div 
-                      key={dca.id}
-                      className={`flex items-center justify-between p-3 rounded-lg border ${styles.row} cursor-pointer hover:shadow-sm`}
+        {/* Export dialog */}
+        <Dialog open={showExportDialog} onOpenChange={setShowExportDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Export agency report</DialogTitle>
+              <DialogDescription>
+                Export {selectedDCAs.length > 0 ? `${selectedDCAs.length} selected` : filteredDCAs.length} agency(s) to CSV.
+              </DialogDescription>
+            </DialogHeader>
+            <p className="rounded-md bg-canvas px-4 py-3 text-sm text-muted-foreground">
+              Columns: name, recovery rate, SLA compliance, active cases, total recovered, status and specialisation.
+            </p>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowExportDialog(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleExport}>
+                <Download aria-hidden="true" />
+                Export CSV
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Funnel stage dialog */}
+        <Dialog open={showFunnelDetailDialog} onOpenChange={setShowFunnelDetailDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{selectedFunnelStage?.name}</DialogTitle>
+              <DialogDescription>Figures for {selectedFunnelStage?.stage.toLowerCase()}.</DialogDescription>
+            </DialogHeader>
+            {selectedFunnelStage && (
+              <dl className="grid grid-cols-2 gap-3">
+                {[
+                  ["Active cases", String(selectedFunnelStage.cases)],
+                  ["Recovered", String(selectedFunnelStage.recovered)],
+                  ["Value", selectedFunnelStage.value],
+                  [
+                    "Recovery rate",
+                    formatPercent(selectedFunnelStage.cases ? (selectedFunnelStage.recovered / selectedFunnelStage.cases) * 100 : null),
+                  ],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-md bg-canvas px-4 py-3">
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="font-serif text-2xl tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowFunnelDetailDialog(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Leaderboard sheet */}
+        <Sheet open={showLeaderboardSheet} onOpenChange={setShowLeaderboardSheet}>
+          <SheetContent className="w-full sm:max-w-md">
+            <SheetHeader className="px-5 pt-5">
+              <SheetTitle>Leaderboard</SheetTitle>
+              <SheetDescription>Ranked by recovery rate</SheetDescription>
+            </SheetHeader>
+            <div className="max-h-[calc(100dvh-140px)] overflow-y-auto px-5 pb-6">
+              {byRecovery.length === 0 ? (
+                <EmptyState>No agencies yet.</EmptyState>
+              ) : (
+                <ol className="divide-y divide-divider">
+                  {byRecovery.map((dca, idx) => {
+                    const prevRank = dcas.findIndex((d) => d.id === dca.id) + 1;
+                    const rankChange = prevRank - (idx + 1);
+
+                    return (
+                      <li key={dca.id}>
+                        <button
+                          type="button"
+                          className="flex min-h-12 w-full items-center gap-3 py-2.5 text-left"
+                          onClick={() => {
+                            setSelectedDCA(dca);
+                            setShowLeaderboardSheet(false);
+                            setShowDCADetails(true);
+                          }}
+                        >
+                          <span className={cn("w-7 font-serif text-xl tabular-nums", idx === 0 ? "text-gold-text" : "text-muted-foreground")}>
+                            {idx + 1}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium hover:underline">{dca.name}</span>
+                            <span className="block text-xs text-muted-foreground">{cap(dca.specialization)}</span>
+                          </span>
+                          <span className="text-right">
+                            <span className={cn("block font-medium tabular-nums", recoveryText(dca.recoveryRate))}>
+                              {formatPercent(dca.recoveryRate)}
+                            </span>
+                            {rankChange !== 0 && (
+                              <span className={cn("flex items-center justify-end gap-0.5 text-xs", rankChange > 0 ? "text-success-fg" : "text-danger-fg")}>
+                                {rankChange > 0 ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
+                                <span className="sr-only">{rankChange > 0 ? "Up" : "Down"}</span>
+                                {Math.abs(rankChange)}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
+
+        {/* History sheet */}
+        <Sheet open={showHistorySheet} onOpenChange={setShowHistorySheet}>
+          <SheetContent className="w-full sm:max-w-md">
+            <SheetHeader className="px-5 pt-5">
+              <SheetTitle>Activity history</SheetTitle>
+              <SheetDescription>Actions taken on this page in this session</SheetDescription>
+            </SheetHeader>
+            <div className="max-h-[calc(100dvh-140px)] overflow-y-auto px-5 pb-6">
+              {activityLog.length === 0 ? (
+                <EmptyState>No activity recorded yet.</EmptyState>
+              ) : (
+                <ul className="divide-y divide-divider">
+                  {activityLog.map((activity) => (
+                    <li key={activity.id} className="py-3">
+                      <p className="text-sm font-medium">{activity.action}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {activity.dcaName} · {activity.user} · {new Date(activity.timestamp).toLocaleString()}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
+
+        {/* Workload balance dialog */}
+        <Dialog open={showWorkloadDialog} onOpenChange={setShowWorkloadDialog}>
+          <DialogContent className="sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Workload balance</DialogTitle>
+              <DialogDescription>Active cases across the agencies. Bar colour shows each agency&apos;s recovery rate.</DialogDescription>
+            </DialogHeader>
+            <ul className="space-y-4">
+              {dcas.map((dca) => {
+                const percentage = totalActive > 0 ? (dca.activeCases / totalActive) * 100 : 0;
+                return (
+                  <li key={dca.id} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="font-medium">{dca.name}</span>
+                      <span className="text-muted-foreground tabular-nums">{dca.activeCases} cases ({percentage.toFixed(1)}%)</span>
+                    </div>
+                    <Bar percent={percentage} colorClass={recoveryColor(dca.recoveryRate)} />
+                  </li>
+                );
+              })}
+            </ul>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowWorkloadDialog(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Key figure drill-down */}
+        <Dialog open={!!showCardDrillDown} onOpenChange={() => setShowCardDrillDown(null)}>
+          <DialogContent className="sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>{showCardDrillDown ? drillTitle[showCardDrillDown] : ""}</DialogTitle>
+              <DialogDescription>Select an agency to open its profile.</DialogDescription>
+            </DialogHeader>
+            {dcas.length === 0 ? (
+              <EmptyState>No agencies yet.</EmptyState>
+            ) : (
+              <ul className="max-h-[400px] divide-y divide-divider overflow-y-auto">
+                {dcas.map((dca) => (
+                  <li key={dca.id}>
+                    <button
+                      type="button"
+                      className="flex min-h-12 w-full items-center justify-between gap-3 py-2.5 text-left"
                       onClick={() => {
                         setShowCardDrillDown(null);
                         handleViewDetails(dca);
                       }}
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="text-lg">{styles.indicator}</span>
-                        <div>
-                          <p className="font-medium">{dca.name}</p>
-                          <p className="text-xs text-muted-foreground">{dca.status} • {dca.specialization}</p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        {showCardDrillDown === "dcas" && (
-                          <p className="font-bold">{dca.activeCases} cases</p>
-                        )}
+                      <span className="min-w-0">
+                        <StatusDot tone={IMPORTANCE[dca.importance].tone}>
+                          <span className="font-medium text-ink hover:underline">{dca.name}</span>
+                        </StatusDot>
+                        <span className="block pl-3.5 text-xs text-muted-foreground">
+                          {cap(dca.status)} · {cap(dca.specialization)}
+                        </span>
+                      </span>
+                      <span className="font-medium tabular-nums">
+                        {showCardDrillDown === "dcas" && `${dca.activeCases} cases`}
                         {showCardDrillDown === "recovery" && (
-                          <p className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>{formatPercent(dca.recoveryRate)}</p>
+                          <span className={recoveryText(dca.recoveryRate)}>{formatPercent(dca.recoveryRate)}</span>
                         )}
-                        {showCardDrillDown === "recovered" && (
-                          <p className="font-bold text-emerald-600">{formatInr(dca.totalRecovered)}</p>
-                        )}
+                        {showCardDrillDown === "recovered" && formatInr(dca.totalRecovered)}
                         {showCardDrillDown === "sla" && (
-                          <p className={`font-bold ${dca.slaCompliance >= 90 ? "text-emerald-600" : dca.slaCompliance >= 85 ? "text-amber-600" : "text-red-600"}`}>
-                            {formatPercent(dca.slaCompliance)}
-                          </p>
+                          <StatusDot tone={slaTone(dca.slaCompliance)}>{formatPercent(dca.slaCompliance)}</StatusDot>
                         )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setShowCardDrillDown(null)}>
-                  Close
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </div>
-      </DashboardLayout>
-    </TooltipProvider>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowCardDrillDown(null)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </DashboardLayout>
   );
 }
