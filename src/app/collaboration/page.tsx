@@ -1,27 +1,54 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Textarea } from "@/components/ui/textarea";
 import {
   MessageSquare,
-  Send,
   FileText,
   Clock,
-  User,
   Building2,
   Eye,
   Edit3,
   AlertTriangle,
-  History,
-  Users,
 } from "lucide-react";
+import { PageHeader, Panel } from "@/components/shared/page";
+import { StatusDot, Tag, type Tone } from "@/components/shared/status";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { useAppData } from "@/lib/data/app-data-context";
+import { cn } from "@/lib/utils";
+
+const NOTE_TYPE: Record<string, { tone: Tone; label: string }> = {
+  contact: { tone: "neutral", label: "Contact" },
+  review: { tone: "recommend", label: "Review" },
+  escalation: { tone: "warning", label: "Escalation" },
+  alert: { tone: "danger", label: "Alert" },
+};
+
+const initials = (name: string) =>
+  name
+    .split(/[\s.]+/)
+    .filter(Boolean)
+    .map((n) => n[0]?.toUpperCase())
+    .join("")
+    .slice(0, 2);
+
+function Initials({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-full bg-tile text-xs font-medium text-ink",
+        className
+      )}
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
 
 // Helper to get relative time string
 const getRelativeTime = (date: Date): string => {
@@ -56,7 +83,7 @@ const activityLogFallback: { action: string; user: string; time: string; icon: t
 
 export default function CollaborationPage() {
   // Backend data integration
-  const { data } = useAppData();
+  const { data, isLoading, error, refresh } = useAppData();
   
   const [newNote, setNewNote] = useState("");
   const [viewRole, setViewRole] = useState("Enterprise");
@@ -141,230 +168,187 @@ export default function CollaborationPage() {
     }));
   }, [data?.cases]);
 
+
+  // First load (no data yet) shows skeletons; a failed first load shows Retry.
+  const firstLoad = !data && isLoading;
+  const loadFailed = !data && !isLoading && Boolean(error);
+  const retry = () => void refresh();
+
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-              <MessageSquare className="h-6 w-6 text-primary" />
-              Collaboration
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Centralized communication channel between Enterprise and DCAs
-            </p>
-          </div>
-          <div className="flex items-center gap-3 bg-white p-1 rounded-lg border border-border shadow-sm">
-            <Button 
-              variant={viewRole === "Enterprise" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => setViewRole("Enterprise")}
-              className="text-xs h-8"
-            >
-              Enterprise View
-            </Button>
-            <Button 
-              variant={viewRole === "DCA" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => setViewRole("DCA")}
-              className="text-xs h-8"
-            >
-              DCA View
-            </Button>
-          </div>
-        </div>
+      <div className="flex flex-col gap-[22px]">
+        <PageHeader
+          eyebrow="Enterprise and agencies"
+          title="Collaboration"
+          description="One channel for updates between the enterprise and its agencies"
+          actions={
+            <div className="flex rounded-md bg-segment p-1" role="group" aria-label="View as">
+              {(["Enterprise", "DCA"] as const).map((role) => (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => setViewRole(role)}
+                  aria-pressed={viewRole === role}
+                  className={cn(
+                    "min-h-9 rounded-sm px-3.5 text-[13px] transition-colors pointer-coarse:min-h-11",
+                    viewRole === role ? "bg-panel font-medium text-ink" : "text-muted-foreground hover:text-ink"
+                  )}
+                >
+                  {role === "DCA" ? "Agency view" : "Enterprise view"}
+                </button>
+              ))}
+            </div>
+          }
+        />
 
-        <Tabs defaultValue="notes" className="space-y-6">
-          <TabsList className="bg-secondary/30 border border-border">
-            <TabsTrigger value="notes" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">
-              <MessageSquare className="mr-2 h-4 w-4" />
-              Case Notes
-            </TabsTrigger>
-            <TabsTrigger value="activity" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">
-              <History className="mr-2 h-4 w-4" />
-              Activity Log
-            </TabsTrigger>
+        {loadFailed && (
+          <ErrorState message={`Collaboration updates could not be loaded. ${error}`} onRetry={retry} />
+        )}
+
+        <Tabs defaultValue="notes" className="gap-[22px]">
+          <TabsList variant="underline">
+            <TabsTrigger value="notes">Case notes</TabsTrigger>
+            <TabsTrigger value="activity">Activity log</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="notes" className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 space-y-6">
-                <Card className="bg-white border-border shadow-sm">
-                  <CardHeader className="pb-3 border-b border-border bg-secondary/10">
-                    <CardTitle className="text-sm font-bold flex items-center gap-2 uppercase tracking-wider text-muted-foreground">
-                      <Edit3 className="h-4 w-4 text-primary" />
-                      Add Communication Update
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-6">
-                    <div className="space-y-4">
-                      <Textarea
-                        placeholder="Type your note here... (Visible to all participants)"
-                        value={newNote}
-                        onChange={(e) => setNewNote(e.target.value)}
-                        className="min-h-[100px] bg-slate-50 border-border focus:border-primary resize-none"
-                      />
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                          <User className="h-3.5 w-3.5" />
-                          Posting as {viewRole} User
-                        </div>
-                        <Button className="bg-primary hover:bg-primary/90 h-9 px-6 font-bold text-xs uppercase tracking-wider">
-                          <Send className="mr-2 h-3.5 w-3.5" />
-                          Post Update
-                        </Button>
-                      </div>
+          <TabsContent value="notes">
+            <div className="grid grid-cols-1 gap-[22px] lg:grid-cols-3">
+              <div className="flex min-w-0 flex-col gap-[22px] lg:col-span-2">
+                <Panel title="Add an update">
+                  <div className="space-y-3">
+                    <Textarea
+                      placeholder="Type your note. Everyone on the case can see it."
+                      aria-label="Update"
+                      value={newNote}
+                      onChange={(e) => setNewNote(e.target.value)}
+                      className="min-h-[100px] resize-none"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-xs text-muted-foreground">
+                        Posting as {viewRole === "DCA" ? "agency" : "enterprise"} user
+                      </span>
+                      <Button>Post update</Button>
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                </Panel>
 
-                <div className="space-y-4">
-                  {caseNotes.map((note) => (
-                    <Card key={note.id} className="bg-white border-border shadow-sm overflow-hidden">
-                      <div className="flex">
-                        <div className={`w-1.5 shrink-0 ${
-                          note.type === "contact" ? "bg-blue-500" :
-                          note.type === "review" ? "bg-violet-500" :
-                          note.type === "escalation" ? "bg-amber-500" : "bg-rose-500"
-                        }`} />
-                        <CardContent className="p-5 flex-1">
-                          <div className="flex items-start justify-between mb-3">
-                            <div className="flex items-center gap-3">
-                              <Avatar className="h-8 w-8 border border-border shadow-sm">
-                                <AvatarFallback className="bg-sky-50 text-primary text-[10px] font-bold">
-                                  {note.author.split(" ").map(n => n[0]).join("")}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div>
-                                <p className="text-sm font-bold text-foreground">{note.author}</p>
-                                <div className="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                                  <span>{note.role}</span>
-                                  <span>•</span>
-                                  <span>{note.organization}</span>
-                                </div>
+                <Panel title="Recent notes" divided>
+                  {firstLoad ? (
+                    <LoadingState rows={4} rowClassName="h-16" className="p-5" label="Loading notes" />
+                  ) : loadFailed ? (
+                    <div className="p-5">
+                      <ErrorState message="The notes could not be loaded." onRetry={retry} />
+                    </div>
+                  ) : caseNotes.length === 0 ? (
+                    <div className="p-5">
+                      <EmptyState>No notes yet.</EmptyState>
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-divider">
+                      {caseNotes.map((note) => {
+                        const type = NOTE_TYPE[note.type] ?? NOTE_TYPE.contact;
+                        return (
+                          <li key={note.id} className="flex gap-3 px-5 py-4">
+                            <Initials name={note.author} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                                <p className="text-sm">
+                                  <span className="font-medium text-ink">{note.author}</span>
+                                  <span className="text-muted-foreground"> · {note.role} · {note.organization}</span>
+                                </p>
+                                <span className="text-xs text-muted-foreground tabular-nums">{note.timestamp}</span>
                               </div>
+                              <p className="mt-1 text-sm leading-relaxed text-ink">{note.content}</p>
+                              <Tag tone={type.tone} className="mt-2">{type.label}</Tag>
                             </div>
-                            <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                              <Clock className="h-3 w-3" />
-                              {note.timestamp}
-                            </div>
-                          </div>
-                          <p className="text-sm text-foreground leading-relaxed pl-11">{note.content}</p>
-                        </CardContent>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </Panel>
               </div>
 
-              <div className="space-y-6">
-                <Card className="bg-white border-border shadow-sm">
-                  <CardHeader className="pb-3 border-b border-border bg-secondary/10">
-                    <CardTitle className="text-sm font-bold flex items-center gap-2 uppercase tracking-wider">
-                      <Users className="h-4 w-4 text-primary" />
-                      Active Participants
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-6">
-                    <div className="space-y-4">
-                      {participants.length > 0 ? participants.map((participant, idx) => (
-                        <div key={idx} className="flex items-center gap-3">
-                          <div className="relative">
-                            <Avatar className="h-8 w-8 border border-border">
-                              <AvatarFallback className="bg-slate-50 text-slate-600 text-[10px] font-bold">
-                                {participant.name.split(" ").map(n => n[0]).join("")}
-                              </AvatarFallback>
-                            </Avatar>
-                            {participant.active && (
-                              <div className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-white" />
-                            )}
+              <div className="flex min-w-0 flex-col gap-[22px]">
+                <Panel title="Participants">
+                  {firstLoad ? (
+                    <LoadingState rows={3} rowClassName="h-9" label="Loading participants" />
+                  ) : participants.length === 0 ? (
+                    <EmptyState>No active participants.</EmptyState>
+                  ) : (
+                    <ul className="space-y-3">
+                      {participants.map((participant, idx) => (
+                        <li key={idx} className="flex items-center gap-3">
+                          <Initials name={participant.name} />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">{participant.name}</p>
+                            <p className="text-xs text-muted-foreground">{participant.role}</p>
                           </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-bold text-foreground truncate">{participant.name}</p>
-                            <p className="text-[10px] text-muted-foreground uppercase font-semibold">{participant.role}</p>
-                          </div>
-                        </div>
-                      )) : (
-                        <p className="text-xs text-muted-foreground text-center py-2">No active participants</p>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
+                          {participant.active && <StatusDot tone="success" className="text-xs">Active</StatusDot>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
 
-                <Card className="bg-white border-border shadow-sm">
-                  <CardHeader className="pb-3 border-b border-border bg-secondary/10">
-                    <CardTitle className="text-sm font-bold flex items-center gap-2 uppercase tracking-wider">
-                      <FileText className="h-4 w-4 text-primary" />
-                      Shared Documents
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-6">
-                    <div className="space-y-3">
-                      {sharedDocuments.length > 0 ? sharedDocuments.map((doc, idx) => (
-                        <div key={idx} className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-50 border border-transparent hover:border-border transition-all group">
-                          <div className="flex items-center gap-3">
-                            <div className="h-8 w-8 flex items-center justify-center rounded-lg bg-sky-50 text-primary border border-sky-100 group-hover:bg-primary group-hover:text-white transition-colors">
-                              <FileText className="h-4 w-4" />
-                            </div>
-                            <div>
-                              <p className="text-xs font-bold text-foreground truncate max-w-[120px]">{doc.name}</p>
-                              <p className="text-[9px] font-bold text-muted-foreground uppercase">{doc.size}</p>
-                            </div>
+                <Panel title="Shared documents">
+                  {firstLoad ? (
+                    <LoadingState rows={3} rowClassName="h-9" label="Loading documents" />
+                  ) : sharedDocuments.length === 0 ? (
+                    <EmptyState>No shared documents.</EmptyState>
+                  ) : (
+                    <ul className="divide-y divide-divider">
+                      {sharedDocuments.map((doc, idx) => (
+                        <li key={idx} className="flex items-center gap-3 py-2.5">
+                          <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm">{doc.name}</p>
+                            <p className="text-xs text-muted-foreground">{doc.size}</p>
                           </div>
-                          <span className="text-[9px] font-bold text-muted-foreground uppercase">{doc.date}</span>
-                        </div>
-                      )) : (
-                        <p className="text-xs text-muted-foreground text-center py-2">No shared documents</p>
-                      )}
-                      <Button variant="outline" className="w-full mt-2 text-[10px] font-bold uppercase tracking-wider h-8 border-dashed border-2 hover:bg-slate-50">
-                        Upload Document
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
+                          <span className="text-xs whitespace-nowrap text-muted-foreground">{doc.date}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Button variant="outline" className="mt-3 w-full">
+                    Upload document
+                  </Button>
+                </Panel>
               </div>
             </div>
           </TabsContent>
 
-          <TabsContent value="activity" className="space-y-6">
-            <Card className="bg-white border-border shadow-sm">
-              <CardHeader className="pb-3 border-b border-border bg-secondary/10">
-                <CardTitle className="text-sm font-bold flex items-center gap-2 uppercase tracking-wider">
-                  <History className="h-4 w-4 text-primary" />
-                  Audit Trail / Activity Log
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="divide-y divide-border/50">
+          <TabsContent value="activity">
+            <Panel title="Activity log" divided>
+              {firstLoad ? (
+                <LoadingState rows={5} rowClassName="h-12" className="p-5" label="Loading activity" />
+              ) : loadFailed ? (
+                <div className="p-5">
+                  <ErrorState message="The activity log could not be loaded." onRetry={retry} />
+                </div>
+              ) : activities.length === 0 ? (
+                <div className="p-5">
+                  <EmptyState>No activity yet.</EmptyState>
+                </div>
+              ) : (
+                <ul className="divide-y divide-divider">
                   {activities.map((activity, idx) => {
                     const Icon = activity.icon;
                     return (
-                      <div key={idx} className="p-4 flex items-center gap-4 hover:bg-slate-50 transition-colors">
-                        <div className="h-8 w-8 flex items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                          <Icon className="h-4 w-4" />
+                      <li key={idx} className="flex items-center gap-4 px-5 py-3.5">
+                        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm text-ink">{activity.action}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {activity.user} · {activity.time}
+                          </p>
                         </div>
-                        <div className="flex-1">
-                          <p className="text-sm font-bold text-foreground">{activity.action}</p>
-                          <div className="flex items-center gap-4 mt-0.5">
-                            <span className="text-[10px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                              <User className="h-3 w-3" />
-                              {activity.user}
-                            </span>
-                            <span className="text-[10px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {activity.time}
-                            </span>
-                          </div>
-                        </div>
-                        <Badge variant="outline" className="text-[9px] font-bold text-muted-foreground uppercase tracking-tighter">
-                          System Log
-                        </Badge>
-                      </div>
+                      </li>
                     );
                   })}
-                </div>
-              </CardContent>
-            </Card>
+                </ul>
+              )}
+            </Panel>
           </TabsContent>
         </Tabs>
       </div>
