@@ -231,6 +231,12 @@ export interface DashboardMetrics {
   totalRecovered: number;
   recoveryRate: number;
   avgAgingDays: number;
+  // Open cases only: overdue - paid, and that amount times the engine's
+  // recovery probability (over the scored open cases).
+  openCases: number;
+  outstandingOpen: number;
+  expectedRecoveryOpen: number;
+  scoredOpenCases: number;
 }
 
 export interface SlaMetrics {
@@ -239,6 +245,7 @@ export interface SlaMetrics {
   breached: number;
   totalAlerts: number;
   breachRate: number;
+  breachedOutstanding: number; // still owed on the breached cases
 }
 
 export interface DcaPerformanceData {

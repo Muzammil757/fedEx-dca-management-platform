@@ -65,19 +65,20 @@ import {
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
 import { probabilityPercent } from "@/components/cases/engine-panels";
+import { outstandingOf } from "@/components/cases/case-display";
 import { useAuth } from "@/lib/auth/auth-context";
 import { caseApi, type ApiResult } from "@/lib/data/case-api";
 import type { Case, CaseStatus, DashboardKpis } from "@/lib/data/types";
-import { allowedTransitions, canAllocate, type WorkflowActor } from "@/lib/workflow/case-workflow";
+import { formatInr, formatPercent, round1 } from "@/lib/format";
+import { allowedTransitions, canAllocate, isOpenStatus, type WorkflowActor } from "@/lib/workflow/case-workflow";
 
-// Format currency helper
-function formatCurrency(amount: number): string {
-  if (amount >= 1000000) {
-    return `₹${(amount / 1000000).toFixed(1)}M`;
-  } else if (amount >= 1000) {
-    return `₹${(amount / 1000).toFixed(0)}K`;
-  }
-  return `₹${amount.toFixed(0)}`;
+// A chart with nothing to draw shows this instead of empty axes.
+function NoChartData({ message = "Not enough history yet", height = "h-[200px]" }: { message?: string; height?: string }) {
+  return (
+    <div className={`${height} w-full flex items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground`}>
+      {message}
+    </div>
+  );
 }
 
 // Relative time helper
@@ -95,39 +96,49 @@ function getRelativeTime(dateString: string): string {
   return `${diffDays} day${diffDays > 1 ? "s" : ""} ago`;
 }
 
-// KPI definitions - values will be computed from real data
-function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]) {
+// Top KPI tiles. `change` is shown only when it compares with a real
+// previous-period value (this month's payments against last month's).
+type KpiTile = {
+  title: string;
+  value: string;
+  change?: string;
+  trend?: "up" | "down";
+  icon: typeof ShieldAlert;
+  importance: string;
+  subtext: string;
+  tooltip: string;
+};
+
+function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]): KpiTile[] {
   if (!data) {
     return [
-      { title: "SLA Breaches", value: "0", change: "0", trend: "up", icon: ShieldAlert, importance: "critical", subtext: "Loading...", tooltip: "" },
-      { title: "High-Risk Accounts", value: "0", change: "0", trend: "up", icon: AlertTriangle, importance: "warning", subtext: "Loading...", tooltip: "" },
-      { title: "Active Cases", value: "0", change: "0", trend: "up", icon: FileText, importance: "attention", subtext: "Loading...", tooltip: "" },
-      { title: "Total Overdue", value: "₹0", change: "0", trend: "up", icon: DollarSign, importance: "neutral", subtext: "Loading...", tooltip: "" },
-      { title: "Expected Recoveries", value: "₹0", change: "0", trend: "up", icon: TrendingUp, importance: "healthy", subtext: "Loading...", tooltip: "" },
-      { title: "Recovered This Month", value: "₹0", change: "0", trend: "up", icon: CheckCircle2, importance: "healthy", subtext: "Loading...", tooltip: "" },
+      { title: "SLA Breaches", value: "0", icon: ShieldAlert, importance: "critical", subtext: "Loading...", tooltip: "" },
+      { title: "High-Risk Accounts", value: "0", icon: AlertTriangle, importance: "warning", subtext: "Loading...", tooltip: "" },
+      { title: "Active Cases", value: "0", icon: FileText, importance: "attention", subtext: "Loading...", tooltip: "" },
+      { title: "Outstanding (Open)", value: formatInr(0), icon: DollarSign, importance: "neutral", subtext: "Loading...", tooltip: "" },
+      { title: "Expected Recoveries", value: formatInr(0), icon: TrendingUp, importance: "healthy", subtext: "Loading...", tooltip: "" },
+      { title: "Recovered This Month", value: formatInr(0), icon: CheckCircle2, importance: "healthy", subtext: "Loading...", tooltip: "" },
     ];
   }
 
   const { dashboardMetrics, slaMetrics, casesByPriority } = data;
   const thisMonth = data.kpis?.trend.at(-1);
+  const lastMonth = data.kpis?.trend.at(-2);
+  const monthDelta = thisMonth && lastMonth ? thisMonth.totalRecovered - lastMonth.totalRecovered : null;
   const highRiskCount = (casesByPriority?.high || 0) + (casesByPriority?.critical || 0);
 
   return [
     {
       title: "SLA Breaches",
       value: String(slaMetrics?.breached || 0),
-      change: slaMetrics?.breached ? `+${slaMetrics.breached}` : "0",
-      trend: "up" as const,
       icon: ShieldAlert,
       importance: slaMetrics?.breached && slaMetrics.breached > 0 ? "critical" : "healthy",
       subtext: `${slaMetrics?.atRisk || 0} at risk`,
-      tooltip: `${slaMetrics?.breached || 0} cases have exceeded their SLA deadline.`,
+      tooltip: `${slaMetrics?.breached || 0} cases have passed an SLA deadline.`,
     },
     {
       title: "High-Risk Accounts",
       value: String(highRiskCount),
-      change: `+${highRiskCount}`,
-      trend: "up" as const,
       icon: AlertTriangle,
       importance: highRiskCount > 0 ? "warning" : "healthy",
       subtext: `${casesByPriority?.critical || 0} critical priority`,
@@ -136,42 +147,38 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]) {
     {
       title: "Active Cases",
       value: String(dashboardMetrics?.activeCases || 0),
-      change: `+${dashboardMetrics?.activeCases || 0}`,
-      trend: "up" as const,
       icon: FileText,
       importance: "attention",
       subtext: `${dashboardMetrics?.unassignedCases || 0} unassigned`,
       tooltip: `Total active recovery cases. ${dashboardMetrics?.unassignedCases || 0} pending assignment.`,
     },
     {
-      title: "Total Overdue",
-      value: formatCurrency(dashboardMetrics?.totalOverdue || 0),
-      change: "+0%",
-      trend: "up" as const,
+      title: "Outstanding (Open)",
+      value: formatInr(dashboardMetrics?.outstandingOpen ?? 0),
       icon: DollarSign,
       importance: "neutral",
-      subtext: `Across ${dashboardMetrics?.totalCases || 0} cases`,
-      tooltip: `Total outstanding amount pending recovery.`,
+      subtext: `Across ${dashboardMetrics?.openCases ?? 0} open cases`,
+      tooltip: "Still owed on open cases: overdue amount minus payments. Closed history is not included.",
     },
     {
       title: "Expected Recoveries",
-      value: formatCurrency((dashboardMetrics?.totalOverdue || 0) * (dashboardMetrics?.recoveryRate || 0) / 100),
-      change: `+${(dashboardMetrics?.recoveryRate || 0).toFixed(1)}%`,
-      trend: "up" as const,
+      value: formatInr(dashboardMetrics?.expectedRecoveryOpen ?? 0),
       icon: TrendingUp,
       importance: "healthy",
-      subtext: `${(dashboardMetrics?.recoveryRate || 0).toFixed(1)}% projected rate`,
-      tooltip: `Predicted recovery based on current case status.`,
+      subtext: `${dashboardMetrics?.scoredOpenCases ?? 0} scored open cases`,
+      tooltip: "Outstanding amount of each open case times its recovery probability.",
     },
     {
       title: "Recovered This Month",
-      value: formatCurrency(thisMonth?.totalRecovered || 0),
-      change: `${thisMonth?.finishedCases || 0}`,
-      trend: "up" as const,
+      value: formatInr(thisMonth?.totalRecovered ?? 0),
+      ...(monthDelta !== null && {
+        change: `${monthDelta >= 0 ? "+" : "-"}${formatInr(Math.abs(monthDelta))}`,
+        trend: monthDelta >= 0 ? ("up" as const) : ("down" as const),
+      }),
       icon: CheckCircle2,
       importance: "healthy",
-      subtext: `${thisMonth?.finishedCases || 0} cases finished this month`,
-      tooltip: `Payments received this calendar month.`,
+      subtext: lastMonth ? `${formatInr(lastMonth.totalRecovered)} last month` : "Payments received",
+      tooltip: "Payments received this calendar month; the badge compares with last month.",
     },
   ];
 }
@@ -208,7 +215,11 @@ interface ActivityItem {
 }
 
 // Section 8 KPIs (docs/PLAN.md) from the scoped dashboard response.
-const pct = (value: number | null) => (value === null ? "–" : `${value.toFixed(1)}%`);
+const pct = formatPercent;
+
+// The trend needs at least two months with something measured.
+const hasTrendHistory = (k: DashboardKpis) =>
+  k.trend.filter((m) => m.finishedCases > 0 || m.recoveryRate !== null || m.slaCompliance !== null).length >= 2;
 
 function kpiTiles(k: DashboardKpis) {
   return [
@@ -229,127 +240,101 @@ function kpiTiles(k: DashboardKpis) {
   ];
 }
 
-// Helper to compute radar chart data from real metrics
+// Escalation radar: shares of the active cases (the same cases as the
+// tiles), to 1 decimal. Null when there are no active cases.
 function computeRadarData(data: ReturnType<typeof useAppData>["data"]) {
-  if (!data || !data.dashboardMetrics?.totalCases) {
-    return [
-      { metric: "SLA Breaches", value: 0, fullMark: 100 },
-      { metric: "Legal Escalations", value: 0, fullMark: 100 },
-      { metric: "Negotiations", value: 0, fullMark: 100 },
-      { metric: "High-Risk", value: 0, fullMark: 100 },
-    ];
-  }
-  
-  const totalCases = data.dashboardMetrics.totalCases || 1;
-  const slaBreaches = data.slaMetrics?.breached || 0;
-  const legalCases = data.casesByStatus?.legal_review || 0;
-  const negotiatingCases = data.casesByStatus?.negotiating || 0;
-  const highRiskCases = (data.casesByPriority?.high || 0) + (data.casesByPriority?.critical || 0);
-  
+  const active = data?.cases ?? [];
+  if (active.length === 0) return null;
+  const share = (count: number) => round1((count / active.length) * 100);
   return [
-    { metric: "SLA Breaches", value: Math.round((slaBreaches / totalCases) * 100), fullMark: 100 },
-    { metric: "Legal Escalations", value: Math.round((legalCases / totalCases) * 100), fullMark: 100 },
-    { metric: "Negotiations", value: Math.round((negotiatingCases / totalCases) * 100), fullMark: 100 },
-    { metric: "High-Risk", value: Math.round((highRiskCases / totalCases) * 100), fullMark: 100 },
+    { metric: "SLA Breaches", value: share(active.filter(c => c.slaStatus === "breached").length), fullMark: 100 },
+    { metric: "Legal Escalations", value: share(active.filter(c => c.status === "legal_review").length), fullMark: 100 },
+    { metric: "Negotiations", value: share(active.filter(c => c.status === "negotiating").length), fullMark: 100 },
+    { metric: "High-Risk", value: share(active.filter(c => c.priority === "high" || c.priority === "critical").length), fullMark: 100 },
   ];
 }
 
-// Helper to compute dynamic insight from real data
+// Banner from the same figures as the tiles.
 function computeInsightState(data: ReturnType<typeof useAppData>["data"]) {
   if (!data) {
-    return {
-      state: "normal" as const,
-      message: "📊 Loading dashboard data...",
-      action: "View Dashboard",
-    };
+    return { state: "normal" as const, message: "Loading dashboard data...", action: "View Cases" };
   }
-  
+
   const breachedCount = data.slaMetrics?.breached || 0;
   const atRiskCount = data.slaMetrics?.atRisk || 0;
-  const legalAmount = data.cases
-    ?.filter(c => c.status === "legal_review" || c.isEscalated)
-    .reduce((sum, c) => sum + parseFloat(c.overdueAmount || "0"), 0) || 0;
-  
+
   if (breachedCount > 0) {
-    const amountStr = legalAmount >= 1000000 
-      ? `₹${(legalAmount / 1000000).toFixed(1)}M` 
-      : legalAmount >= 1000 
-        ? `₹${(legalAmount / 1000).toFixed(0)}K`
-        : `₹${legalAmount.toFixed(0)}`;
     return {
       state: "crisis" as const,
-      message: `🚨 ${breachedCount} SLA ${breachedCount === 1 ? 'penalty' : 'penalties'} triggered. ${amountStr} at legal escalation risk.`,
-      action: "View Critical Cases",
+      message: `${breachedCount} SLA ${breachedCount === 1 ? "breach" : "breaches"} · ${formatInr(data.slaMetrics.breachedOutstanding ?? 0)} outstanding on breached cases`,
+      action: "View Breached Cases",
     };
   }
-  
   if (atRiskCount > 0) {
     return {
       state: "risk" as const,
-      message: `⚠ ${atRiskCount} ${atRiskCount === 1 ? 'account' : 'accounts'} nearing SLA breach within 24 hours.`,
+      message: `${atRiskCount} ${atRiskCount === 1 ? "case" : "cases"} at risk of an SLA breach`,
       action: "Review At-Risk",
     };
   }
-  
   return {
     state: "normal" as const,
-    message: "📊 Recovery performance stable. No immediate action required.",
-    action: "View Dashboard",
+    message: "No SLA breaches or at-risk cases",
+    action: "View Cases",
   };
 }
 
-// Helper to compute KPI breakdowns from real data
-function computeKpiBreakdowns(data: ReturnType<typeof useAppData>["data"]): Record<string, { label: string; value: string; trend?: string }[]> {
+// Drill-down rows for each tile, from the same scoped data.
+function computeKpiBreakdowns(data: ReturnType<typeof useAppData>["data"]): Record<string, { label: string; value: string }[]> {
   if (!data) return {};
-  
-  const formatAmount = (amount: number) => {
-    return amount >= 1000000 ? `₹${(amount / 1000000).toFixed(1)}M` : amount >= 1000 ? `₹${(amount / 1000).toFixed(0)}K` : `₹${amount.toFixed(0)}`;
-  };
-  
-  // SLA Breaches breakdown by DCA
-  const slaBreachesByDca = data.dcaPerformance?.map(dca => {
-    const breaches = data.cases?.filter(c => c.dcaAgencyId === dca.agency.id && c.slaStatus === "breached").length || 0;
-    return { label: dca.agency.agencyName, value: `${breaches} breaches`, trend: breaches > 0 ? `+${breaches}` : "0" };
-  }).filter(d => d.value !== "0 breaches") || [];
-  
-  // High-Risk breakdown
-  const criticalCases = data.cases?.filter(c => c.priority === "critical") || [];
-  const highCases = data.cases?.filter(c => c.priority === "high") || [];
-  const breachedCases = data.cases?.filter(c => c.slaStatus === "breached") || [];
-  
-  // Active cases breakdown by status
+  const active = data.cases ?? [];
+  const open = active.filter(c => isOpenStatus(c.status));
+
+  const slaBreachesByDca = (data.dcaPerformance ?? [])
+    .map(dca => ({
+      label: dca.agency.agencyName,
+      count: active.filter(c => c.dcaAgencyId === dca.agency.id && c.slaStatus === "breached").length,
+    }))
+    .filter(d => d.count > 0)
+    .map(d => ({ label: d.label, value: `${d.count} ${d.count === 1 ? "breach" : "breaches"}` }));
+
+  const criticalCases = active.filter(c => c.priority === "critical");
+  const highCases = active.filter(c => c.priority === "high");
+  const breachedCases = active.filter(c => c.slaStatus === "breached");
+
   const activeCasesBreakdown = [
-    { label: "In Progress", value: `${data.casesByStatus?.allocated || 0} cases` },
+    { label: "Allocated", value: `${data.casesByStatus?.allocated || 0} cases` },
     { label: "Negotiating", value: `${data.casesByStatus?.negotiating || 0} cases` },
     { label: "Payment Plan", value: `${data.casesByStatus?.payment_plan || 0} cases` },
     { label: "Legal", value: `${data.casesByStatus?.legal_review || 0} cases` },
   ].filter(d => d.value !== "0 cases");
-  
-  // Total overdue breakdown by amount range
-  const casesByAmount = {
-    over100k: data.cases?.filter(c => parseFloat(c.overdueAmount) >= 100000) || [],
-    "50k_100k": data.cases?.filter(c => parseFloat(c.overdueAmount) >= 50000 && parseFloat(c.overdueAmount) < 100000) || [],
-    "20k_50k": data.cases?.filter(c => parseFloat(c.overdueAmount) >= 20000 && parseFloat(c.overdueAmount) < 50000) || [],
-    under20k: data.cases?.filter(c => parseFloat(c.overdueAmount) < 20000) || [],
-  };
-  
-  const sumAmount = (cases: typeof casesByAmount.over100k) => cases.reduce((sum, c) => sum + parseFloat(c.overdueAmount), 0);
-  
-  const overdueBreakdown: { label: string; value: string }[] = [];
-  if (casesByAmount.over100k.length > 0) overdueBreakdown.push({ label: "> ₹100K", value: formatAmount(sumAmount(casesByAmount.over100k)) });
-  if (casesByAmount["50k_100k"].length > 0) overdueBreakdown.push({ label: "₹50K - ₹100K", value: formatAmount(sumAmount(casesByAmount["50k_100k"])) });
-  if (casesByAmount["20k_50k"].length > 0) overdueBreakdown.push({ label: "₹20K - ₹50K", value: formatAmount(sumAmount(casesByAmount["20k_50k"])) });
-  if (casesByAmount.under20k.length > 0) overdueBreakdown.push({ label: "< ₹20K", value: formatAmount(sumAmount(casesByAmount.under20k)) });
-  
-  // Expected recoveries by the engine's recovery probability (cases it has
-  // not scored are left out)
-  const probOf = (c: (typeof data.cases)[number]) => probabilityPercent(c.recoveryProbability);
-  const highProbCases = data.cases?.filter(c => (probOf(c) ?? -1) >= 80) || [];
-  const medProbCases = data.cases?.filter(c => { const p = probOf(c); return p !== null && p >= 50 && p < 80; }) || [];
-  const lowProbCases = data.cases?.filter(c => { const p = probOf(c); return p !== null && p < 50; }) || [];
-  
-  const totalRecovered = data.dashboardMetrics?.totalRecovered || 0;
-  
+
+  // Outstanding on open cases, by size.
+  const ranges = [
+    { label: "₹1.0L and over", min: 100000, max: Infinity },
+    { label: "₹50.0K – ₹1.0L", min: 50000, max: 100000 },
+    { label: "₹20.0K – ₹50.0K", min: 20000, max: 50000 },
+    { label: "Under ₹20.0K", min: 0, max: 20000 },
+  ];
+  const outstandingBreakdown = ranges
+    .map(r => {
+      const amounts = open.map(outstandingOf).filter(v => v >= r.min && v < r.max);
+      return { label: r.label, count: amounts.length, total: amounts.reduce((t, v) => t + v, 0) };
+    })
+    .filter(r => r.count > 0)
+    .map(r => ({ label: `${r.label} (${r.count})`, value: formatInr(r.total) }));
+
+  // Expected recovery (outstanding × probability) by probability band.
+  const expectedIn = (min: number, max: number) =>
+    open.reduce((t, c) => {
+      const p = probabilityPercent(c.recoveryProbability);
+      return p !== null && p >= min && p < max ? t + outstandingOf(c) * (p / 100) : t;
+    }, 0);
+
+  const trend = data.kpis?.trend ?? [];
+  const thisMonth = trend.at(-1);
+  const lastMonth = trend.at(-2);
+
   return {
     "SLA Breaches": slaBreachesByDca.length > 0 ? slaBreachesByDca : [{ label: "No SLA breaches", value: "0" }],
     "High-Risk Accounts": [
@@ -358,13 +343,16 @@ function computeKpiBreakdowns(data: ReturnType<typeof useAppData>["data"]): Reco
       { label: "SLA Breached", value: `${breachedCases.length} accounts` },
     ].filter(d => d.value !== "0 accounts"),
     "Active Cases": activeCasesBreakdown.length > 0 ? activeCasesBreakdown : [{ label: "No active cases", value: "0" }],
-    "Total Overdue": overdueBreakdown.length > 0 ? overdueBreakdown : [{ label: "No overdue", value: "₹0" }],
+    "Outstanding (Open)": outstandingBreakdown.length > 0 ? outstandingBreakdown : [{ label: "Nothing outstanding", value: formatInr(0) }],
     "Expected Recoveries": [
-      { label: "High Probability (>80%)", value: formatAmount(sumAmount(highProbCases)) },
-      { label: "Medium (50-80%)", value: formatAmount(sumAmount(medProbCases)) },
-      { label: "Low (<50%)", value: formatAmount(sumAmount(lowProbCases)) },
+      { label: "High probability (80% and over)", value: formatInr(expectedIn(80, 101)) },
+      { label: "Medium (50–80%)", value: formatInr(expectedIn(50, 80)) },
+      { label: "Low (under 50%)", value: formatInr(expectedIn(0, 50)) },
     ],
-    "Recovered This Month": [{ label: "Total Recovered", value: formatAmount(totalRecovered) }],
+    "Recovered This Month": [
+      { label: "This month", value: formatInr(thisMonth?.totalRecovered ?? 0) },
+      { label: "Last month", value: formatInr(lastMonth?.totalRecovered ?? 0) },
+    ],
   };
 }
 
@@ -440,6 +428,8 @@ export default function HomePage() {
   const actor: WorkflowActor | null = user
     ? { id: user.id, role: user.role, agencyId: user.agencyId ?? null }
     : null;
+  // Cost of collection is for the admin and DCA managers, not agents.
+  const isAgent = user?.role === "dca_agent";
   const [userName, setUserName] = useState("");
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -495,7 +485,7 @@ export default function HomePage() {
           id: index + 1,
           caseId: c.caseNumber,
           name: c.customer?.name || "Unknown Customer",
-          amount: `₹${parseFloat(c.overdueAmount || "0").toLocaleString()}`,
+          amount: formatInr(parseFloat(c.overdueAmount || "0")),
           creditScore: c.customer?.creditScore || 600,
           status,
           priority: (c.priority === "critical" ? "high" : c.priority) as "high" | "medium" | "low",
@@ -737,14 +727,16 @@ export default function HomePage() {
                           <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${styles.icon}`}>
                             <Icon className={`h-4 w-4 ${isCritical ? "animate-pulse" : ""}`} />
                           </div>
-                          <div className={`flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${styles.badge}`}>
-                            {kpi.trend === "up" ? (
-                              <ArrowUpRight className="h-2.5 w-2.5" />
-                            ) : (
-                              <ArrowDownRight className="h-2.5 w-2.5" />
-                            )}
-                            {kpi.change}
-                          </div>
+                          {kpi.change && (
+                            <div className={`flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${styles.badge}`}>
+                              {kpi.trend === "up" ? (
+                                <ArrowUpRight className="h-2.5 w-2.5" />
+                              ) : (
+                                <ArrowDownRight className="h-2.5 w-2.5" />
+                              )}
+                              {kpi.change}
+                            </div>
+                          )}
                         </div>
                         <p className={`text-2xl font-extrabold tracking-tight ${isCritical ? "text-rose-700" : "text-foreground"}`}>
                           {kpi.value}
@@ -788,7 +780,7 @@ export default function HomePage() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-                <Card className="lg:col-span-2 bg-white border-border shadow-sm">
+                <Card className={`${isAgent ? "lg:col-span-3" : "lg:col-span-2"} bg-white border-border shadow-sm`}>
                   <CardHeader className="pb-2 border-b border-border/50">
                     <CardTitle className="text-sm font-bold flex items-center gap-2">
                       <TrendingUp className="h-4 w-4 text-primary" />
@@ -796,6 +788,9 @@ export default function HomePage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="pt-4">
+                    {!hasTrendHistory(data.kpis) ? (
+                      <NoChartData height="h-[220px]" />
+                    ) : (
                     <div className="h-[220px] w-full">
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={data.kpis.trend} margin={{ top: 5, right: 10, left: -15, bottom: 0 }}>
@@ -803,7 +798,7 @@ export default function HomePage() {
                           <XAxis dataKey="month" tick={{ fontSize: 10 }} />
                           <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} unit="%" />
                           <ChartTooltip
-                            formatter={(value) => (typeof value === "number" ? `${value.toFixed(1)}%` : "–")}
+                            formatter={(value) => (typeof value === "number" ? formatPercent(value) : "–")}
                           />
                           <Legend wrapperStyle={{ fontSize: 11 }} />
                           <Line type="monotone" dataKey="recoveryRate" name="Recovery rate" stroke="#2563eb" strokeWidth={2} connectNulls />
@@ -812,6 +807,7 @@ export default function HomePage() {
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
+                    )}
                   </CardContent>
                 </Card>
 
@@ -825,6 +821,9 @@ export default function HomePage() {
                   <CardContent className="pt-4 space-y-3">
                     {(() => {
                       const most = Math.max(1, ...data.kpis.ageingBuckets.map((b) => b.cases));
+                      if (data.kpis.ageingBuckets.every((b) => b.cases === 0)) {
+                        return <NoChartData message="No open cases" height="h-[160px]" />;
+                      }
                       return data.kpis.ageingBuckets.map((bucket) => (
                         <div key={bucket.label}>
                           <div className="flex items-center justify-between text-xs mb-1">
@@ -840,6 +839,7 @@ export default function HomePage() {
                   </CardContent>
                 </Card>
 
+                {!isAgent && (
                 <Card className="bg-white border-border shadow-sm">
                   <CardHeader className="pb-2 border-b border-border/50">
                     <CardTitle className="text-sm font-bold flex items-center gap-2">
@@ -856,7 +856,7 @@ export default function HomePage() {
                           <div>
                             <p className="font-bold text-foreground">{row.agencyName}</p>
                             <p className="text-muted-foreground">
-                              {formatCurrency(row.commissionCost)} on {formatCurrency(row.totalRecovered)}
+                              {formatInr(row.commissionCost)} on {formatInr(row.totalRecovered)}
                             </p>
                           </div>
                           <span className="font-bold">{pct(row.costPercent)}</span>
@@ -865,6 +865,7 @@ export default function HomePage() {
                     )}
                   </CardContent>
                 </Card>
+                )}
               </div>
             </section>
           )}
@@ -1129,6 +1130,10 @@ export default function HomePage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="pt-4">
+                {!radarData ? (
+                  <NoChartData message="No active cases" />
+                ) : (
+                <>
                 <div className="h-[200px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
@@ -1167,7 +1172,7 @@ export default function HomePage() {
                             item.value >= 80 ? "text-rose-600" :
                             item.value >= 60 ? "text-amber-600" :
                             "text-emerald-600"
-                          }`}>{item.value}%</span>
+                          }`}>{formatPercent(item.value)}</span>
                         </div>
                       </TooltipTrigger>
                       <TooltipContent>
@@ -1180,6 +1185,8 @@ export default function HomePage() {
                     </Tooltip>
                   ))}
                 </div>
+                </>
+                )}
               </CardContent>
             </Card>
           </section>
@@ -1256,7 +1263,7 @@ export default function HomePage() {
                         <div className="flex-1">
                           <div className="flex items-center justify-between mb-1.5">
                             <span className="text-sm font-bold text-foreground">{dca.name}</span>
-                            <span className="text-xs font-bold text-primary">{dca.rate}%</span>
+                            <span className="text-xs font-bold text-primary">{formatPercent(dca.rate)}</span>
                           </div>
                           <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
                             <div 
@@ -1332,7 +1339,7 @@ export default function HomePage() {
                             <p className="text-xs text-muted-foreground">{dca.specialisation}</p>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-primary">{dca.rate}%</span>
+                            <span className="text-xs font-bold text-primary">{formatPercent(dca.rate)}</span>
                             <div className="h-2 w-8 rounded-full bg-slate-100 overflow-hidden">
                               <div className="h-full rounded-full bg-primary" style={{ width: `${dca.rate}%` }} />
                             </div>
@@ -1414,14 +1421,12 @@ export default function HomePage() {
                       "text-foreground"
                     }`}>{selectedKPI.value}</p>
                     <p className="text-sm text-muted-foreground mt-1">{selectedKPI.tooltip}</p>
-                    <div className={`inline-flex items-center gap-1 mt-2 text-sm font-bold ${
-                      selectedKPI.importance === "critical" ? "text-rose-600" :
-                      selectedKPI.importance === "warning" ? "text-amber-600" :
-                      "text-emerald-600"
-                    }`}>
-                      {selectedKPI.trend === "up" ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}
-                      {selectedKPI.change} from last period
-                    </div>
+                    {selectedKPI.change && (
+                      <div className="inline-flex items-center gap-1 mt-2 text-sm font-bold text-emerald-600">
+                        {selectedKPI.trend === "up" ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}
+                        {selectedKPI.change} vs last month
+                      </div>
+                    )}
                   </div>
 
                   {/* Breakdown */}
@@ -1431,16 +1436,7 @@ export default function HomePage() {
                       {kpiBreakdowns[selectedKPI.title]?.map((item, idx) => (
                         <div key={idx} className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-border/50">
                           <span className="text-sm font-medium text-foreground">{item.label}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-foreground">{item.value}</span>
-                            {item.trend && (
-                              <span className={`text-xs font-bold ${
-                                item.trend.startsWith("+") ? "text-rose-600" : 
-                                item.trend.startsWith("-") ? "text-emerald-600" : 
-                                "text-slate-500"
-                              }`}>{item.trend}</span>
-                            )}
-                          </div>
+                          <span className="text-sm font-bold text-foreground">{item.value}</span>
                         </div>
                       ))}
                     </div>

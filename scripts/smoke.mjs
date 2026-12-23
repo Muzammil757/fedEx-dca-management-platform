@@ -212,6 +212,32 @@ check("GET /api/dashboard kpis: the section 8 KPIs and a 12-month trend",
   && kpis?.ageingBuckets?.length === 5 && kpis?.costOfCollection?.length >= 1,
   `keys=${Object.keys(kpis ?? {})} trend=${kpis?.trend?.length}`);
 console.log("      kpis:", JSON.stringify({ ...kpis, trend: undefined, costOfCollection: kpis?.costOfCollection?.length }));
+{
+  // Outstanding and expected recovery count open cases only (no closed history).
+  const OPEN = ["unassigned", "allocated", "contacted", "negotiating", "payment_plan", "escalated", "legal_review"];
+  const [dashNow, casesNow] = await Promise.all([
+    req("GET", "/api/dashboard", { cookie: ac }),
+    req("GET", "/api/cases", { cookie: ac }),
+  ]);
+  const m = dashNow.json?.dashboard?.dashboardMetrics;
+  const sla = dashNow.json?.dashboard?.slaMetrics;
+  const cents = (v) => Math.round(Number(v ?? 0) * 100);
+  const open = (casesNow.json?.cases ?? []).filter((c) => OPEN.includes(c.status));
+  const owed = (c) => Math.max(cents(c.overdueAmount) - cents(c.paidAmount), 0);
+  const expectedOutstanding = open.reduce((t, c) => t + owed(c), 0) / 100;
+  check("GET /api/dashboard: outstanding is open cases only (overdue - paid)",
+    m?.openCases === open.length && Math.abs(m?.outstandingOpen - expectedOutstanding) < 0.01,
+    `open=${m?.openCases}/${open.length} outstanding=${m?.outstandingOpen}/${expectedOutstanding}`);
+  check("GET /api/dashboard: expected recovery <= outstanding, over scored open cases",
+    m?.expectedRecoveryOpen >= 0 && m?.expectedRecoveryOpen <= m?.outstandingOpen
+    && m?.scoredOpenCases === open.filter((c) => c.recoveryProbability !== null).length,
+    `expected=${m?.expectedRecoveryOpen} scored=${m?.scoredOpenCases}`);
+  check("GET /api/dashboard: breached outstanding present, percentages to 1 decimal",
+    typeof sla?.breachedOutstanding === "number" && sla.breachedOutstanding >= 0
+    && [m?.recoveryRate, sla?.breachRate, ...(dashNow.json?.dashboard?.dcaPerformance ?? []).map((d) => d.recoveryRate)]
+      .every((v) => Math.round(v * 10) === v * 10 || Math.abs(Math.round(v * 10) - v * 10) < 1e-9),
+    `breachedOutstanding=${sla?.breachedOutstanding} breaches=${sla?.breached}`);
+}
 
 // invalid input -> 400
 const unassignedCase = adminCases.find((c) => c.status === "unassigned" && !c.dcaAgencyId);

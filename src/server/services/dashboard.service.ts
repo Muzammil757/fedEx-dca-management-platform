@@ -23,7 +23,7 @@ import { listPaymentsSince } from "@/server/repositories/daily-job.repository";
 import { listAgencies } from "@/server/repositories/dca-agencies.repository";
 import { scoped } from "@/server/repositories/scope";
 import { db } from "@/lib/db";
-import { isActiveStatus } from "@/lib/workflow/case-workflow";
+import { isActiveStatus, isOpenStatus } from "@/lib/workflow/case-workflow";
 import type { AuthUser } from "./auth.service";
 import { toAgencyDto, toCaseDto } from "./mappers";
 import { loadPolicyLookup, policyMap, slaInputOf, type PolicyLookup } from "./sla-context";
@@ -47,6 +47,9 @@ const CLOSED_STATUSES: readonly string[] = ["resolved", "closed", "written_off"]
 const isResolved = (c: Case) => c.status === "resolved" || c.status === "closed";
 const sum = (cases: Case[], field: "overdueAmount" | "paidAmount") =>
   cases.reduce((total, c) => total + parseFloat(c[field] || "0"), 0);
+// Still owed on a case: overdue - paid, never below zero (in cents).
+const outstandingCents = (c: Case) => Math.max(toCents(c.overdueAmount) - toCents(c.paidAmount), 0);
+const sumOutstanding = (cases: Case[]) => Number(fromCents(cases.reduce((t, c) => t + outstandingCents(c), 0)));
 
 export async function getDashboard(user: AuthUser, now = new Date()) {
   const trendStart = trendStartOf(now);
@@ -124,6 +127,14 @@ export async function getDashboard(user: AuthUser, now = new Date()) {
 
   const totalOverdue = sum(cases, "overdueAmount");
   const totalRecovered = sum(cases, "paidAmount");
+  // Open work only (no closed history): what is still owed, and that
+  // amount weighted by the engine's recovery probability (scored cases).
+  const open = cases.filter((c) => isOpenStatus(c.status));
+  const scoredOpen = open.filter((c) => c.recoveryProbability !== null);
+  const expectedCents = scoredOpen.reduce(
+    (t, c) => t + Math.round(outstandingCents(c) * Number(c.recoveryProbability)),
+    0
+  );
   const count = (predicate: (c: Case) => boolean) => cases.filter(predicate).length;
   const countActive = (predicate: (c: Case) => boolean) => active.filter(predicate).length;
 
@@ -134,7 +145,11 @@ export async function getDashboard(user: AuthUser, now = new Date()) {
     unassignedCases: count((c) => c.status === "unassigned"),
     totalOverdue,
     totalRecovered,
-    recoveryRate: totalOverdue > 0 ? (totalRecovered / totalOverdue) * 100 : 0,
+    recoveryRate: totalOverdue > 0 ? round1((totalRecovered / totalOverdue) * 100)! : 0,
+    openCases: open.length,
+    outstandingOpen: sumOutstanding(open),
+    expectedRecoveryOpen: Number(fromCents(expectedCents)),
+    scoredOpenCases: scoredOpen.length,
     avgAgingDays:
       active.length > 0
         ? Math.round(active.reduce((total, c) => total + c.agingDays, 0) / active.length)
@@ -147,7 +162,8 @@ export async function getDashboard(user: AuthUser, now = new Date()) {
     atRisk: countActive((c) => c.slaStatus === "at-risk"),
     breached,
     totalAlerts: countActive((c) => c.slaStatus !== "on-track"),
-    breachRate: active.length > 0 ? (breached / active.length) * 100 : 0,
+    breachRate: active.length > 0 ? round1((breached / active.length) * 100)! : 0,
+    breachedOutstanding: sumOutstanding(active.filter((c) => c.slaStatus === "breached")),
   };
 
   const casesByStatus: CasesByStatus = {
@@ -177,7 +193,7 @@ export async function getDashboard(user: AuthUser, now = new Date()) {
         totalCases: agencyCases.length,
         activeCases: agencyCases.filter((c) => !CLOSED_STATUSES.includes(c.status)).length,
         resolvedCases: resolved.length,
-        recoveryRate: agencyCases.length > 0 ? (resolved.length / agencyCases.length) * 100 : 0,
+        recoveryRate: agencyCases.length > 0 ? round1((resolved.length / agencyCases.length) * 100)! : 0,
         // Days from allocation to finish, and SLA compliance over the KPI
         // window (met ÷ due), as on the scorecards.
         avgResolutionDays: Math.round(mean(finishedDays.get(agency.id) ?? []) ?? 0),
