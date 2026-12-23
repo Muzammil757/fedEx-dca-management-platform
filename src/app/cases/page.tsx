@@ -127,6 +127,9 @@ export default function CasesPage() {
     ? { id: user.id, role: user.role, agencyId: user.agencyId ?? null }
     : null;
   const isAdmin = user?.role === "enterprise_admin";
+  // Automation rule 2's review list (docs/PLAN.md section 6): a filter for
+  // the DCA Manager.
+  const isManager = user?.role === "dca_manager";
 
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
@@ -134,6 +137,7 @@ export default function CasesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [slaFilter, setSlaFilter] = useState("all");
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [sortConfig, setSortConfig] = useState<{ key: SortKey; direction: SortDirection } | null>(DEFAULT_SORT);
   const [currentPage, setCurrentPage] = useState(1);
   const [isAllocationDialogOpen, setIsAllocationDialogOpen] = useState(false);
@@ -222,6 +226,9 @@ export default function CasesPage() {
     if (slaFilter !== "all") {
       filtered = filtered.filter((c) => c.slaStatus === slaFilter);
     }
+    if (reviewOnly) {
+      filtered = filtered.filter((c) => c.raw.reviewFlaggedAt !== null);
+    }
     if (sortConfig) {
       // Unscored cases (null) sort as -1, so they come last when descending.
       filtered.sort((a, b) => {
@@ -236,7 +243,7 @@ export default function CasesPage() {
       });
     }
     return filtered;
-  }, [cases, searchQuery, priorityFilter, slaFilter, sortConfig]);
+  }, [cases, searchQuery, priorityFilter, slaFilter, reviewOnly, sortConfig]);
 
   // Pagination
   const totalPages = Math.ceil(filteredAndSortedCases.length / ITEMS_PER_PAGE);
@@ -247,7 +254,7 @@ export default function CasesPage() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, priorityFilter, slaFilter]);
+  }, [searchQuery, priorityFilter, slaFilter, reviewOnly]);
 
   const handleSort = (key: SortKey) => {
     setSortConfig((prev) => {
@@ -470,6 +477,16 @@ export default function CasesPage() {
                 <SelectItem value="breached">Breached</SelectItem>
               </SelectContent>
             </Select>
+            {isManager && (
+              <Button
+                variant={reviewOnly ? "default" : "outline"}
+                className={reviewOnly ? "" : "bg-white border-border"}
+                aria-pressed={reviewOnly}
+                onClick={() => setReviewOnly((on) => !on)}
+              >
+                Review ({cases.filter((c) => c.raw.reviewFlaggedAt !== null).length})
+              </Button>
+            )}
             <Button
               variant="outline"
               size="icon"
@@ -479,6 +496,7 @@ export default function CasesPage() {
                 setSearchQuery("");
                 setPriorityFilter("all");
                 setSlaFilter("all");
+                setReviewOnly(false);
                 setSortConfig(DEFAULT_SORT);
               }}
             >
@@ -614,6 +632,15 @@ export default function CasesPage() {
                           >
                             {caseItem.id}
                           </Link>
+                          {caseItem.raw.reviewFlaggedAt && (
+                            <Badge
+                              variant="outline"
+                              className="ml-2 text-[9px] font-bold bg-amber-50 text-amber-700 border-amber-200"
+                              title={caseItem.raw.reviewReason ?? "On the review list"}
+                            >
+                              Review
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell className="font-bold text-foreground py-4 text-xs">{caseItem.customer}</TableCell>
                         <TableCell className="text-right font-bold text-foreground py-4 text-xs">
