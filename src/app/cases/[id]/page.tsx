@@ -8,20 +8,8 @@
 // (src/lib/workflow/case-workflow.ts); the server enforces the same rules.
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import {
-  ArrowLeft,
-  Banknote,
-  CalendarClock,
-  History,
-  Lock,
-  Mail,
-  MessageSquare,
-  Phone,
-  PhoneCall,
-  User,
-  UserPlus,
-} from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { AssignAgentControl } from "@/components/cases/assign-agent";
@@ -42,13 +30,13 @@ import {
   outstandingOf,
 } from "@/components/cases/case-display";
 import { StatusActionButtons } from "@/components/cases/status-actions";
-import { Badge } from "@/components/ui/badge";
+import { CaseId } from "@/components/shared/page";
+import { Bar, SlaStatus, Tag } from "@/components/shared/status";
+import { ErrorState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -56,7 +44,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -76,6 +63,7 @@ import {
   type WorkflowActor,
 } from "@/lib/workflow/case-workflow";
 import { formatPercent } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 // Loads one list for a tab; reloads when `version` changes.
 function useList<T>(load: () => Promise<ApiResult<T>>, version: number) {
@@ -138,21 +126,18 @@ export default function CaseDetailPage() {
   if (loadError) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-xl space-y-4 py-16 text-center">
-          <h1 className="text-xl font-bold">{loadError.status === 404 ? "Case not found" : "Could not load the case"}</h1>
-          <p className="text-sm text-muted-foreground">
-            {loadError.status === 404
-              ? "It does not exist or is not assigned to you."
-              : loadError.message}
-          </p>
-          <div className="flex justify-center gap-2">
-            <Button variant="outline" asChild>
-              <Link href="/cases">
-                <ArrowLeft className="mr-1 h-4 w-4" /> Back to cases
-              </Link>
-            </Button>
-            {loadError.status !== 404 && <Button onClick={() => void loadCase()}>Retry</Button>}
-          </div>
+        <div className="mx-auto flex max-w-xl flex-col items-center gap-4 py-16 text-center">
+          <h1 className="font-serif text-[28px] font-normal">{loadError.status === 404 ? "Case not found" : "Could not load the case"}</h1>
+          {loadError.status === 404 ? (
+            <p className="text-[15px] text-muted-foreground">It does not exist or is not assigned to you.</p>
+          ) : (
+            <ErrorState message={loadError.message} onRetry={() => void loadCase()} className="w-full text-left" />
+          )}
+          <Button variant="outline" asChild>
+            <Link href="/cases" className="text-ink hover:text-ink">
+              <ArrowLeft aria-hidden="true" /> Back to cases
+            </Link>
+          </Button>
         </div>
       </DashboardLayout>
     );
@@ -161,10 +146,13 @@ export default function CaseDetailPage() {
   if (!detail || !actor) {
     return (
       <DashboardLayout>
-        <div className="space-y-4">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-48 w-full" />
-          <Skeleton className="h-72 w-full" />
+        <div className="flex flex-col gap-[18px]" aria-busy="true">
+          <span className="sr-only">Loading the case</span>
+          <div className="h-[340px] animate-pulse rounded-lg bg-divider" />
+          <div className="flex flex-wrap gap-[18px]">
+            <div className="h-[320px] flex-[3_1_520px] animate-pulse rounded-lg bg-divider" />
+            <div className="h-[320px] flex-[2_1_340px] animate-pulse rounded-lg bg-divider" />
+          </div>
         </div>
       </DashboardLayout>
     );
@@ -173,166 +161,170 @@ export default function CaseDetailPage() {
   const outstanding = outstandingOf(detail);
   const overdue = Number(detail.overdueAmount);
   const paidPct = overdue > 0 ? Math.min(100, (Number(detail.paidAmount) / overdue) * 100) : 0;
+  const sla = detail.slaStatus?.toLowerCase().replace("_", "-") ?? null;
 
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <Link href="/cases" className="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-primary">
-          <ArrowLeft className="mr-1 h-4 w-4" /> All cases
+      <div className="flex flex-col gap-[18px]">
+        <Link href="/cases" className="inline-flex min-h-11 items-center gap-1 self-start text-sm text-muted-foreground hover:text-ink">
+          <ArrowLeft className="size-4" aria-hidden="true" /> All cases
         </Link>
 
-        <Card className="border-border bg-white shadow-sm">
-          <CardContent className="space-y-6 p-6">
-            {/* Title row */}
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-mono text-xl font-bold text-primary">{detail.caseNumber}</h1>
-                  <StatusBadge status={detail.status} />
-                  <PriorityBadge priority={detail.priority} score={detail.priorityScore} className="text-[10px]" />
-                  {detail.isPaused && <Badge variant="outline">Paused</Badge>}
-                </div>
-                <p className="text-lg font-semibold text-foreground">{detail.customer.name}</p>
-                <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-                  {detail.customer.phone && (
-                    <a href={`tel:${detail.customer.phone}`} className="inline-flex items-center gap-1 hover:text-primary">
-                      <Phone className="h-3 w-3" /> {detail.customer.phone}
-                    </a>
-                  )}
-                  {detail.customer.email && (
-                    <a href={`mailto:${detail.customer.email}?subject=Case ${detail.caseNumber}`} className="inline-flex items-center gap-1 hover:text-primary">
-                      <Mail className="h-3 w-3" /> {detail.customer.email}
-                    </a>
-                  )}
-                </div>
+        <section className="rounded-lg border border-border bg-panel p-5 sm:p-6">
+          <div className="flex flex-wrap justify-between gap-6">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <CaseId className="text-sm">{detail.caseNumber}</CaseId>
+                <StatusBadge status={detail.status} />
+                <PriorityBadge priority={detail.priority} score={detail.priorityScore} />
+                {sla && <SlaStatus status={sla}>SLA {sla.replace("-", " ")}</SlaStatus>}
+                {detail.isPaused && <Tag tone="neutral">Paused</Tag>}
               </div>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs">
-                <span className="text-muted-foreground">Agency</span>
-                <span className="font-semibold">{detail.dcaAgency?.agencyName ?? "Unassigned"}</span>
-                <span className="text-muted-foreground">Agent</span>
-                <span className="font-semibold">{detail.assignedAgent?.name ?? "—"}</span>
-                <span className="text-muted-foreground">Due date</span>
-                <span className="font-semibold">{formatDate(detail.dueDate)}</span>
-                <span className="text-muted-foreground">Last contact</span>
-                <span className="font-semibold">{formatDateTime(detail.lastContact)}</span>
-              </div>
-            </div>
-
-            {/* Amounts */}
-            <div className="space-y-2">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Amount label="Overdue" value={formatMoney(detail.overdueAmount)} tone="text-rose-600" />
-                <Amount label="Paid" value={formatMoney(detail.paidAmount)} tone="text-emerald-600" />
-                <Amount label="Outstanding" value={formatMoney(outstanding)} tone="text-foreground" />
-              </div>
-              <Progress value={paidPct} className="h-2" aria-label={`${formatPercent(paidPct)} paid`} />
-              <p className="text-[11px] text-muted-foreground">{formatPercent(paidPct)} of the overdue amount paid</p>
-            </div>
-
-            {/* Actions the role may take */}
-            <div className="grid gap-4 border-t border-border pt-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Actions</p>
-                <StatusActionButtons c={detail} onChanged={onChanged} />
-                {canAllocate(detail, actor) && (
-                  <Button size="sm" className="h-8 text-xs" onClick={() => setAllocating(true)}>
-                    <UserPlus className="mr-1 h-3.5 w-3.5" />
-                    {detail.status === "unassigned" ? "Allocate" : "Re-allocate"}
-                  </Button>
+              <h1 className="mt-2.5 mb-1 font-serif text-[28px] leading-tight font-normal sm:text-[34px]">{detail.customer.name}</h1>
+              <p className="flex flex-wrap gap-x-1.5 text-sm text-muted-foreground">
+                {detail.customer.email && (
+                  <a href={`mailto:${detail.customer.email}?subject=Case ${detail.caseNumber}`} className="text-muted-foreground hover:text-ink">
+                    {detail.customer.email}
+                  </a>
                 )}
-                <NoActionsHint detail={detail} actor={actor} />
-              </div>
+                {detail.customer.email && detail.customer.phone && <span aria-hidden="true">·</span>}
+                {detail.customer.phone && (
+                  <a href={`tel:${detail.customer.phone}`} className="text-muted-foreground hover:text-ink">
+                    {detail.customer.phone}
+                  </a>
+                )}
+              </p>
+            </div>
+            <dl className="grid grid-cols-[auto_auto] content-start gap-x-5 gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">Agency</dt>
+              <dd>{detail.dcaAgency?.agencyName ?? "Unassigned"}</dd>
+              <dt className="text-muted-foreground">Agent</dt>
+              <dd>{detail.assignedAgent?.name ?? "—"}</dd>
+              <dt className="text-muted-foreground">Due date</dt>
+              <dd>
+                {formatDate(detail.dueDate)}
+                {detail.agingDays > 0 && ` · ${detail.agingDays} days overdue`}
+              </dd>
+              <dt className="text-muted-foreground">Last contact</dt>
+              <dd>{formatDateTime(detail.lastContact)}</dd>
+            </dl>
+          </div>
+
+          {/* Amounts */}
+          <div className="mt-[22px] mb-2.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3.5">
+            <Amount label="Overdue" value={formatMoney(detail.overdueAmount)} />
+            <Amount label="Paid" value={formatMoney(detail.paidAmount)} tone={Number(detail.paidAmount) > 0 ? "text-success" : undefined} />
+            <Amount label="Outstanding" value={formatMoney(outstanding)} />
+          </div>
+          <Bar percent={paidPct} colorClass="bg-success" label={`${formatPercent(paidPct)} paid`} />
+          <p className="mt-2 mb-[18px] text-[13px] text-muted-foreground">{formatPercent(paidPct)} of the overdue amount paid</p>
+
+          {/* Actions the role may take */}
+          <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+            <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-2.5">
+              <StatusActionButtons c={detail} onChanged={onChanged} size="default" />
+              {canAllocate(detail, actor) && (
+                <Button variant="outline" className="self-start" onClick={() => setAllocating(true)}>
+                  {detail.status === "unassigned" ? "Allocate" : "Re-allocate"}
+                </Button>
+              )}
+              <NoActionsHint detail={detail} actor={actor} />
+            </div>
+            <div className="min-w-0 flex-[1_1_260px]">
               <AssignAgentControl c={detail} onChanged={onChanged} />
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        <ProbabilityCard caseId={detail.id} version={version} />
-        {actor.role === "enterprise_admin" && <WhyThisDcaPanel caseId={detail.id} version={version} />}
         {canAllocate(detail, actor) && (
           <AllocationDialog c={detail} open={allocating} onOpenChange={setAllocating} onDone={onChanged} />
         )}
 
-        <Tabs defaultValue="timeline" className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="timeline"><History className="mr-1 h-4 w-4" /> Timeline</TabsTrigger>
-            <TabsTrigger value="notes"><MessageSquare className="mr-1 h-4 w-4" /> Notes</TabsTrigger>
-            <TabsTrigger value="contacts"><PhoneCall className="mr-1 h-4 w-4" /> Contacts ({detail.contactAttempts})</TabsTrigger>
-            <TabsTrigger value="payments"><Banknote className="mr-1 h-4 w-4" /> Payments</TabsTrigger>
-          </TabsList>
-          <TabsContent value="timeline">
-            <TimelineTab caseId={detail.id} version={version} />
-          </TabsContent>
-          <TabsContent value="notes">
-            <NotesTab caseId={detail.id} version={version} actor={actor} onChanged={onChanged} />
-          </TabsContent>
-          <TabsContent value="contacts">
-            <ContactsTab detail={detail} version={version} actor={actor} onChanged={onChanged} />
-          </TabsContent>
-          <TabsContent value="payments">
-            <PaymentsTab detail={detail} version={version} actor={actor} outstanding={outstanding} onChanged={onChanged} />
-          </TabsContent>
-        </Tabs>
+        <div className="flex flex-wrap items-start gap-[18px]">
+          <section className="min-w-0 flex-[3_1_520px] rounded-lg border border-border bg-panel">
+            <Tabs defaultValue="timeline" className="gap-0">
+              <TabsList variant="underline" aria-label="Case activity" className="px-5">
+                <TabsTrigger value="timeline">Timeline</TabsTrigger>
+                <TabsTrigger value="notes">Notes</TabsTrigger>
+                <TabsTrigger value="contacts">
+                  Contacts <span className="text-muted-foreground tabular-nums">{detail.contactAttempts}</span>
+                </TabsTrigger>
+                <TabsTrigger value="payments">Payments</TabsTrigger>
+              </TabsList>
+              <TabsContent value="timeline">
+                <TimelineTab caseId={detail.id} version={version} />
+              </TabsContent>
+              <TabsContent value="notes">
+                <NotesTab caseId={detail.id} version={version} actor={actor} onChanged={onChanged} />
+              </TabsContent>
+              <TabsContent value="contacts">
+                <ContactsTab detail={detail} version={version} actor={actor} onChanged={onChanged} />
+              </TabsContent>
+              <TabsContent value="payments">
+                <PaymentsTab detail={detail} version={version} actor={actor} outstanding={outstanding} onChanged={onChanged} />
+              </TabsContent>
+            </Tabs>
+          </section>
+
+          <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-[18px]">
+            <ProbabilityCard caseId={detail.id} version={version} />
+            {actor.role === "enterprise_admin" && <WhyThisDcaPanel caseId={detail.id} version={version} />}
+          </div>
+        </div>
       </div>
     </DashboardLayout>
   );
 }
 
-function Amount({ label, value, tone }: { label: string; value: string; tone: string }) {
+function Amount({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="rounded-lg border border-border bg-slate-50 p-3">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className={`text-lg font-bold ${tone}`}>{value}</p>
+    <div className="rounded-[10px] bg-canvas px-4 py-3.5">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={cn("font-serif text-[24px] tabular-nums sm:text-[26px]", tone)}>{value}</p>
     </div>
   );
 }
 
 function NoActionsHint({ detail, actor }: { detail: CaseDetail; actor: WorkflowActor }) {
   if (detail.status === "closed") {
-    return <p className="text-xs text-muted-foreground">Closed and archived; no further changes.</p>;
+    return <p className="text-[13px] text-muted-foreground">Closed and archived; no further changes.</p>;
   }
   if (actor.role !== "enterprise_admin" && ["resolved", "written_off"].includes(detail.status)) {
-    return <p className="text-xs text-muted-foreground">Only the enterprise can reopen or close this case.</p>;
+    return <p className="text-[13px] text-muted-foreground">Only the enterprise can reopen or close this case.</p>;
   }
   return null;
 }
 
-function SectionCard({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card className="border-border bg-white shadow-sm">
-      <CardHeader className="border-b border-border pb-3">
-        <CardTitle className="text-sm font-bold">{title}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4 p-4">{children}</CardContent>
-    </Card>
-  );
+// Body of one activity tab.
+function TabBody({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-4 px-5 pt-3 pb-5">{children}</div>;
 }
 
 // ============================================
 // TIMELINE
 // ============================================
 const KIND_STYLES: Record<TimelineItem["kind"], string> = {
-  event: "bg-primary",
-  note: "bg-amber-500",
-  contact: "bg-sky-500",
-  payment: "bg-emerald-500",
+  event: "bg-sidebar-active",
+  note: "bg-gold",
+  contact: "bg-neutral",
+  payment: "bg-success",
 };
 
 function TimelineTab({ caseId, version }: { caseId: string; version: number }) {
   const { data, error, loading, reload } = useList(() => caseApi.timeline(caseId), version);
   const items = data?.items ?? [];
   return (
-    <SectionCard title="Timeline">
+    <TabBody>
       <ListState loading={loading} error={error} empty={items.length === 0} emptyText="Nothing has happened on this case yet." onRetry={reload}>
-        <ol className="space-y-4">
+        <ol>
           {items.map((item) => (
-            <li key={`${item.kind}-${item.id}`} className="flex gap-3">
-              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${KIND_STYLES[item.kind]}`} />
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-sm text-foreground">
+            <li key={`${item.kind}-${item.id}`} className="flex gap-3.5 border-b border-[#F1ECE1] py-3 last:border-b-0">
+              <span aria-hidden="true" className={`mt-[5px] size-2.5 shrink-0 rounded-full ${KIND_STYLES[item.kind]}`} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm">
                   {item.kind === "event" ? item.summary : <TimelineText item={item} />}
                 </p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   {formatDateTime(item.at)}
                   {item.actor ? ` · ${item.actor.name}` : ""}
                   {item.kind === "note" && item.details?.isPrivate ? " · private" : ""}
@@ -342,7 +334,7 @@ function TimelineTab({ caseId, version }: { caseId: string; version: number }) {
           ))}
         </ol>
       </ListState>
-    </SectionCard>
+    </TabBody>
   );
 }
 
@@ -390,32 +382,32 @@ function NotesTab({
   };
 
   return (
-    <SectionCard title="Notes">
-      <form onSubmit={submit} className="space-y-2">
+    <TabBody>
+      <form onSubmit={submit} className="flex flex-col gap-2">
         <Label htmlFor="note">Add a note</Label>
         <Textarea id="note" rows={3} value={content} onChange={(e) => setContent(e.target.value)} placeholder="What happened, what was agreed, what comes next..." />
         <div className="flex items-center justify-between gap-3">
           {canWritePrivateNote(actor) ? (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <label className="flex min-h-11 items-center gap-2 text-[13px] text-muted-foreground">
               <Checkbox checked={isPrivate} onCheckedChange={(v) => setIsPrivate(v === true)} />
               Private (enterprise only)
             </label>
           ) : (
             <span />
           )}
-          <Button type="submit" size="sm" disabled={busy || content.trim() === ""}>
-            {busy ? "Saving..." : "Add note"}
+          <Button type="submit" disabled={busy || content.trim() === ""}>
+            {busy ? "Saving…" : "Add note"}
           </Button>
         </div>
         <FormError message={formError} />
       </form>
       <ListState loading={loading} error={error} empty={notes.length === 0} emptyText="No notes yet." onRetry={reload}>
-        <ul className="space-y-3">
+        <ul className="flex flex-col gap-2.5">
           {notes.map((n) => (
-            <li key={n.id} className="rounded-lg border border-border bg-slate-50 p-3">
-              <p className="whitespace-pre-wrap text-sm text-foreground">{n.content}</p>
-              <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground">
-                {n.isPrivate && <Lock className="h-3 w-3" />}
+            <li key={n.id} className="rounded-[10px] bg-canvas p-3.5">
+              <p className="text-sm whitespace-pre-wrap">{n.content}</p>
+              <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+                {n.isPrivate && <Lock className="size-3" aria-label="Private" />}
                 {n.author?.name ?? "Unknown"} · {formatDateTime(n.createdAt)}
                 {n.noteType !== "general" ? ` · ${humanize(n.noteType)}` : ""}
               </p>
@@ -423,7 +415,7 @@ function NotesTab({
           ))}
         </ul>
       </ListState>
-    </SectionCard>
+    </TabBody>
   );
 }
 
@@ -473,55 +465,53 @@ function ContactsTab({
   };
 
   return (
-    <SectionCard title="Contact attempts">
+    <TabBody>
       {allowed && (
-        <form onSubmit={submit} className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-[140px_180px_1fr_auto] md:items-end">
-          <div className="space-y-1">
-            <Label>Channel</Label>
+        <form onSubmit={submit} className="grid gap-3 rounded-[10px] bg-canvas p-3.5 md:grid-cols-[140px_180px_1fr_auto] md:items-end">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="contact-channel">Channel</Label>
             <Select value={channel} onValueChange={(v) => setChannel(v as ContactAttempt["channel"])}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="contact-channel" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {CHANNELS.map((c) => <SelectItem key={c} value={c}>{humanize(c)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1">
-            <Label>Outcome</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="contact-outcome">Outcome</Label>
             <Select value={outcome} onValueChange={(v) => setOutcome(v as ContactAttempt["outcome"])}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="contact-outcome" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {OUTCOMES.map((o) => <SelectItem key={o} value={o}>{humanize(o)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="contact-notes">Notes</Label>
             <Input id="contact-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
           </div>
-          <Button type="submit" disabled={busy}>{busy ? "Saving..." : "Log contact"}</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Log contact"}</Button>
           <div className="md:col-span-4"><FormError message={formError} /></div>
         </form>
       )}
       <ListState loading={loading} error={error} empty={contacts.length === 0} emptyText="No contact attempts logged yet." onRetry={reload}>
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-divider">
           {contacts.map((c) => (
             <li key={c.id} className="flex items-start justify-between gap-3 py-3">
-              <div className="space-y-0.5">
-                <p className="text-sm font-semibold capitalize">{humanize(c.channel)} · {humanize(c.outcome)}</p>
-                {c.notes && <p className="text-xs text-muted-foreground">{c.notes}</p>}
+              <div className="min-w-0">
+                <p className="text-sm first-letter:uppercase">{humanize(c.channel)} · {humanize(c.outcome)}</p>
+                {c.notes && <p className="text-[13px] text-muted-foreground">{c.notes}</p>}
               </div>
-              <p className="shrink-0 text-right text-[11px] text-muted-foreground">
-                <CalendarClock className="mr-1 inline h-3 w-3" />
+              <p className="shrink-0 text-right text-xs text-muted-foreground">
                 {formatDateTime(c.attemptedAt)}
                 <br />
-                <User className="mr-1 inline h-3 w-3" />
                 {c.agent?.name ?? "Unknown"}
               </p>
             </li>
           ))}
         </ul>
       </ListState>
-    </SectionCard>
+    </TabBody>
   );
 }
 
@@ -577,45 +567,45 @@ function PaymentsTab({
   };
 
   return (
-    <SectionCard title="Payments">
+    <TabBody>
       {allowed && (
-        <form onSubmit={submit} className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-[160px_160px_1fr_auto] md:items-end">
-          <div className="space-y-1">
+        <form onSubmit={submit} className="grid gap-3 rounded-[10px] bg-canvas p-3.5 md:grid-cols-[160px_160px_1fr_auto] md:items-end">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="pay-amount">Amount (₹)</Label>
             <Input id="pay-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={outstanding.toFixed(2)} />
           </div>
-          <div className="space-y-1">
-            <Label>Method</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="pay-method">Method</Label>
             <Select value={method} onValueChange={setMethod}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger id="pay-method" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {METHODS.map((m) => <SelectItem key={m} value={m}>{humanize(m)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="pay-ref">Reference</Label>
             <Input id="pay-ref" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Optional" />
           </div>
-          <Button type="submit" disabled={busy || amount.trim() === ""}>{busy ? "Saving..." : "Record payment"}</Button>
-          <p className="text-[11px] text-muted-foreground md:col-span-4">
+          <Button type="submit" disabled={busy || amount.trim() === ""}>{busy ? "Saving…" : "Record payment"}</Button>
+          <p className="text-xs text-muted-foreground md:col-span-4">
             Outstanding: {formatMoney(outstanding)}. Paying the full amount resolves the case.
           </p>
           <div className="md:col-span-4"><FormError message={formError} /></div>
         </form>
       )}
       <ListState loading={loading} error={error} empty={payments.length === 0} emptyText="No payments recorded yet." onRetry={reload}>
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-divider">
           {payments.map((p) => (
             <li key={p.id} className="flex items-center justify-between gap-3 py-3">
               <div>
-                <p className="text-sm font-bold text-emerald-600">{formatMoney(p.amount)}</p>
-                <p className="text-xs text-muted-foreground">
+                <p className="font-serif text-lg text-success tabular-nums">{formatMoney(p.amount)}</p>
+                <p className="text-[13px] text-muted-foreground">
                   {p.paymentMethod ? humanize(p.paymentMethod) : "—"}
                   {p.referenceNumber ? ` · ref ${p.referenceNumber}` : ""}
                 </p>
               </div>
-              <p className="text-right text-[11px] text-muted-foreground">
+              <p className="text-right text-xs text-muted-foreground">
                 {formatDateTime(p.paymentDate)}
                 <br />
                 {p.recordedBy?.name ?? "Unknown"}
@@ -624,6 +614,6 @@ function PaymentsTab({
           ))}
         </ul>
       </ListState>
-    </SectionCard>
+    </TabBody>
   );
 }
