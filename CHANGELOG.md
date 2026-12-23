@@ -6,7 +6,32 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-23
+## [0.8.1] - 2026-12-23
+
+Desktop layout fix for laptop and wide screens (1366px and wider). The phone layout is unchanged and `npm run mobile-check` still passes; no API changes.
+
+### Added
+- `npm run layout-check`: Playwright signs in as each role and opens every page it may see, a case detail, the main dialogs, sheets and tabs, the notifications panel and the login page at 1366×768, 1536×864 and 1920×1080. It fails on page-level horizontal scroll, an element sticking out of its card, a table with a horizontal scrollbar, wrapping in table cells, a blank strip right of the content, cards side by side that do not end together, and a sidebar item touching the edge. Screenshots go to the git-ignored `layout-check/` folder.
+- Date filters (dashboard queue, audit log) open the existing calendar in a popover instead of the unstyled native date input.
+- Row menus for table actions that do not fit in the row.
+
+### Changed
+- Main content uses the available width, up to a centred 1680px, instead of stopping at 1280px with a blank strip on the right.
+- Tables fit their card at 1366px and wider with no horizontal scrollbar: names, IDs, amounts and pills stay on one line; secondary text is one muted line, truncated with a title tooltip.
+  - Dashboard priority queue: case (with SLA), customer, outstanding, recovery and priority, as in the design screen; the row actions (Best DCA, Allocate, negotiation, legal review, escalate) are in a row menu.
+  - Cases: status is a compact tag, changed from the side panel (same allowed transitions as the removed per-row dropdown); days overdue sit under the case ID instead of an Age column; ten cases per page.
+  - Agencies matrix, SLA monitoring cases and audit log descriptions truncate instead of wrapping; the audit log's expanded row shows the full description.
+- Cards side by side end together: the Cases table and side panel, case detail columns, Agencies matrix and side column. The Cases side panel and the Collaboration participants are sticky under the header.
+- Amounts: compact (₹2.4L) in tables and tiles, full rupees without paise (₹2,40,000) in detail panels.
+- Dates and times use one format on every page (23 Dec 2026, 9:44 pm).
+- Dashboard KPI tiles in three columns, six in one row from 1440px; metric labels stay on one line; the escalation radar's labels are no longer cut off.
+- Case detail: Allocate or Re-allocate sits in the same row as the status buttons.
+- Source Serif 4 is loaded with its optical-size axis, as in the design screens, so large headings use the narrower display cut.
+
+### Fixed
+- Allocation dialog padding was doubled on wider screens, which truncated agency names.
+
+
 
 Phase 7, interface polish: the "Private Bank" design from `docs/design/DESIGN.md` on every page, a phone layout for all three roles, and controls with nothing behind them removed. No behaviour or API changes; `npm run smoke` passes unchanged.
 
@@ -310,7 +335,8 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
-[Unreleased]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.5.0...v0.6.0

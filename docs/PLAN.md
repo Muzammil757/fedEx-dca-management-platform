@@ -454,13 +454,14 @@ Design decisions (v0.8.0, 23 Dec 2026):
 
 Branch `fix/v0.8.1-desktop`. Desktop (laptop widths, 1366px and wider) first; the phone layout must not regress (`npm run mobile-check` passes). No API changes: `npm run smoke` must still pass.
 
-- [ ] Main content fluid with a wide, centred max-width: no blank strip on the right at any width; sidebar exactly as in the design screens
-- [ ] Tables fit their card at 1366px and wider with no horizontal scrollbar: names, IDs, amounts and pills on one line; secondary text one muted line, truncated with a title tooltip; status as a compact workflow tag (changed from the side panel or a row menu, not a dropdown in every row); row actions in a row menu where they do not fit
-- [ ] Cases: the side panel is sticky under the header and the table card fills the row; cards side by side align at top and bottom
-- [ ] One amount format per context: compact (₹2.4L) in tables and tiles, full rupees without paise (₹2,40,000) in detail panels
-- [ ] Date filters use the existing popover and calendar components, styled with the tokens (no new libraries)
-- [ ] Every page checked at desktop widths: Dashboard, Cases, Case detail and the allocation dialog, Recovery insights, SLA monitoring, Agencies (views and sheets), Collaboration, Automation (rule builder, SLA policies), Audit log, notifications, Login; app pages compared with `docs/design/screens` at 1440×900
-- [ ] `npm run layout-check`: Playwright signs in as each role and opens every page it may see, a case detail and the main dialogs and sheets at 1366×768, 1536×864 and 1920×1080; fails on page-level horizontal scroll, an element sticking out of its card, a table with a horizontal scrollbar, wrapping in table cells, a blank strip on the right of the content, and cards side by side with different heights; saves screenshots to the git-ignored `layout-check/` folder
+- [x] Main content fluid with a wide, centred max-width: no blank strip on the right at any width; sidebar exactly as in the design screens
+- [x] Tables fit their card at 1366px and wider with no horizontal scrollbar: names, IDs, amounts and pills on one line; secondary text one muted line, truncated with a title tooltip; status as a compact workflow tag (changed from the side panel or a row menu, not a dropdown in every row); row actions in a row menu where they do not fit
+- [x] Cases: the side panel is sticky under the header and the table card fills the row; cards side by side align at top and bottom
+- [x] One amount format per context: compact (₹2.4L) in tables and tiles, full rupees without paise (₹2,40,000) in detail panels
+- [x] Date filters use the existing popover and calendar components, styled with the tokens (no new libraries)
+- [x] Every page checked at desktop widths: Dashboard, Cases, Case detail and the allocation dialog, Recovery insights, SLA monitoring, Agencies (views and sheets), Collaboration, Automation (rule builder, SLA policies), Audit log, notifications, Login; app pages compared with `docs/design/screens` at 1440×900
+- [x] `npm run layout-check`: Playwright signs in as each role and opens every page it may see, a case detail and the main dialogs and sheets at 1366×768, 1536×864 and 1920×1080; fails on page-level horizontal scroll, an element sticking out of its card, a table with a horizontal scrollbar, wrapping in table cells, a blank strip on the right of the content, and cards side by side with different heights; saves screenshots to the git-ignored `layout-check/` folder
+- Released as `v0.8.1`.
 
 No styling changes before Phase 7; until then the current visual style stays.
 
