@@ -41,6 +41,8 @@ import { formatInr, formatPercent, round1 } from "@/lib/format";
 import { allowedTransitions, canAllocate, isOpenStatus, type WorkflowActor } from "@/lib/workflow/case-workflow";
 import { cn } from "@/lib/utils";
 import { useIsPhone } from "@/hooks/use-phone";
+import { DateField } from "@/components/shared/date-field";
+import { RowMenu } from "@/components/shared/row-menu";
 
 // A chart with nothing to draw says so instead of drawing empty axes.
 function NoChartData({ message = "Not enough history yet", height = 200 }: { message?: string; height?: number }) {
@@ -611,7 +613,7 @@ export default function HomePage() {
           )}
 
           {/* KPI tiles: click for the breakdown. */}
-          <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5">
+          <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5 lg:grid-cols-3 2xl:grid-cols-6">
             {firstLoad || loadFailed
               ? Array.from({ length: 6 }, (_, i) => (
                   <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" aria-hidden="true" />
@@ -684,22 +686,21 @@ export default function HomePage() {
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-2 max-sm:w-full sm:flex-wrap">
-                  <Calendar className="size-4 text-muted-foreground" aria-hidden="true" />
-                  <Input
-                    type="date"
-                    aria-label="Created from"
+                <div className="flex items-center gap-2 max-sm:w-full">
+                  <DateField
+                    ariaLabel="Created from"
+                    placeholder="From"
                     value={dateFilter.start}
-                    onChange={(e) => setDateFilter(prev => ({ ...prev, start: e.target.value }))}
-                    className="h-10 w-[150px] text-sm max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
+                    onChange={(v) => setDateFilter((prev) => ({ ...prev, start: v }))}
+                    className="w-[150px] max-sm:w-auto max-sm:flex-1"
                   />
                   <span className="text-sm text-muted-foreground">to</span>
-                  <Input
-                    type="date"
-                    aria-label="Created until"
+                  <DateField
+                    ariaLabel="Created until"
+                    placeholder="Until"
                     value={dateFilter.end}
-                    onChange={(e) => setDateFilter(prev => ({ ...prev, end: e.target.value }))}
-                    className="h-10 w-[150px] text-sm max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
+                    onChange={(v) => setDateFilter((prev) => ({ ...prev, end: v }))}
+                    className="w-[150px] max-sm:w-auto max-sm:flex-1"
                   />
                   {(dateFilter.start || dateFilter.end) && (
                     <Button variant="ghost" size="icon" onClick={clearDateFilter} aria-label="Clear dates">
@@ -743,94 +744,59 @@ export default function HomePage() {
                     </li>
                   ))}
                 </ul>
-                <div className="relative overflow-x-auto max-sm:hidden">
-                  <table className="w-full min-w-[860px] border-collapse text-sm">
+                <div className="relative max-sm:hidden">
+                  <table className="w-full border-collapse text-sm">
                     <thead>
-                      <tr className="eyebrow text-left">
-                        <th scope="col" className="px-5 py-2.5 font-medium">Case</th>
-                        <th scope="col" className="px-2 py-2.5 font-medium">Customer</th>
+                      <tr className="eyebrow text-left whitespace-nowrap">
+                        <th scope="col" className="py-2.5 pr-2 pl-5 font-medium">Case</th>
+                        <th scope="col" className="w-full px-2 py-2.5 font-medium">Customer</th>
                         <th scope="col" className="px-2 py-2.5 text-right font-medium">Outstanding</th>
                         <th scope="col" className="px-2 py-2.5 text-right font-medium">Recovery</th>
                         <th scope="col" className="px-2 py-2.5 font-medium">Priority</th>
-                        <th scope="col" className="px-2 py-2.5 font-medium">SLA</th>
-                        <th scope="col" className="px-2 py-2.5 font-medium">Status</th>
-                        <th scope="col" className="py-2.5 pr-5 pl-2 text-right font-medium">Actions</th>
+                        <th scope="col" className="py-2.5 pr-3 pl-2 text-right font-medium">
+                          <span className="sr-only">Actions</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredCustomers.map((customer) => {
                         const can = actionsFor(customer);
                         const busy = busyCaseId === customer.raw.id;
-                        const none = !can.allocate && !can.legal && !can.escalate && !can.negotiate;
                         const recovery = probabilityPercent(customer.raw.recoveryProbability);
+                        const agency = customer.allocatedTo ?? "Unassigned";
                         return (
-                          <tr key={customer.id} className="border-t border-divider hover:bg-selected/70">
-                            <td className="px-5 py-3">
+                          <tr key={customer.id} className="border-t border-divider whitespace-nowrap hover:bg-selected/70">
+                            <td className="py-3 pr-2 pl-5">
                               <Link href={`/cases/${customer.raw.id}`} className="hover:underline">
                                 <CaseId>{customer.caseId}</CaseId>
                               </Link>
+                              <StatusDot tone={timeTone(customer.timeLeft)} className="mt-0.5 flex text-xs text-muted-foreground">
+                                {customer.timeLeft}
+                              </StatusDot>
                             </td>
-                            <td className="px-2 py-3">
-                              {customer.name}
-                              <div className="text-xs text-muted-foreground">{customer.allocatedTo ?? "Unassigned"}</div>
+                            <td className="max-w-0 px-2 py-3">
+                              <div className="truncate" title={customer.name}>{customer.name}</div>
+                              <div className="truncate text-xs text-muted-foreground" title={agency}>{agency}</div>
                             </td>
-                            <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums">{customer.amount}</td>
-                            <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums">
+                            <td className="px-2 py-3 text-right tabular-nums">{customer.amount}</td>
+                            <td className="px-2 py-3 text-right tabular-nums">
                               {recovery === null ? <span className="text-muted-foreground">—</span> : formatPercent(recovery)}
                             </td>
                             <td className="px-2 py-3">
                               <PriorityPill priority={customer.raw.priority} score={customer.raw.priorityScore} />
                             </td>
-                            <td className="px-2 py-3">
-                              <StatusDot tone={timeTone(customer.timeLeft)}>{customer.timeLeft}</StatusDot>
-                            </td>
-                            <td className="px-2 py-3">
-                              <WorkflowTag>{STATUS_META[customer.raw.status]?.label ?? customer.raw.status}</WorkflowTag>
-                            </td>
-                            <td className="py-3 pr-5 pl-2">
-                              <div className="flex items-center justify-end gap-1.5">
-                                {can.allocate && (
-                                  <Button size="sm" disabled={busy} onClick={() => void handleBestDCA(customer)}>
-                                    <Zap aria-hidden="true" /> Best DCA
-                                  </Button>
-                                )}
-                                {can.allocate && (
-                                  <Button size="sm" variant="outline" disabled={busy} onClick={() => handleAllocate(customer)}>
-                                    Allocate
-                                  </Button>
-                                )}
-                                {can.legal && (
-                                  <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    disabled={busy}
-                                    onClick={() => void changeStatus(customer, "legal_review", "sent to legal review")}
-                                  >
-                                    <Gavel aria-hidden="true" /> Legal
-                                  </Button>
-                                )}
-                                {can.escalate && (
-                                  <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    disabled={busy}
-                                    onClick={() => void changeStatus(customer, "escalated", "escalated")}
-                                  >
-                                    <ShieldAlert aria-hidden="true" /> Escalate
-                                  </Button>
-                                )}
-                                {can.negotiate && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={busy}
-                                    onClick={() => void changeStatus(customer, "negotiating", "moved to negotiating")}
-                                  >
-                                    <MessageSquare aria-hidden="true" /> Negotiate
-                                  </Button>
-                                )}
-                                {none && <span className="text-muted-foreground">—</span>}
-                              </div>
+                            <td className="py-3 pr-3 pl-2 text-right">
+                              <RowMenu
+                                label={`Actions for ${customer.caseId}`}
+                                disabled={busy}
+                                items={[
+                                  { label: "Best DCA", icon: <Zap aria-hidden="true" />, hidden: !can.allocate, onSelect: () => void handleBestDCA(customer) },
+                                  { label: "Allocate", hidden: !can.allocate, onSelect: () => handleAllocate(customer) },
+                                  { label: "Start negotiation", icon: <MessageSquare aria-hidden="true" />, hidden: !can.negotiate, onSelect: () => void changeStatus(customer, "negotiating", "moved to negotiating") },
+                                  { label: "Send to legal review", icon: <Gavel aria-hidden="true" />, destructive: true, hidden: !can.legal, onSelect: () => void changeStatus(customer, "legal_review", "sent to legal review") },
+                                  { label: "Escalate", icon: <ShieldAlert aria-hidden="true" />, destructive: true, hidden: !can.escalate, onSelect: () => void changeStatus(customer, "escalated", "escalated") },
+                                ]}
+                              />
                             </td>
                           </tr>
                         );
@@ -941,7 +907,7 @@ export default function HomePage() {
                 <>
                   <div className="h-[200px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
+                      <RadarChart cx="50%" cy="50%" outerRadius="58%" data={radarData}>
                         <PolarGrid stroke={CHART.grid} />
                         <PolarAngleAxis dataKey="metric" tick={{ ...axisTick, fontSize: isPhone ? 12 : 10 }} />
                         <PolarRadiusAxis angle={30} domain={[0, 100]} tick={isPhone ? false : { ...axisTick, fontSize: 9 }} tickCount={4} axisLine={false} />

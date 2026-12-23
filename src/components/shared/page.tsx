@@ -118,7 +118,9 @@ export function MetricStrip({ items }: { items: { label: ReactNode; value: React
           className="-mr-px -mb-px min-w-0 border-r border-b border-divider px-3.5 py-3 sm:flex-[1_1_160px] sm:px-5 sm:py-3.5"
         >
           <div className="font-serif text-lg leading-tight tabular-nums sm:text-[22px]">{item.value}</div>
-          <div className="mt-0.5 text-xs text-muted-foreground">{item.label}</div>
+          <div className="mt-0.5 text-xs text-muted-foreground sm:truncate" title={typeof item.label === "string" ? item.label : undefined}>
+            {item.label}
+          </div>
         </div>
       ))}
     </div>
