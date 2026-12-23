@@ -1,11 +1,13 @@
 "use client";
 
+// Cases: docs/design/screens/Cases.html.
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
   ListState,
-  StatusBadge,
+  STATUS_META,
   formatDate,
   formatMoney,
   outstandingOf,
@@ -18,14 +20,15 @@ import {
   ProbabilityMeter,
   formatProbability,
   probabilityPercent,
+  probabilityTone,
 } from "@/components/cases/engine-panels";
 import { ImportCasesDialog } from "@/components/cases/import-dialog";
 import { StatusActionButtons, StatusSelect } from "@/components/cases/status-actions";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { CaseId, PageHeader, Panel } from "@/components/shared/page";
+import { SlaStatus, Tag } from "@/components/shared/status";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -33,14 +36,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import {
   Dialog,
   DialogContent,
@@ -51,37 +46,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  FileText,
-  Filter,
-  Search,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  User,
-  MessageSquare,
-  Download,
-  CheckCheck,
-  Phone,
-  Mail,
-  ChevronUp,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  UserPlus,
-  Plus,
-  ExternalLink,
-  Clock,
-  FileUp,
-  Sparkles,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, Download, FileUp, Mail, Phone, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth-context";
 import { caseApi, type BatchReport } from "@/lib/data/case-api";
 import { useAppData } from "@/lib/data/app-data-context";
 import type { ArchivedCase, Case } from "@/lib/data/types";
 import { canAllocate, type WorkflowActor } from "@/lib/workflow/case-workflow";
-import { formatPercent } from "@/lib/format";
+import { formatInr, formatPercent } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 // Format date to relative time
 const getRelativeTime = (date: Date): string => {
@@ -122,7 +95,7 @@ const ARCHIVE_PAGE_SIZE = 10;
 const DEFAULT_SORT: { key: SortKey; direction: SortDirection } = { key: "priority", direction: "desc" };
 
 export default function CasesPage() {
-  const { data, isLoading, refresh, caseChanged, createCase } = useAppData();
+  const { data, isLoading, error: dataError, refresh, caseChanged, createCase } = useAppData();
   const { user } = useAuth();
   const actor: WorkflowActor | null = user
     ? { id: user.id, role: user.role, agencyId: user.agencyId ?? null }
@@ -190,7 +163,7 @@ export default function CasesPage() {
       (data?.cases ?? []).map((c) => ({
         id: c.caseNumber,
         raw: c,
-        customer: c.customer?.name || "Unknown Customer",
+        customer: c.customer?.name || "Unknown customer",
         overdueAmount: parseFloat(c.overdueAmount),
         agingDays: c.agingDays,
         dca: c.dcaAgency?.agencyName || "Unassigned",
@@ -375,23 +348,16 @@ export default function CasesPage() {
     }
   };
 
-  const getSortIcon = (key: SortKey) => {
+  const sortMark = (key: SortKey) => {
     if (sortConfig?.key !== key) return null;
     return sortConfig.direction === "asc" ? (
-      <ChevronUp className="h-3 w-3 ml-1" />
+      <ChevronUp className="size-3.5" aria-hidden="true" />
     ) : (
-      <ChevronDown className="h-3 w-3 ml-1" />
+      <ChevronDown className="size-3.5" aria-hidden="true" />
     );
   };
-
-  const getSlaStatusBadge = (status: string) => {
-    const configs = {
-      "on-track": { style: "bg-emerald-50 text-emerald-600 border-emerald-100", icon: CheckCircle2 },
-      "at-risk": { style: "bg-amber-50 text-amber-600 border-amber-100", icon: AlertTriangle },
-      breached: { style: "bg-rose-50 text-rose-600 border-rose-100", icon: XCircle },
-    };
-    return configs[status as keyof typeof configs] || configs["on-track"];
-  };
+  const ariaSort = (key: SortKey): "ascending" | "descending" | "none" =>
+    sortConfig?.key === key ? (sortConfig.direction === "asc" ? "ascending" : "descending") : "none";
 
   const toggleRow = (id: string) => {
     setExpandedRow(expandedRow === id ? null : id);
@@ -399,377 +365,308 @@ export default function CasesPage() {
 
   const showAllocate = !!selectedCase && !!actor && canAllocate(selectedCase, actor);
   const tableLoading = isLoading && !data;
+  const loadFailed = !data && !isLoading && Boolean(dataError);
+  const openCount = cases.length;
+  const colCount = isAdmin ? 9 : 8;
+
+  const sortHead = (k: SortKey, children: React.ReactNode, align: "left" | "right" = "left") => (
+    <th scope="col" aria-sort={ariaSort(k)} className={cn("px-2 py-3 font-medium", align === "right" && "text-right")}>
+      <button
+        type="button"
+        onClick={() => handleSort(k)}
+        className={cn(
+          "inline-flex min-h-8 cursor-pointer items-center gap-1 uppercase hover:text-ink",
+          align === "right" && "flex-row-reverse"
+        )}
+      >
+        {children}
+        {sortMark(k)}
+      </button>
+    </th>
+  );
 
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">Case Management</h1>
-            <p className="text-sm text-muted-foreground">
-              {isAdmin
-                ? "Manage and track all overdue account cases across DCAs"
-                : user?.role === "dca_agent"
-                  ? "The cases assigned to you"
-                  : "Your agency's cases"}
-            </p>
-          </div>
-          <div className="flex gap-3">
-            {isAdmin && (
-              <>
-                <Button
-                  variant="outline"
-                  onClick={() => runBatch("all")}
-                  disabled={!!batchRunning || unassignedCount === 0}
-                  title={unassignedCount === 0 ? "No unassigned cases" : "Allocate every unassigned case to its best-fit agency"}
-                >
-                  <Sparkles className="mr-2 h-4 w-4" />
-                  {batchRunning === "all" ? "Allocating..." : `Auto-allocate unassigned (${unassignedCount})`}
+      <div className="flex flex-col gap-[18px]">
+        <PageHeader
+          title="Cases"
+          description={
+            tableLoading
+              ? "Loading cases…"
+              : `${openCount} open case${openCount === 1 ? "" : "s"}${
+                  isAdmin ? "" : user?.role === "dca_agent" ? " assigned to you" : " for your agency"
+                }, sorted by ${sortConfig?.key === "priority" || !sortConfig ? "priority" : sortConfig.key === "overdueAmount" ? "amount" : sortConfig.key === "agingDays" ? "age" : "recovery"}`
+          }
+          actions={
+            <>
+              {isAdmin && (
+                <>
+                  <Button variant="outline" onClick={() => setIsImportDialogOpen(true)}>
+                    <FileUp aria-hidden="true" /> Import CSV
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => runBatch("all")}
+                    disabled={!!batchRunning || unassignedCount === 0}
+                    title={unassignedCount === 0 ? "No unassigned cases" : "Allocate every unassigned case to its best-fit agency"}
+                  >
+                    {batchRunning === "all" ? "Allocating…" : `Auto-allocate unassigned (${unassignedCount})`}
+                  </Button>
+                </>
+              )}
+              <Button variant="outline" onClick={exportToCSV} disabled={filteredAndSortedCases.length === 0}>
+                <Download aria-hidden="true" /> Export ({filteredAndSortedCases.length})
+              </Button>
+              {isAdmin && (
+                <Button onClick={() => setIsCreateDialogOpen(true)}>
+                  <Plus aria-hidden="true" /> Create case
                 </Button>
-                <Button className="bg-primary hover:bg-primary/90" onClick={() => setIsCreateDialogOpen(true)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Create Case
-                </Button>
-                <Button variant="outline" onClick={() => setIsImportDialogOpen(true)}>
-                  <FileUp className="mr-2 h-4 w-4" />
-                  Import CSV
-                </Button>
-              </>
-            )}
-            <Button variant="outline" onClick={exportToCSV} disabled={filteredAndSortedCases.length === 0}>
-              <Download className="mr-2 h-4 w-4" />
-              Export ({filteredAndSortedCases.length})
-            </Button>
-          </div>
-        </div>
+              )}
+            </>
+          }
+        />
 
-        <div className="flex flex-wrap items-center gap-4 bg-white p-4 rounded-xl border border-border shadow-sm">
-          <div className="relative flex-1 min-w-[300px]">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
+        {/* Filters */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[min(100%,260px)] flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
               type="text"
-              placeholder="Search by Case ID, Customer, or DCA..."
+              aria-label="Search cases"
+              placeholder="Search by case, customer or agency"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-10 w-full rounded-lg border border-border bg-slate-50 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all"
+              className="pl-9"
             />
           </div>
-          <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            Priority
             <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-              <SelectTrigger className="w-[140px] bg-white border-border">
-                <SelectValue placeholder="Priority" />
+              <SelectTrigger className="w-[150px]" aria-label="Priority filter">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Priorities</SelectItem>
+                <SelectItem value="all">Any priority</SelectItem>
                 <SelectItem value="critical">Critical</SelectItem>
                 <SelectItem value="high">High</SelectItem>
                 <SelectItem value="medium">Medium</SelectItem>
                 <SelectItem value="low">Low</SelectItem>
               </SelectContent>
             </Select>
+          </label>
+          <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            SLA
             <Select value={slaFilter} onValueChange={setSlaFilter}>
-              <SelectTrigger className="w-[140px] bg-white border-border">
-                <SelectValue placeholder="SLA Status" />
+              <SelectTrigger className="w-[150px]" aria-label="SLA filter">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All SLAs</SelectItem>
-                <SelectItem value="on-track">On Track</SelectItem>
-                <SelectItem value="at-risk">At Risk</SelectItem>
+                <SelectItem value="all">Any status</SelectItem>
+                <SelectItem value="on-track">On track</SelectItem>
+                <SelectItem value="at-risk">At risk</SelectItem>
                 <SelectItem value="breached">Breached</SelectItem>
               </SelectContent>
             </Select>
-            {isManager && (
-              <Button
-                variant={reviewOnly ? "default" : "outline"}
-                className={reviewOnly ? "" : "bg-white border-border"}
-                aria-pressed={reviewOnly}
-                onClick={() => setReviewOnly((on) => !on)}
-              >
-                Review ({cases.filter((c) => c.raw.reviewFlaggedAt !== null).length})
-              </Button>
-            )}
+          </label>
+          {isManager && (
             <Button
-              variant="outline"
-              size="icon"
-              className="border-border hover:bg-slate-50"
-              aria-label="Clear filters"
-              onClick={() => {
-                setSearchQuery("");
-                setPriorityFilter("all");
-                setSlaFilter("all");
-                setReviewOnly(false);
-                setSortConfig(DEFAULT_SORT);
-              }}
+              variant={reviewOnly ? "default" : "outline"}
+              aria-pressed={reviewOnly}
+              onClick={() => setReviewOnly((on) => !on)}
             >
-              <Filter className="h-4 w-4 text-muted-foreground" />
+              Review ({cases.filter((c) => c.raw.reviewFlaggedAt !== null).length})
             </Button>
-          </div>
+          )}
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setSearchQuery("");
+              setPriorityFilter("all");
+              setSlaFilter("all");
+              setReviewOnly(false);
+              setSortConfig(DEFAULT_SORT);
+            }}
+          >
+            Clear filters
+          </Button>
         </div>
 
         {isAdmin && checkedIds.size > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3">
-            <p className="text-sm">
-              <span className="font-semibold">{checkedIds.size}</span> case{checkedIds.size === 1 ? "" : "s"} selected.{" "}
-              <span className="text-muted-foreground">Only unassigned ones are auto-allocated; the rest are skipped.</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-rec-border bg-rec-bg px-4 py-3 text-sm text-rec-fg">
+            <p>
+              <span className="font-semibold">{checkedIds.size}</span> case{checkedIds.size === 1 ? "" : "s"} selected. Only
+              unassigned ones are auto-allocated; the rest are skipped.
             </p>
             <div className="flex gap-2">
               <Button variant="ghost" size="sm" onClick={() => setCheckedIds(new Set())} disabled={!!batchRunning}>
                 Clear
               </Button>
               <Button size="sm" onClick={() => runBatch("selected")} disabled={!!batchRunning}>
-                <Sparkles className="mr-1 h-4 w-4" />
-                {batchRunning === "selected" ? "Allocating..." : "Auto-allocate selected"}
+                {batchRunning === "selected" ? "Allocating…" : `Auto-allocate selected (${checkedIds.size})`}
               </Button>
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 p-4" style={{ backgroundColor: "#76ABDF" }}>
-          <Card className="xl:col-span-2 bg-white border-border shadow-sm overflow-hidden">
-            <CardHeader className="border-b border-border bg-secondary/10 pb-4">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-lg font-bold flex items-center gap-2">
-                  <FileText className="h-5 w-5 text-primary" />
-                  Active Recovery Cases
-                </CardTitle>
-                <Badge variant="secondary" className="bg-primary/10 text-primary border-none font-bold">
-                  {filteredAndSortedCases.length} Total Cases
-                </Badge>
+        <div className="flex flex-wrap items-start gap-[18px]">
+          {/* Case table */}
+          <section aria-label="Open cases" className="min-w-0 flex-[999_1_760px] rounded-lg border border-border bg-panel">
+            {loadFailed ? (
+              <div className="p-5">
+                <ErrorState message={`Cases could not be loaded. ${dataError}`} onRetry={() => void refresh()} />
               </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader className="bg-slate-50">
-                  <TableRow className="border-border hover:bg-transparent">
-                    {isAdmin && (
-                      <TableHead className="w-8 py-4">
-                        <Checkbox checked={pageChecked} onCheckedChange={togglePage} aria-label="Select the cases on this page" />
-                      </TableHead>
-                    )}
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Case ID</TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Customer</TableHead>
-                    <TableHead
-                      className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-right cursor-pointer hover:text-primary"
-                      onClick={() => handleSort("overdueAmount")}
-                    >
-                      <span className="flex items-center justify-end">
-                        Amount {getSortIcon("overdueAmount")}
-                      </span>
-                    </TableHead>
-                    <TableHead
-                      className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-center cursor-pointer hover:text-primary"
-                      onClick={() => handleSort("agingDays")}
-                    >
-                      <span className="flex items-center justify-center">
-                        Aging {getSortIcon("agingDays")}
-                      </span>
-                    </TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Agency</TableHead>
-                    <TableHead
-                      className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-center cursor-pointer hover:text-primary"
-                      onClick={() => handleSort("probability")}
-                      title="Engine's chance of recovery"
-                    >
-                      <span className="flex items-center justify-center">
-                        Recovery {getSortIcon("probability")}
-                      </span>
-                    </TableHead>
-                    <TableHead
-                      className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-center cursor-pointer hover:text-primary"
-                      onClick={() => handleSort("priority")}
-                    >
-                      <span className="flex items-center justify-center">
-                        Priority {getSortIcon("priority")}
-                      </span>
-                    </TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-center">SLA</TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-center">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tableLoading &&
-                    Array.from({ length: ITEMS_PER_PAGE }, (_, i) => (
-                      <TableRow key={`loading-${i}`} className="border-border">
-                        <TableCell colSpan={isAdmin ? 10 : 9} className="py-3">
-                          <Skeleton className="h-8 w-full" />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  {!tableLoading && paginatedCases.length === 0 && (
-                    <TableRow className="border-border hover:bg-transparent">
-                      <TableCell colSpan={isAdmin ? 10 : 9} className="py-12 text-center text-sm text-muted-foreground">
-                        {cases.length === 0
-                          ? user?.role === "dca_agent"
-                            ? "No cases are assigned to you yet."
-                            : "No cases yet."
-                          : "No cases match your filters."}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  {paginatedCases.map((caseItem) => {
-                    const sla = getSlaStatusBadge(caseItem.slaStatus);
-                    const SlaIcon = sla.icon;
-                    const isSelected = selectedCase?.id === caseItem.raw.id;
-                    return (
-                      <TableRow
-                        key={caseItem.raw.id}
-                        className={`border-border cursor-pointer transition-colors hover:bg-slate-50 ${isSelected ? "bg-sky-50/50" : ""}`}
-                        onClick={() => setSelectedCaseId(caseItem.raw.id)}
-                      >
-                        {isAdmin && (
-                          <TableCell className="py-4" onClick={(e) => e.stopPropagation()}>
-                            <Checkbox
-                              checked={checkedIds.has(caseItem.raw.id)}
-                              onCheckedChange={() => toggleChecked(caseItem.raw.id)}
-                              aria-label={`Select ${caseItem.id}`}
-                            />
-                          </TableCell>
-                        )}
-                        <TableCell className="font-bold text-primary py-4 text-xs">
-                          <Link
-                            href={`/cases/${caseItem.raw.id}`}
-                            className="hover:underline"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {caseItem.id}
-                          </Link>
-                          {caseItem.raw.reviewFlaggedAt && (
-                            <Badge
-                              variant="outline"
-                              className="ml-2 text-[9px] font-bold bg-amber-50 text-amber-700 border-amber-200"
-                              title={caseItem.raw.reviewReason ?? "On the review list"}
-                            >
-                              Review
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="font-bold text-foreground py-4 text-xs">{caseItem.customer}</TableCell>
-                        <TableCell className="text-right font-bold text-foreground py-4 text-xs">
-                          {formatMoney(caseItem.overdueAmount)}
-                        </TableCell>
-                        <TableCell className="text-center py-4">
-                          <span className={`text-xs font-bold ${caseItem.agingDays > 60 ? "text-rose-600" : caseItem.agingDays > 30 ? "text-amber-600" : "text-emerald-600"}`}>
-                            {caseItem.agingDays}d
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground font-semibold py-4">{caseItem.dca}</TableCell>
-                        <TableCell className="text-center py-4">
-                          <ProbabilityMeter value={caseItem.raw.recoveryProbability} />
-                        </TableCell>
-                        <TableCell className="text-center py-4">
-                          <PriorityBadge priority={caseItem.priority} score={caseItem.priorityScore} />
-                        </TableCell>
-                        <TableCell className="text-center py-4">
-                          <Badge variant="outline" className={`text-[9px] font-bold uppercase tracking-tighter ${sla.style}`}>
-                            <SlaIcon className="mr-1 h-3 w-3" />
-                            {caseItem.slaStatus.replace("-", " ")}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-center py-4" onClick={(e) => e.stopPropagation()}>
-                          <StatusSelect c={caseItem.raw} onChanged={onCaseChanged} />
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-slate-50/50">
-                  <p className="text-xs text-muted-foreground">
-                    Showing {(currentPage - 1) * ITEMS_PER_PAGE + 1} to {Math.min(currentPage * ITEMS_PER_PAGE, filteredAndSortedCases.length)} of {filteredAndSortedCases.length}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={currentPage === 1}
-                      onClick={() => setCurrentPage((p) => p - 1)}
-                      className="h-8 px-2"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                      Prev
-                    </Button>
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                        <Button
-                          key={page}
-                          variant={currentPage === page ? "default" : "outline"}
-                          size="sm"
-                          onClick={() => setCurrentPage(page)}
-                          className="h-8 w-8 p-0"
-                        >
-                          {page}
-                        </Button>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[880px] border-collapse text-sm">
+                  <thead>
+                    <tr className="eyebrow text-left tracking-[0.04em]">
+                      {isAdmin && (
+                        <th scope="col" className="w-7 py-3 pr-2 pl-[18px]">
+                          <Checkbox checked={pageChecked} onCheckedChange={togglePage} aria-label="Select the cases on this page" />
+                        </th>
+                      )}
+                      <th scope="col" className={cn("py-3 pr-2 font-medium", isAdmin ? "pl-2" : "pl-[18px]")}>Case</th>
+                      <th scope="col" className="px-2 py-3 font-medium">Customer</th>
+                      {sortHead("overdueAmount", "Overdue", "right")}
+                      {sortHead("agingDays", "Age", "right")}
+                      {sortHead("probability", "Recovery")}
+                      {sortHead("priority", "Priority")}
+                      <th scope="col" className="px-2 py-3 font-medium">SLA</th>
+                      <th scope="col" className="py-3 pr-[18px] pl-2 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tableLoading &&
+                      Array.from({ length: ITEMS_PER_PAGE }, (_, i) => (
+                        <tr key={`loading-${i}`} className="border-t border-divider">
+                          <td colSpan={colCount} className="px-[18px] py-3">
+                            <div className="h-9 animate-pulse rounded-md bg-divider" aria-hidden="true" />
+                          </td>
+                        </tr>
                       ))}
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={currentPage === totalPages}
-                      onClick={() => setCurrentPage((p) => p + 1)}
-                      className="h-8 px-2"
-                    >
+                    {!tableLoading && paginatedCases.length === 0 && (
+                      <tr className="border-t border-divider">
+                        <td colSpan={colCount} className="p-5">
+                          <EmptyState>
+                            {cases.length === 0
+                              ? user?.role === "dca_agent"
+                                ? "No cases are assigned to you yet."
+                                : isAdmin
+                                  ? "No open cases. Create one or import a CSV."
+                                  : "Your agency has no open cases yet."
+                              : "No cases match these filters."}
+                          </EmptyState>
+                        </td>
+                      </tr>
+                    )}
+                    {paginatedCases.map((caseItem) => {
+                      const isSelected = selectedCase?.id === caseItem.raw.id;
+                      return (
+                        <tr
+                          key={caseItem.raw.id}
+                          aria-selected={isSelected}
+                          className={cn(
+                            "cursor-pointer border-t border-divider transition-colors hover:bg-selected/70",
+                            isSelected && "bg-selected"
+                          )}
+                          onClick={() => setSelectedCaseId(caseItem.raw.id)}
+                        >
+                          {isAdmin && (
+                            <td className="py-3 pr-2 pl-[18px]" onClick={(e) => e.stopPropagation()}>
+                              <Checkbox
+                                checked={checkedIds.has(caseItem.raw.id)}
+                                onCheckedChange={() => toggleChecked(caseItem.raw.id)}
+                                aria-label={`Select ${caseItem.id}`}
+                              />
+                            </td>
+                          )}
+                          <td className={cn("py-3 pr-2 whitespace-nowrap", isAdmin ? "pl-2" : "pl-[18px]")}>
+                            <Link href={`/cases/${caseItem.raw.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                              <CaseId>{caseItem.id}</CaseId>
+                            </Link>
+                            {caseItem.raw.reviewFlaggedAt && (
+                              <span className="ml-2" title={caseItem.raw.reviewReason ?? "On the review list"}>
+                                <Tag tone="warning">Review</Tag>
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-2 py-3 whitespace-nowrap">
+                            {caseItem.customer}
+                            <div className="text-xs text-muted-foreground">{caseItem.dca}</div>
+                          </td>
+                          <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums" title={formatMoney(caseItem.overdueAmount)}>
+                            {formatInr(caseItem.overdueAmount)}
+                          </td>
+                          <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums">{caseItem.agingDays} d</td>
+                          <td className="px-2 py-3">
+                            <ProbabilityMeter value={caseItem.raw.recoveryProbability} />
+                          </td>
+                          <td className="px-2 py-3 whitespace-nowrap">
+                            <PriorityBadge priority={caseItem.priority} score={caseItem.priorityScore} />
+                          </td>
+                          <td className="px-2 py-3">
+                            <SlaStatus status={caseItem.slaStatus} />
+                          </td>
+                          <td className="py-3 pr-[18px] pl-2" onClick={(e) => e.stopPropagation()}>
+                            <StatusSelect c={caseItem.raw} onChanged={onCaseChanged} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {!tableLoading && !loadFailed && filteredAndSortedCases.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider px-[18px] py-3 text-[13px] text-muted-foreground">
+                <span>
+                  Showing {(currentPage - 1) * ITEMS_PER_PAGE + 1}–
+                  {Math.min(currentPage * ITEMS_PER_PAGE, filteredAndSortedCases.length)} of {filteredAndSortedCases.length}
+                </span>
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => setCurrentPage((p) => p - 1)}>
+                      Previous
+                    </Button>
+                    <span className="px-2 tabular-nums">
+                      Page {currentPage} of {totalPages}
+                    </span>
+                    <Button variant="outline" size="sm" disabled={currentPage === totalPages} onClick={() => setCurrentPage((p) => p + 1)}>
                       Next
-                      <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <div className="space-y-4">
-            <Card className="bg-white border-primary/10 shadow-md ring-1 ring-primary/5">
-              <CardHeader className="pb-3 border-b border-border bg-secondary/10">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm font-bold flex items-center gap-2">
-                    <User className="h-4 w-4 text-primary" />
-                    Selected Case Details
-                  </CardTitle>
-                  {selectedCase && (
-                    <Badge variant="outline" className="font-mono text-[10px] bg-primary/5 text-primary border-primary/20">
-                      {selectedCase.caseNumber}
-                    </Badge>
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className="p-5 space-y-6">
-                {tableLoading ? (
-                  <div className="space-y-3">
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-16 w-full" />
-                    <Skeleton className="h-10 w-full" />
-                  </div>
-                ) : !selectedCase ? (
-                  <p className="py-8 text-center text-sm text-muted-foreground">Select a case to see its details.</p>
-                ) : (
-                  <SelectedCasePanel
-                    c={selectedCase}
-                    showAllocate={showAllocate}
-                    onAllocate={() => setIsAllocationDialogOpen(true)}
-                    onChanged={onCaseChanged}
-                  />
                 )}
-              </CardContent>
-            </Card>
-          </div>
+              </div>
+            )}
+          </section>
+
+          {/* Selected case */}
+          <aside aria-label="Selected case" className="min-w-0 flex-[1_1_300px] rounded-lg border border-border bg-panel p-5">
+            {tableLoading ? (
+              <LoadingState rows={4} rowClassName="h-12" label="Loading the selected case" />
+            ) : loadFailed ? (
+              <EmptyState>The case could not be loaded.</EmptyState>
+            ) : !selectedCase ? (
+              <EmptyState>Select a case to see its details.</EmptyState>
+            ) : (
+              <SelectedCasePanel
+                c={selectedCase}
+                showAllocate={showAllocate}
+                onAllocate={() => setIsAllocationDialogOpen(true)}
+                onChanged={onCaseChanged}
+              />
+            )}
+          </aside>
         </div>
 
         {/* Completed (archived) cases */}
-        <Card className="bg-white border-border shadow-sm overflow-hidden">
-          <CardHeader className="border-b border-border bg-emerald-50/50 pb-4">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-lg font-bold flex items-center gap-2">
-                <CheckCheck className="h-5 w-5 text-emerald-600" />
-                Completed Cases
-              </CardTitle>
-              <Badge variant="secondary" className="bg-emerald-100 text-emerald-700 border-emerald-200 font-bold">
-                {archiveTotal} Cleared
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className={archived && archived.length > 0 ? "p-0" : "p-4"}>
+        <Panel
+          divided
+          title="Completed cases"
+          action={<span className="text-[13px] text-muted-foreground">{archiveTotal} closed</span>}
+        >
+          <div className={archived && archived.length > 0 ? "" : "p-5"}>
             <ListState
               loading={archived === null && !archiveError}
               error={archiveError}
@@ -777,93 +674,77 @@ export default function CasesPage() {
               emptyText="No closed cases yet. A case appears here when an admin closes it after it is resolved."
               onRetry={loadArchive}
             >
-              <Table>
-                <TableHeader className="bg-slate-50">
-                  <TableRow className="border-border hover:bg-transparent">
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Case ID</TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">Customer Name</TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4">DCA Handled</TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-center">Recovered</TableHead>
-                    <TableHead className="text-muted-foreground font-bold text-[10px] uppercase tracking-wider py-4 text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(archived ?? []).map((row) => (
-                    <React.Fragment key={row.id}>
-                      <TableRow className="border-border hover:bg-slate-50 transition-colors">
-                        <TableCell className="font-bold text-emerald-600 py-4 text-xs">{row.caseNumber}</TableCell>
-                        <TableCell className="font-bold text-foreground py-4 text-xs">{row.customerName ?? "—"}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground font-semibold py-4">{row.dcaAgencyName ?? "—"}</TableCell>
-                        <TableCell className="text-center py-4">
-                          <Badge variant="outline" className="text-[10px] font-bold bg-emerald-50 text-emerald-600 border-emerald-100">
-                            {formatPercent(Number(row.recoveryPercentage ?? 0))}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right py-4">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => toggleRow(row.id)}
-                            className="text-xs font-bold text-primary hover:text-primary hover:bg-primary/10"
-                          >
-                            {expandedRow === row.id ? "Hide" : "View Details"}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                      {expandedRow === row.id && (
-                        <TableRow>
-                          <TableCell colSpan={5} className="p-4 bg-emerald-50/30 border-b border-emerald-100">
-                            <div className="p-4 rounded-lg bg-white border border-emerald-100 shadow-sm">
-                              <p className="text-xs font-bold text-emerald-600 uppercase tracking-wider mb-3 flex items-center gap-2">
-                                <CheckCheck className="h-4 w-4" /> Payment Details
-                              </p>
-                              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                                <Detail label="Original Amount" value={formatMoney(row.originalAmount)} />
-                                <Detail label="Recovered" value={formatMoney(row.recoveredAmount)} tone="text-emerald-600" />
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse text-sm">
+                  <thead>
+                    <tr className="eyebrow text-left tracking-[0.04em]">
+                      <th scope="col" className="py-3 pr-2 pl-5 font-medium">Case</th>
+                      <th scope="col" className="px-2 py-3 font-medium">Customer</th>
+                      <th scope="col" className="px-2 py-3 font-medium">Agency</th>
+                      <th scope="col" className="px-2 py-3 text-right font-medium">Recovered</th>
+                      <th scope="col" className="py-3 pr-5 pl-2 text-right font-medium">
+                        <span className="sr-only">Details</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(archived ?? []).map((row) => (
+                      <React.Fragment key={row.id}>
+                        <tr className="border-t border-divider">
+                          <td className="py-3 pr-2 pl-5"><CaseId>{row.caseNumber}</CaseId></td>
+                          <td className="px-2 py-3">{row.customerName ?? "—"}</td>
+                          <td className="px-2 py-3 text-muted-foreground">{row.dcaAgencyName ?? "—"}</td>
+                          <td className="px-2 py-3 text-right tabular-nums">{formatPercent(Number(row.recoveryPercentage ?? 0))}</td>
+                          <td className="py-2 pr-5 pl-2 text-right">
+                            <Button variant="ghost" size="sm" aria-expanded={expandedRow === row.id} onClick={() => toggleRow(row.id)}>
+                              {expandedRow === row.id ? "Hide" : "Details"}
+                            </Button>
+                          </td>
+                        </tr>
+                        {expandedRow === row.id && (
+                          <tr className="bg-canvas">
+                            <td colSpan={5} className="px-5 py-4">
+                              <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                                <Detail label="Original amount" value={formatMoney(row.originalAmount)} />
+                                <Detail label="Recovered" value={formatMoney(row.recoveredAmount)} tone="text-success" />
                                 <Detail label="Closed" value={formatDate(row.closedAt)} />
                                 <Detail label="Days to close" value={row.totalDays === null ? "—" : String(row.totalDays)} />
-                              </div>
-                              <div className="mt-3 pt-3 border-t border-border">
-                                <p className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                                  <CheckCheck className="h-3 w-3" />
-                                  {row.resolutionType === "full_payment" ? "Fully paid" : "Closed on a negotiated settlement"}
-                                </p>
-                              </div>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </TableBody>
-              </Table>
+                              </dl>
+                              <p className="mt-3 border-t border-divider pt-3 text-[13px] text-muted-foreground">
+                                {row.resolutionType === "full_payment" ? "Fully paid" : "Closed on a negotiated settlement"}
+                              </p>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               {archiveTotal > ARCHIVE_PAGE_SIZE && (
-                <div className="flex items-center justify-between border-t border-border bg-slate-50/50 px-4 py-3">
-                  <p className="text-xs text-muted-foreground">
-                    Showing {(archivePage - 1) * ARCHIVE_PAGE_SIZE + 1} to{" "}
-                    {Math.min(archivePage * ARCHIVE_PAGE_SIZE, archiveTotal)} of {archiveTotal}, latest first
-                  </p>
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider px-5 py-3 text-[13px] text-muted-foreground">
+                  <span>
+                    Showing {(archivePage - 1) * ARCHIVE_PAGE_SIZE + 1}–{Math.min(archivePage * ARCHIVE_PAGE_SIZE, archiveTotal)} of{" "}
+                    {archiveTotal}, latest first
+                  </span>
+                  <div className="flex items-center gap-1.5">
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-8 px-2"
                       disabled={archivePage === 1}
                       onClick={() => {
                         setExpandedRow(null);
                         setArchivePage((p) => p - 1);
                       }}
                     >
-                      <ChevronLeft className="h-4 w-4" />
-                      Prev
+                      Previous
                     </Button>
-                    <span className="text-xs font-semibold text-muted-foreground">
+                    <span className="px-2 tabular-nums">
                       Page {archivePage} of {archivePages}
                     </span>
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-8 px-2"
                       disabled={archivePage >= archivePages}
                       onClick={() => {
                         setExpandedRow(null);
@@ -871,14 +752,13 @@ export default function CasesPage() {
                       }}
                     >
                       Next
-                      <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>
               )}
             </ListState>
-          </CardContent>
-        </Card>
+          </div>
+        </Panel>
 
         {/* Allocation dialog (admin): auto, override with a reason, unassign */}
         {selectedCase && showAllocate && (
@@ -895,26 +775,23 @@ export default function CasesPage() {
           <ImportCasesDialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen} onImported={refresh} />
         )}
 
-        {/* Create Case Modal (admin) */}
+        {/* Create case (admin) */}
         <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
           <DialogContent className="sm:max-w-[500px]">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Plus className="h-5 w-5 text-primary" />
-                Create New Case
-              </DialogTitle>
-              <DialogDescription>
-                Create a new debt collection case. All fields marked with * are required.
-              </DialogDescription>
+              <DialogTitle>Create case</DialogTitle>
+              <DialogDescription>Fields marked * are required.</DialogDescription>
             </DialogHeader>
-            <div className="space-y-4 pt-4">
-              <div className="space-y-2">
-                <Label htmlFor="customer">Customer *</Label>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="customer">
+                  Customer <span className="text-danger">*</span>
+                </Label>
                 <Select
                   value={createForm.customerId}
                   onValueChange={(value) => setCreateForm((prev) => ({ ...prev, customerId: value }))}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="customer" className="w-full">
                     <SelectValue placeholder="Select a customer" />
                   </SelectTrigger>
                   <SelectContent>
@@ -927,62 +804,60 @@ export default function CasesPage() {
                 </Select>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="originalAmount">Original Amount (₹) *</Label>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="originalAmount">
+                    Original amount (₹) <span className="text-danger">*</span>
+                  </Label>
                   <Input
                     id="originalAmount"
                     type="number"
-                    placeholder="e.g., 100000"
+                    inputMode="decimal"
+                    placeholder="e.g. 100000"
                     value={createForm.originalAmount}
                     onChange={(e) => setCreateForm((prev) => ({ ...prev, originalAmount: e.target.value }))}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="overdueAmount">Overdue Amount (₹) *</Label>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="overdueAmount">
+                    Overdue amount (₹) <span className="text-danger">*</span>
+                  </Label>
                   <Input
                     id="overdueAmount"
                     type="number"
-                    placeholder="e.g., 75000"
+                    inputMode="decimal"
+                    placeholder="e.g. 75000"
                     value={createForm.overdueAmount}
                     onChange={(e) => setCreateForm((prev) => ({ ...prev, overdueAmount: e.target.value }))}
                   />
                 </div>
               </div>
 
-              <p className="rounded-lg border border-border bg-slate-50 p-3 text-xs text-muted-foreground">
+              <p className="rounded-[10px] bg-canvas p-3 text-[13px] text-muted-foreground">
                 New cases start unassigned. The engine sets the recovery probability and priority; allocate the case
                 afterwards, or use Auto-allocate.
               </p>
 
-              <div className="space-y-2">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="notes">Notes</Label>
                 <Textarea
                   id="notes"
-                  placeholder="Add any additional notes about this case..."
+                  placeholder="Anything the agency should know about this case"
                   value={createForm.notes}
                   onChange={(e) => setCreateForm((prev) => ({ ...prev, notes: e.target.value }))}
                   rows={3}
                 />
               </div>
 
-              <div className="flex gap-3 pt-4">
-                <Button variant="outline" className="flex-1" onClick={() => setIsCreateDialogOpen(false)} disabled={isCreating}>
+              <div className="flex flex-col-reverse gap-2.5 border-t border-divider pt-4 sm:flex-row sm:justify-end">
+                <Button variant="ghost" onClick={() => setIsCreateDialogOpen(false)} disabled={isCreating}>
                   Cancel
                 </Button>
                 <Button
-                  className="flex-1"
                   onClick={handleCreateCase}
                   disabled={isCreating || !createForm.customerId || !createForm.originalAmount || !createForm.overdueAmount}
                 >
-                  {isCreating ? (
-                    "Creating..."
-                  ) : (
-                    <>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Create Case
-                    </>
-                  )}
+                  {isCreating ? "Creating…" : "Create case"}
                 </Button>
               </div>
             </div>
@@ -993,16 +868,16 @@ export default function CasesPage() {
   );
 }
 
-function Detail({ label, value, tone = "text-foreground" }: { label: string; value: string; tone?: string }) {
+function Detail({ label, value, tone = "text-ink" }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="space-y-1">
-      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
-      <p className={`text-sm font-bold ${tone}`}>{value}</p>
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-0.5 text-[15px] tabular-nums", tone)}>{value}</dd>
     </div>
   );
 }
 
-// The selected case, from live data (was a hard-coded sample before Phase 3).
+// The selected case, from live data: docs/design/screens/Cases.html.
 function SelectedCasePanel({
   c,
   showAllocate,
@@ -1014,83 +889,81 @@ function SelectedCasePanel({
   onAllocate: () => void;
   onChanged: (updated?: Case) => void;
 }) {
+  const recovery = probabilityPercent(c.recoveryProbability);
+  const sla = c.slaStatus?.toLowerCase().replace("_", "-") || "on-track";
   return (
-    <>
-      <div className="space-y-4">
+    <div className="flex flex-col gap-4">
+      <div>
         <div className="flex items-center justify-between gap-2">
-          <StatusBadge status={c.status} />
-          <PriorityBadge priority={c.priority} score={c.priorityScore} className="text-[10px]" />
+          <CaseId>{c.caseNumber}</CaseId>
+          <PriorityBadge priority={c.priority} score={c.priorityScore} />
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <Detail label="Customer Name" value={c.customer?.name ?? "—"} />
-          <Detail label="Assigned Agency" value={c.dcaAgency?.agencyName ?? "Unassigned"} />
-        </div>
-
-        {(c.customer?.phone || c.customer?.email) && (
-          <div className="flex items-center gap-2 p-3 rounded-lg bg-slate-50 border border-border">
-            {c.customer?.phone && (
-              <a
-                href={`tel:${c.customer.phone}`}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors"
-              >
-                <Phone className="h-4 w-4" />
-                <span className="text-xs font-bold">Call</span>
-              </a>
-            )}
-            {c.customer?.email && (
-              <a
-                href={`mailto:${c.customer.email}?subject=Regarding Case ${c.caseNumber}`}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-100 text-blue-700 hover:bg-blue-200 transition-colors"
-              >
-                <Mail className="h-4 w-4" />
-                <span className="text-xs font-bold">Email</span>
-              </a>
-            )}
-          </div>
-        )}
-
-        <div className="grid grid-cols-3 gap-3">
-          <Detail label="Overdue" value={formatMoney(c.overdueAmount)} tone="text-rose-600" />
-          <Detail label="Paid" value={formatMoney(c.paidAmount)} tone="text-emerald-600" />
-          <Detail label="Outstanding" value={formatMoney(outstandingOf(c))} />
-        </div>
-        <div className="grid grid-cols-3 gap-3">
-          <Detail label="Aging Days" value={`${c.agingDays} Days`} />
-          <Detail label="Contact Attempts" value={String(c.contactAttempts)} />
-          <Detail label="Recovery" value={formatProbability(c.recoveryProbability)} />
-        </div>
-
-        <div className="space-y-1 p-3 rounded-xl bg-slate-50 border border-border">
-          <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-1">
-            <MessageSquare className="h-3 w-3 text-primary" /> Case Notes
-          </p>
-          <p className="text-xs text-foreground leading-relaxed font-medium whitespace-pre-wrap">
-            {c.notes || "No notes on this case."}
-          </p>
-          <p className="text-[9px] text-muted-foreground mt-3 italic flex items-center gap-1 font-semibold">
-            <Clock className="h-2.5 w-2.5" /> Updated {getRelativeTime(new Date(c.updatedAt))}
-          </p>
-        </div>
+        <h2 className="mt-2.5 mb-0.5 font-serif text-2xl leading-tight font-normal">{c.customer?.name ?? "—"}</h2>
+        <p className="text-[13px] text-muted-foreground">
+          {c.dcaAgency?.agencyName ?? "Unassigned"} · {STATUS_META[c.status].label}
+        </p>
       </div>
 
-      <div className="space-y-3">
-        <StatusActionButtons c={c} onChanged={onChanged} />
-        <AssignAgentControl c={c} onChanged={onChanged} />
-        <div className="flex gap-2">
-          <Button asChild variant="outline" className="flex-1 text-[10px] font-bold uppercase tracking-wider h-9">
-            <Link href={`/cases/${c.id}`}>
-              <ExternalLink className="h-3 w-3 mr-1" />
-              Open case
-            </Link>
-          </Button>
-          {showAllocate && (
-            <Button className="flex-1 bg-primary hover:bg-primary/90 text-[10px] font-bold uppercase tracking-wider h-9" onClick={onAllocate}>
-              <UserPlus className="h-3 w-3 mr-1" />
-              {c.dcaAgencyId ? "Re-allocate" : "Allocate"}
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 border-y border-divider py-3.5">
+        <div>
+          <dt className="text-xs text-muted-foreground">Outstanding</dt>
+          <dd className="font-serif text-[22px] tabular-nums">{formatMoney(outstandingOf(c))}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Chance of recovery</dt>
+          <dd className={cn("font-serif text-[22px] tabular-nums", probabilityTone(recovery))}>{formatProbability(c.recoveryProbability)}</dd>
+        </div>
+        <Detail label="Overdue" value={formatMoney(c.overdueAmount)} />
+        <Detail label="Paid" value={formatMoney(c.paidAmount)} tone={Number(c.paidAmount ?? 0) > 0 ? "text-success" : "text-ink"} />
+        <Detail label="Days overdue" value={String(c.agingDays)} />
+        <div>
+          <dt className="text-xs text-muted-foreground">SLA</dt>
+          <dd className="mt-0.5">
+            <SlaStatus status={sla} />
+          </dd>
+        </div>
+        <Detail label="Contact attempts" value={String(c.contactAttempts)} />
+      </dl>
+
+      <div>
+        <p className="text-sm leading-normal whitespace-pre-wrap text-[#3C4A43]">{c.notes || "No notes on this case."}</p>
+        <p className="mt-1.5 text-xs text-muted-foreground">Updated {getRelativeTime(new Date(c.updatedAt))}</p>
+      </div>
+
+      {(c.customer?.phone || c.customer?.email) && (
+        <div className="flex flex-wrap gap-2">
+          {c.customer?.phone && (
+            <Button asChild variant="outline" size="sm">
+              <a href={`tel:${c.customer.phone}`}>
+                <Phone aria-hidden="true" /> Call
+              </a>
+            </Button>
+          )}
+          {c.customer?.email && (
+            <Button asChild variant="outline" size="sm">
+              <a href={`mailto:${c.customer.email}?subject=Regarding Case ${c.caseNumber}`}>
+                <Mail aria-hidden="true" /> Email
+              </a>
             </Button>
           )}
         </div>
+      )}
+
+      <StatusActionButtons c={c} onChanged={onChanged} />
+      <AssignAgentControl c={c} onChanged={onChanged} />
+
+      <div className="flex gap-2.5">
+        <Button asChild className="flex-1">
+          <Link href={`/cases/${c.id}`} className="text-primary-foreground hover:text-primary-foreground">
+            Open case
+          </Link>
+        </Button>
+        {showAllocate && (
+          <Button variant="outline" className="flex-1" onClick={onAllocate}>
+            {c.dcaAgencyId ? "Re-allocate" : "Allocate"}
+          </Button>
+        )}
       </div>
-    </>
+    </div>
   );
 }

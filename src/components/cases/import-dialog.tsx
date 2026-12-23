@@ -4,9 +4,9 @@
 // (rows imported, rows rejected with line number and reasons), plus the
 // enterprise's recent imports.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FileUp, Upload } from "lucide-react";
+import { Download, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "@/components/shared/status";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -117,12 +117,9 @@ export function ImportCasesDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <FileUp className="h-5 w-5 text-primary" />
-            Import cases from CSV
-          </DialogTitle>
+          <DialogTitle>Import cases from CSV</DialogTitle>
           <DialogDescription>
             Up to {IMPORT_MAX_ROWS} rows and 1 MB per file. Required columns: {IMPORT_REQUIRED_COLUMNS.join(", ")}.
             Customers are matched by email (segment, consumer or commercial, applies to new customers); imported
@@ -131,9 +128,9 @@ export function ImportCasesDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border p-3">
-            <div className="flex-1 space-y-1 min-w-[220px]">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-end gap-3 rounded-[10px] border border-border bg-canvas p-3.5">
+            <div className="flex min-w-[220px] flex-1 flex-col gap-1.5">
               <Label htmlFor="import-file">CSV file</Label>
               <Input
                 id="import-file"
@@ -141,41 +138,39 @@ export function ImportCasesDialog({
                 type="file"
                 accept=".csv,text/csv"
                 onChange={(e) => choose(e.target.files?.[0] ?? null)}
+                className="pt-2 file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-input-border file:bg-panel file:px-3 file:text-ink"
               />
             </div>
             <Button variant="outline" onClick={downloadTemplate} type="button">
-              <Download className="mr-2 h-4 w-4" /> Template
+              <Download aria-hidden="true" /> Template
             </Button>
             <Button onClick={upload} disabled={!file || busy}>
-              <Upload className="mr-2 h-4 w-4" /> {busy ? "Importing..." : "Import"}
+              <Upload aria-hidden="true" /> {busy ? "Importing…" : "Import"}
             </Button>
           </div>
           <FormError message={error} />
 
           {report && (
-            <div className="space-y-3 rounded-lg border border-border bg-slate-50 p-3">
+            <div role="status" className="flex flex-col gap-3 rounded-[10px] border border-border p-3.5">
+              <h3 className="font-serif text-lg font-normal">Import report</h3>
               <div className="flex flex-wrap gap-2">
-                <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200" variant="outline">
-                  {report.rowsOk} imported
-                </Badge>
-                <Badge className={report.rowsFailed > 0 ? "bg-rose-100 text-rose-700 border-rose-200" : ""} variant="outline">
-                  {report.rowsFailed} rejected
-                </Badge>
-                <Badge variant="outline">{report.customersCreated} new customer(s)</Badge>
+                <Tag tone="success">{report.rowsOk} imported</Tag>
+                <Tag tone={report.rowsFailed > 0 ? "danger" : "neutral"}>{report.rowsFailed} rejected</Tag>
+                <Tag tone="neutral">{report.customersCreated} new customer(s)</Tag>
               </div>
               {report.errors.length > 0 && (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-16 text-[10px] uppercase">Line</TableHead>
-                      <TableHead className="text-[10px] uppercase">Why it was rejected</TableHead>
+                      <TableHead className="w-16">Line</TableHead>
+                      <TableHead>Why it was rejected</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {report.errors.map((e) => (
                       <TableRow key={e.line}>
-                        <TableCell className="font-mono text-xs">{e.line}</TableCell>
-                        <TableCell className="text-xs">{e.errors.join("; ")}</TableCell>
+                        <TableCell className="font-mono text-[13px] text-id">{e.line}</TableCell>
+                        <TableCell className="text-[13px] whitespace-normal">{e.errors.join("; ")}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -184,8 +179,8 @@ export function ImportCasesDialog({
             </div>
           )}
 
-          <div className="space-y-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Recent imports</p>
+          <div className="flex flex-col gap-2">
+            <h3 className="eyebrow">Recent imports</h3>
             <ListState
               loading={history === null && !historyError}
               error={historyError}
@@ -194,10 +189,10 @@ export function ImportCasesDialog({
               onRetry={loadHistory}
               rows={2}
             >
-              <ul className="divide-y divide-border text-xs">
+              <ul className="divide-y divide-divider text-[13px]">
                 {(history ?? []).slice(0, 5).map((b) => (
                   <li key={b.id} className="flex items-center justify-between gap-3 py-2">
-                    <span className="truncate font-semibold">{b.fileName ?? "upload.csv"}</span>
+                    <span className="truncate">{b.fileName ?? "upload.csv"}</span>
                     <span className="shrink-0 text-muted-foreground">
                       {b.rowsOk} in · {b.rowsFailed} rejected · {formatDateTime(b.createdAt)}
                     </span>
