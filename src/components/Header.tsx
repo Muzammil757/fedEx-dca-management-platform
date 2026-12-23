@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Bell, Search, User, ChevronDown, LogOut, Shield, Building2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Search, ChevronDown, LogOut, Shield, Building2 } from "lucide-react";
+import { NotificationBell } from "@/components/NotificationBell";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/auth/auth-context";
+import { ROLE_LABELS } from "@/lib/auth/login-roles";
 
 export function Header() {
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -30,12 +31,7 @@ export function Header() {
         </div>
 
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" className="relative">
-            <Bell className="h-5 w-5 text-muted-foreground" />
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-white">
-              5
-            </span>
-          </Button>
+          <NotificationBell />
 
           <div className="h-8 w-px bg-border" />
 
@@ -53,7 +49,7 @@ export function Header() {
               </div>
               <div className="flex flex-col items-start">
                 <span className="text-sm font-semibold text-foreground">{user?.name || "User"}</span>
-                <span className="text-[10px] text-muted-foreground capitalize">{user?.role || "Guest"}</span>
+                <span className="text-[10px] text-muted-foreground">{user ? ROLE_LABELS[user.role] : "Guest"}</span>
               </div>
               <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${showUserMenu ? "rotate-180" : ""}`} />
             </button>
@@ -74,7 +70,7 @@ export function Header() {
                     <span className={`inline-flex items-center mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium ${
                       isAdmin ? "bg-primary/10 text-primary" : "bg-blue-500/10 text-blue-600"
                     }`}>
-                      {isAdmin ? "Administrator" : user?.role === "dca_manager" ? "DCA Manager" : "DCA Agent"}
+                      {user ? ROLE_LABELS[user.role] : "Guest"}
                     </span>
                   </div>
                   

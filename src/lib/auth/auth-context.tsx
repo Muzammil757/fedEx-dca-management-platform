@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import type { LoginRole } from "./login-roles";
 
 // ============================================
 // TYPES
@@ -36,7 +37,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isDca: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  login: (email: string, password: string, role: LoginRole) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -99,14 +100,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUser]);
 
   // Login
-  const login = async (email: string, password: string) => {
+  // role: the selected sign-in tab; the API refuses another role's account.
+  const login = async (email: string, password: string, role: LoginRole) => {
     try {
       setIsLoading(true);
       
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, role }),
       });
 
       const data = await response.json();

@@ -53,8 +53,12 @@ async function ensureOrg(db: Db, name: string, type: schema.OrgType) {
   return created;
 }
 
+// Creates the user, or brings an existing seeded user's display name in
+// line with the seed (audited as "demo seed"). Role, organization and
+// password of an existing user are never changed.
 async function ensureUser(
   db: Db,
+  enterpriseId: string,
   user: { email: string; name: string; role: schema.UserRole; orgId: string; password: string }
 ) {
   const email = user.email.toLowerCase();
@@ -64,6 +68,33 @@ async function ensureUser(
   if (existing) {
     if (existing.orgId !== user.orgId || existing.role !== user.role) {
       console.warn(`⚠️  ${email} exists with a different role or organization; left unchanged`);
+      return existing;
+    }
+    if (existing.name !== user.name) {
+      const renamed = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(schema.users)
+          .set({ name: user.name, updatedAt: new Date() })
+          .where(eq(schema.users.id, existing.id))
+          .returning();
+        // A seed action, so it belongs to the enterprise (as in seed-audit).
+        await tx.insert(schema.activityLogs).values({
+          orgId: enterpriseId,
+          enterpriseOrgId: enterpriseId,
+          userEmail: "demo seed",
+          userRole: "system",
+          action: "update",
+          entityType: "user",
+          entityId: existing.id,
+          entityName: email,
+          description: `Seeded display name changed from "${existing.name}" to "${user.name}"`,
+          oldValues: { name: existing.name },
+          newValues: { name: user.name, seeded: true },
+        });
+        return row!;
+      });
+      console.log(`✅ User renamed: ${email} → ${user.name}`);
+      return renamed;
     }
     return existing;
   }
@@ -138,7 +169,7 @@ async function seed() {
   try {
     // Enterprise
     const enterprise = await ensureOrg(db, demo.enterpriseOrgName, "enterprise");
-    await ensureUser(db, {
+    await ensureUser(db, enterprise.id, {
       email: adminEmail,
       name: process.env.ADMIN_NAME || "Admin User",
       role: "enterprise_admin",
@@ -148,9 +179,9 @@ async function seed() {
 
     // First DCA: manager from .env.local, agents from demo-accounts.json
     const firstOrg = await ensureOrg(db, firstAgencyName, "dca");
-    const firstManager = await ensureUser(db, {
+    const firstManager = await ensureUser(db, enterprise.id, {
       email: dcaEmail,
-      name: process.env.DCA_NAME || "DCA Manager",
+      name: process.env.DCA_NAME || "Partner Manager",
       role: "dca_manager",
       orgId: firstOrg.id,
       password: dcaPassword,
@@ -162,13 +193,13 @@ async function seed() {
       specialization: "both",
     });
     for (const agent of demo.firstAgency.agents) {
-      await ensureUser(db, { ...agent, role: "dca_agent", orgId: firstOrg.id, password: demoPassword });
+      await ensureUser(db, enterprise.id, { ...agent, role: "dca_agent", orgId: firstOrg.id, password: demoPassword });
     }
 
     // Second DCA
     const second = demo.secondAgency;
     const secondOrg = await ensureOrg(db, second.name, "dca");
-    const secondManager = await ensureUser(db, {
+    const secondManager = await ensureUser(db, enterprise.id, {
       ...second.manager,
       role: "dca_manager",
       orgId: secondOrg.id,
@@ -181,13 +212,13 @@ async function seed() {
       specialization: second.specialization,
     });
     for (const agent of second.agents) {
-      await ensureUser(db, { ...agent, role: "dca_agent", orgId: secondOrg.id, password: demoPassword });
+      await ensureUser(db, enterprise.id, { ...agent, role: "dca_agent", orgId: secondOrg.id, password: demoPassword });
     }
 
     // Third DCA
     const third = demo.thirdAgency;
     const thirdOrg = await ensureOrg(db, third.name, "dca");
-    const thirdManager = await ensureUser(db, {
+    const thirdManager = await ensureUser(db, enterprise.id, {
       ...third.manager,
       role: "dca_manager",
       orgId: thirdOrg.id,

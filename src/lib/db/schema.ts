@@ -12,6 +12,7 @@ import {
   index,
   pgEnum,
   smallint,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
@@ -89,6 +90,26 @@ export const userRoleEnum = pgEnum("user_role", [
   "enterprise_admin",
   "dca_manager",
   "dca_agent",
+]);
+
+// The two SLA windows: first contact, and resolution (docs/PLAN.md section 6).
+export const slaMilestoneEnum = pgEnum("sla_milestone", [
+  "first_contact",
+  "resolve",
+]);
+
+// What an automation rule is evaluated against.
+export const automationSubjectEnum = pgEnum("automation_subject", [
+  "case",
+  "agency",
+]);
+
+export const notificationTypeEnum = pgEnum("notification_type", [
+  "sla_alert",
+  "escalation",
+  "allocation",
+  "rule",
+  "agency_flag",
 ]);
 
 // ============================================
@@ -273,13 +294,9 @@ export const cases = pgTable(
     status: caseStatusEnum("status").notNull().default("unassigned"),
     priority: casePriorityEnum("priority").notNull().default("medium"),
 
-    // Timing & SLA
-    agingDays: integer("aging_days").default(0),
+    // Timing: ageing and SLA status are computed from the due date and the
+    // SLA facts below (docs/PLAN.md section 6), never stored.
     dueDate: date("due_date"),
-    slaDeadline: timestamp("sla_deadline", { withTimezone: true }),
-    timeRemaining: integer("time_remaining"), // hours
-    slaStatus: varchar("sla_status", { length: 20 }).default("on-track"),
-    // 'on-track' | 'at-risk' | 'breached'
 
     // Workflow
     stage: caseStageEnum("stage").default("initial_contact"),
@@ -293,11 +310,6 @@ export const cases = pgTable(
     recoveryProbability: decimal("recovery_probability", { precision: 5, scale: 4 }),
     priorityScore: smallint("priority_score"),
 
-    // Legacy seeded values; no longer read (replaced by the engine above).
-    aiProbability: integer("ai_probability"), // 0-100 recovery probability
-    aiNextAction: text("ai_next_action"),
-    aiEstResolution: varchar("ai_est_resolution", { length: 50 }),
-
     // Contact tracking
     lastContact: timestamp("last_contact", { withTimezone: true }),
     nextFollowUp: timestamp("next_follow_up", { withTimezone: true }),
@@ -305,6 +317,19 @@ export const cases = pgTable(
 
     // Set when the case is closed (archived); see docs/PLAN.md section 6.
     closedAt: timestamp("closed_at", { withTimezone: true }),
+
+    // SLA facts; the SLA status itself is computed (src/server/engine/sla.ts).
+    // First logged contact; ends the first-contact window.
+    firstContactAt: timestamp("first_contact_at", { withTimezone: true }),
+    // When the case reached `resolved`; ends the resolve window.
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    // Last status change (e.g. when a payment plan started).
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }),
+    // Hours an admin added to the resolve window, with a reason (audited).
+    slaExtensionHours: integer("sla_extension_hours").notNull().default(0),
+    // On the agency's review list (automation rule), with why.
+    reviewFlaggedAt: timestamp("review_flagged_at", { withTimezone: true }),
+    reviewReason: text("review_reason"),
 
     // Meta
     notes: text("notes"),
@@ -318,7 +343,6 @@ export const cases = pgTable(
     index("idx_cases_priority").on(table.priority),
     index("idx_cases_dca").on(table.dcaAgencyId),
     index("idx_cases_customer").on(table.customerId),
-    index("idx_cases_sla").on(table.slaStatus),
     index("idx_cases_case_number").on(table.caseNumber),
     index("idx_cases_enterprise_org").on(table.enterpriseOrgId),
     index("idx_cases_agent").on(table.assignedAgentId),
@@ -335,6 +359,11 @@ export const dcaPerformanceMetrics = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     dcaAgencyId: uuid("dca_agency_id")
       .references(() => dcaAgencies.id, { onDelete: "cascade" })
+      .notNull(),
+    // Agencies serve every enterprise: a snapshot covers one enterprise's
+    // cases at the agency, so an admin sees only its own figures.
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
       .notNull(),
     periodStart: date("period_start").notNull(),
     periodEnd: date("period_end").notNull(),
@@ -356,11 +385,25 @@ export const dcaPerformanceMetrics = pgTable(
     rank: integer("rank"),
     trend: varchar("trend", { length: 10 }), // 'up' | 'down' | 'stable'
     weeklyTrend: jsonb("weekly_trend").default([]),
+    // Monthly snapshot figures written by the daily job.
+    escalationRate: decimal("escalation_rate", { precision: 5, scale: 2 }),
+    medianFirstContactHours: decimal("median_first_contact_hours", {
+      precision: 8,
+      scale: 1,
+    }),
+    commissionCost: decimal("commission_cost", { precision: 15, scale: 2 }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => [
     index("idx_dca_metrics_agency").on(table.dcaAgencyId),
     index("idx_dca_metrics_period").on(table.periodStart, table.periodEnd),
+    // One snapshot per agency, enterprise and month (the daily job upserts on it).
+    uniqueIndex("uq_dca_metrics_agency_enterprise_period").on(
+      table.dcaAgencyId,
+      table.enterpriseOrgId,
+      table.periodStart
+    ),
   ]
 );
 
@@ -442,6 +485,10 @@ export const slaAlerts = pgTable(
       .notNull(),
     alertType: varchar("alert_type", { length: 20 }).notNull(),
     // 'warning' | 'breach' | 'critical'
+    // Which SLA window raised it; null for alerts from before v0.7.0.
+    kind: slaMilestoneEnum("kind"),
+    // e.g. "breach:resolve:<caseId>": the daily job raises each alert once.
+    dedupeKey: varchar("dedupe_key", { length: 200 }).unique(),
     message: text("message").notNull(),
     isRead: boolean("is_read").default(false),
     readBy: uuid("read_by").references(() => users.id),
@@ -565,6 +612,110 @@ export const allocationDecisions = pgTable(
     index("idx_allocation_decisions_case").on(table.caseId),
     index("idx_allocation_decisions_enterprise_org").on(table.enterpriseOrgId),
     index("idx_allocation_decisions_batch").on(table.batchId),
+  ]
+);
+
+// ============================================
+// SLA POLICIES TABLE (one per enterprise and priority; admin-editable)
+// ============================================
+export const slaPolicies = pgTable(
+  "sla_policies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
+    priority: casePriorityEnum("priority").notNull(),
+    firstContactHours: integer("first_contact_hours").notNull(),
+    resolveHours: integer("resolve_hours").notNull(),
+    // Share of a window after which an open case is "at risk".
+    atRiskPercent: smallint("at_risk_percent").notNull().default(80),
+    // Raise a warning alert when a case becomes at risk.
+    alertAtRisk: boolean("alert_at_risk").notNull().default(true),
+    // On breach: escalate the case, and notify these roles.
+    escalateOnBreach: boolean("escalate_on_breach").notNull().default(false),
+    notifyRoles: userRoleEnum("notify_roles")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_sla_policies_enterprise_priority").on(
+      table.enterpriseOrgId,
+      table.priority
+    ),
+  ]
+);
+
+// ============================================
+// AUTOMATION RULES TABLE ("if X then Y", run by the daily job)
+// conditions: [{ field, op, value }]; actions: [{ type, ... }]. The shapes
+// are validated by zod (src/server/validation/automation-rules.ts).
+// ============================================
+export const automationRules = pgTable(
+  "automation_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    description: text("description"),
+    subject: automationSubjectEnum("subject").notNull(),
+    conditions: jsonb("conditions").notNull().default([]),
+    actions: jsonb("actions").notNull().default([]),
+    active: boolean("active").notNull().default(true),
+    // Identifies the four seeded rules, so seeding stays idempotent.
+    seedKey: varchar("seed_key", { length: 50 }),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    lastRunSummary: jsonb("last_run_summary"),
+    createdBy: uuid("created_by").references(() => users.id),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index("idx_automation_rules_enterprise_org").on(table.enterpriseOrgId),
+    uniqueIndex("uq_automation_rules_seed_key").on(
+      table.enterpriseOrgId,
+      table.seedKey
+    ),
+  ]
+);
+
+// ============================================
+// NOTIFICATIONS TABLE (in-app bell; a user sees only their own)
+// ============================================
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
+    type: notificationTypeEnum("type").notNull(),
+    caseId: uuid("case_id").references(() => cases.id, { onDelete: "cascade" }),
+    dcaAgencyId: uuid("dca_agency_id").references(() => dcaAgencies.id, {
+      onDelete: "cascade",
+    }),
+    message: text("message").notNull(),
+    // Per user: the daily job sends each notification once.
+    dedupeKey: varchar("dedupe_key", { length: 200 }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index("idx_notifications_user_read").on(table.userId, table.readAt),
+    uniqueIndex("uq_notifications_user_dedupe").on(
+      table.userId,
+      table.dedupeKey
+    ),
   ]
 );
 
@@ -809,3 +960,18 @@ export type CustomerSegment = (typeof customerSegmentEnum.enumValues)[number];
 export type AllocationMethod = (typeof allocationMethodEnum.enumValues)[number];
 export type AllocationDecision = typeof allocationDecisions.$inferSelect;
 export type NewAllocationDecision = typeof allocationDecisions.$inferInsert;
+
+export type CasePriority = (typeof casePriorityEnum.enumValues)[number];
+export type SlaMilestone = (typeof slaMilestoneEnum.enumValues)[number];
+export type SlaPolicy = typeof slaPolicies.$inferSelect;
+export type NewSlaPolicy = typeof slaPolicies.$inferInsert;
+export type SlaAlert = typeof slaAlerts.$inferSelect;
+export type NewSlaAlert = typeof slaAlerts.$inferInsert;
+export type AutomationSubject = (typeof automationSubjectEnum.enumValues)[number];
+export type AutomationRule = typeof automationRules.$inferSelect;
+export type NewAutomationRule = typeof automationRules.$inferInsert;
+export type NotificationType = (typeof notificationTypeEnum.enumValues)[number];
+export type Notification = typeof notifications.$inferSelect;
+export type NewNotification = typeof notifications.$inferInsert;
+export type DcaPerformanceMetric = typeof dcaPerformanceMetrics.$inferSelect;
+export type NewDcaPerformanceMetric = typeof dcaPerformanceMetrics.$inferInsert;

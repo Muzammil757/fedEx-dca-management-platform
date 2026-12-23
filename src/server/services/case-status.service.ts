@@ -26,7 +26,8 @@ import { toCents } from "@/server/money";
 import type { ChangeStatusInput } from "@/server/validation/cases";
 import type { AuthUser } from "./auth.service";
 import { recordActivity, type ActivityAction } from "./audit.service";
-import { toCaseDto } from "./mappers";
+import { toScopedCaseDto } from "./case-dto";
+import { notify } from "./notifications.service";
 
 const ACTION_FOR_STATUS: Partial<Record<CaseStatus, ActivityAction>> = {
   escalated: "escalate",
@@ -109,7 +110,11 @@ export async function changeCaseStatus(
       stage: stageFor(input.status, existing.stage),
       isEscalated: isEscalatedStatus(input.status),
       updatedAt: now,
+      statusChangedAt: now,
       ...(input.status === "closed" && { closedAt: now }),
+      // The resolve SLA window ends at resolution; a reopened case is open again.
+      ...(input.status === "resolved" && { resolvedAt: now }),
+      ...(reopening && { resolvedAt: null }),
     };
     if (input.status === "closed") {
       await archiveCase(scope, existing, user, now, tx);
@@ -134,6 +139,22 @@ export async function changeCaseStatus(
       tx
     );
 
-    return toCaseDto(updated);
+    // An escalation tells the other side: the agency when the admin
+    // escalates, the enterprise when the agency's manager does.
+    if (input.status === "escalated") {
+      await notify(
+        {
+          enterpriseOrgId: existing.enterpriseOrgId,
+          roles: user.role === "enterprise_admin" ? ["dca_manager", "assigned_agent"] : ["enterprise_admin"],
+          type: "escalation",
+          caseRef: { id, dcaAgencyId: existing.dcaAgencyId, assignedAgentId: existing.assignedAgentId },
+          message: `Case ${existing.caseNumber} was escalated by ${user.name}${input.reason ? `: ${input.reason}` : ""}`,
+          excludeUserId: user.id,
+        },
+        tx
+      );
+    }
+
+    return toScopedCaseDto(scope, updated, tx);
   });
 }

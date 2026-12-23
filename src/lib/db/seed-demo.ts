@@ -17,11 +17,12 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import postgres from "postgres";
 import * as schema from "./schema";
 import demo from "./demo-accounts.json";
 import { seedHistory } from "./seed-history";
+import { auditSeededRecords } from "./seed-audit";
 import { describeSummary, runRecomputeFromScript } from "@/server/run-recompute";
 
 type AgencyKey = "first" | "second";
@@ -103,15 +104,23 @@ type DemoCase = Omit<
   customerEmail: string;
   agency: AgencyKey | null;
   agentEmail: string | null;
+  // Days since the due date at seed time (sets the due date).
+  ageingDays: number;
+  // SLA timing at seed time, so each demo case starts in a known SLA state
+  // (001 and 005 at risk, 003 breached, 002 and 006 on track).
+  assignedHoursAgo: number | null;
+  firstContactHoursAgo: number | null;
 };
 
-const hours = (h: number) => new Date(Date.now() + h * 60 * 60 * 1000);
+const hoursAgo = (h: number | null) => (h === null ? null : new Date(Date.now() - h * 60 * 60 * 1000));
 const [firstAgent1, firstAgent2] = demo.firstAgency.agents.map((a) => a.email);
 const secondAgent = demo.secondAgency.agents[0].email;
 
 const caseData: DemoCase[] = [
   {
     caseNumber: "DCA-2026-001",
+    assignedHoursAgo: 40,
+    firstContactHoursAgo: null,
     customerEmail: "rajesh.kumar@example.com",
     agency: "first",
     agentEmail: firstAgent1,
@@ -120,21 +129,17 @@ const caseData: DemoCase[] = [
     paidAmount: "26500.00",
     status: "allocated",
     priority: "high",
-    agingDays: 45,
-    slaDeadline: hours(48),
-    timeRemaining: 48,
-    slaStatus: "at-risk",
+    ageingDays: 45,
     stage: "follow_up",
     isEscalated: false,
-    aiProbability: 62,
-    aiNextAction: "Schedule structured follow-up call and propose payment plan.",
-    aiEstResolution: "14 days",
     contactAttempts: 3,
     notes: "Assigned to DCA for priority recovery.",
     tags: ["high-risk", "follow-up"],
   },
   {
     caseNumber: "DCA-2026-002",
+    assignedHoursAgo: 480,
+    firstContactHoursAgo: 456,
     customerEmail: "priya.sharma@example.com",
     agency: "first",
     agentEmail: firstAgent2,
@@ -143,21 +148,17 @@ const caseData: DemoCase[] = [
     paidAmount: "25000.00",
     status: "negotiating",
     priority: "medium",
-    agingDays: 28,
-    slaDeadline: hours(96),
-    timeRemaining: 96,
-    slaStatus: "on-track",
+    ageingDays: 28,
     stage: "negotiation",
     isEscalated: false,
-    aiProbability: 78,
-    aiNextAction: "Offer revised settlement schedule.",
-    aiEstResolution: "7 days",
     contactAttempts: 2,
     notes: "Customer is open to partial settlement.",
     tags: ["payment-plan"],
   },
   {
     caseNumber: "DCA-2026-003",
+    assignedHoursAgo: 840,
+    firstContactHoursAgo: 816,
     customerEmail: "amit.verma@example.com",
     agency: "first",
     agentEmail: null,
@@ -166,21 +167,17 @@ const caseData: DemoCase[] = [
     paidAmount: "0.00",
     status: "escalated",
     priority: "critical",
-    agingDays: 90,
-    slaDeadline: hours(-24),
-    timeRemaining: -24,
-    slaStatus: "breached",
+    ageingDays: 90,
     stage: "legal_review",
     isEscalated: true,
-    aiProbability: 34,
-    aiNextAction: "Escalate for legal review due to repeated non-response.",
-    aiEstResolution: "30+ days",
     contactAttempts: 6,
     notes: "Critical account. SLA breached.",
     tags: ["critical", "sla-breach", "legal-review"],
   },
   {
     caseNumber: "DCA-2026-004",
+    assignedHoursAgo: null,
+    firstContactHoursAgo: null,
     customerEmail: "sneha.reddy@example.com",
     agency: null,
     agentEmail: null,
@@ -189,21 +186,17 @@ const caseData: DemoCase[] = [
     paidAmount: "0.00",
     status: "unassigned",
     priority: "low",
-    agingDays: 12,
-    slaDeadline: hours(120),
-    timeRemaining: 120,
-    slaStatus: "on-track",
+    ageingDays: 12,
     stage: "initial_contact",
     isEscalated: false,
-    aiProbability: 85,
-    aiNextAction: "Assign to available DCA for first contact.",
-    aiEstResolution: "5 days",
     contactAttempts: 0,
     notes: "New case awaiting allocation.",
     tags: ["new"],
   },
   {
     caseNumber: "DCA-2026-005",
+    assignedHoursAgo: 912,
+    firstContactHoursAgo: 888,
     customerEmail: "vikram.singh@example.com",
     agency: "second",
     agentEmail: secondAgent,
@@ -212,21 +205,17 @@ const caseData: DemoCase[] = [
     paidAmount: "20000.00",
     status: "contacted",
     priority: "high",
-    agingDays: 38,
-    slaDeadline: hours(30),
-    timeRemaining: 30,
-    slaStatus: "at-risk",
+    ageingDays: 38,
     stage: "follow_up",
     isEscalated: false,
-    aiProbability: 55,
-    aiNextAction: "Send itemised statement to resolve the invoice dispute.",
-    aiEstResolution: "21 days",
     contactAttempts: 2,
     notes: "Commercial account handled by the second agency.",
     tags: ["commercial", "dispute"],
   },
   {
     caseNumber: "DCA-2026-006",
+    assignedHoursAgo: 10,
+    firstContactHoursAgo: null,
     customerEmail: "ananya.das@example.com",
     agency: "second",
     agentEmail: null,
@@ -235,15 +224,9 @@ const caseData: DemoCase[] = [
     paidAmount: "0.00",
     status: "allocated",
     priority: "medium",
-    agingDays: 15,
-    slaDeadline: hours(72),
-    timeRemaining: 72,
-    slaStatus: "on-track",
+    ageingDays: 15,
     stage: "initial_contact",
     isEscalated: false,
-    aiProbability: 70,
-    aiNextAction: "First contact to agree an instalment plan.",
-    aiEstResolution: "10 days",
     contactAttempts: 0,
     notes: "Waiting for the manager to assign an agent.",
     tags: ["new"],
@@ -351,7 +334,7 @@ async function seedDemoData() {
     // Cases: create the ones missing; fill an empty agent on existing ones
     const now = new Date();
     const created = new Map<string, string>();
-    for (const { customerEmail, agency, agentEmail, ...values } of caseData) {
+    for (const { customerEmail, agency, agentEmail, ageingDays: _ageing, assignedHoursAgo, firstContactHoursAgo, ...values } of caseData) {
       const agencyId = agency ? agencies[agency]!.id : null;
       const [row] = await db
         .insert(schema.cases)
@@ -361,8 +344,10 @@ async function seedDemoData() {
           customerId: customers.get(customerEmail)!,
           dcaAgencyId: agencyId,
           assignedBy: agencyId ? adminUser.id : null,
-          assignedAt: agencyId ? now : null,
+          assignedAt: agencyId ? (hoursAgo(assignedHoursAgo) ?? now) : null,
           assignedAgentId: agentId(agentEmail),
+          firstContactAt: agencyId ? hoursAgo(firstContactHoursAgo) : null,
+          statusChangedAt: now,
         })
         .onConflictDoNothing({ target: schema.cases.caseNumber })
         .returning();
@@ -382,28 +367,68 @@ async function seedDemoData() {
       }
     }
 
-    // Due dates: each demo case falls due agingDays before the run, so the
+    // Due dates: each demo case falls due ageingDays before the run, so the
     // engine measures real ageing. Only cases without a due date are set,
     // so a rerun (or a date edited in the app) is left alone.
-    for (const { caseNumber, agingDays } of caseData) {
-      const due = new Date(now.getTime() - (agingDays ?? 0) * 24 * 60 * 60 * 1000);
+    for (const { caseNumber, ageingDays } of caseData) {
+      const due = new Date(now.getTime() - ageingDays * 24 * 60 * 60 * 1000);
       await db
         .update(schema.cases)
         .set({ dueDate: due.toISOString().slice(0, 10) })
         .where(and(eq(schema.cases.caseNumber, caseNumber), isNull(schema.cases.dueDate)));
     }
 
-    // Alerts and payments for cases created in this run
-    const alerts = [
-      ["DCA-2026-001", "warning", "Case DCA-2026-001 is approaching SLA deadline."],
-      ["DCA-2026-003", "breach", "Case DCA-2026-003 has breached SLA deadline."],
-      ["DCA-2026-005", "warning", "Case DCA-2026-005 is approaching SLA deadline."],
-    ] as const;
-    for (const [caseNumber, alertType, message] of alerts) {
-      const caseId = created.get(caseNumber);
-      if (caseId) await db.insert(schema.slaAlerts).values({ caseId, alertType, message });
+    // SLA timestamps (v0.7.0): demo cases seeded before these columns
+    // existed have assigned_at = their creation time and a first contact
+    // before it. Each open, allocated demo case is aligned once to the
+    // seed's values (relative to this run); an audit row marks it, so later
+    // runs, and changes made in the app, leave it alone.
+    let slaAligned = 0;
+    for (const { caseNumber, assignedHoursAgo, firstContactHoursAgo } of caseData) {
+      if (assignedHoursAgo === null) continue;
+      const row = await db.query.cases.findFirst({
+        where: and(eq(schema.cases.caseNumber, caseNumber), eq(schema.cases.enterpriseOrgId, enterprise.id)),
+      });
+      if (!row?.dcaAgencyId || ["resolved", "closed", "written_off"].includes(row.status)) continue;
+      const marked = await db.query.activityLogs.findFirst({
+        where: and(
+          eq(schema.activityLogs.entityId, row.id),
+          sql`${schema.activityLogs.newValues} ->> 'slaAligned' = 'true'`
+        ),
+      });
+      if (marked) continue;
+      const assignedAt = hoursAgo(assignedHoursAgo)!;
+      // No seeded first contact: the earliest contact logged since the
+      // (new) allocation, if any.
+      const laterContact = await db.query.contactAttempts.findFirst({
+        where: and(eq(schema.contactAttempts.caseId, row.id), gte(schema.contactAttempts.attemptedAt, assignedAt)),
+        orderBy: [asc(schema.contactAttempts.attemptedAt)],
+      });
+      const firstContactAt = hoursAgo(firstContactHoursAgo) ?? laterContact?.attemptedAt ?? null;
+      await db.transaction(async (tx) => {
+        await tx
+          .update(schema.cases)
+          .set({ assignedAt, firstContactAt, statusChangedAt: assignedAt })
+          .where(eq(schema.cases.id, row.id));
+        await tx.insert(schema.activityLogs).values({
+          orgId: enterprise.id,
+          enterpriseOrgId: enterprise.id,
+          userEmail: "demo seed",
+          userRole: "system",
+          action: "update",
+          entityType: "case",
+          entityId: row.id,
+          entityName: caseNumber,
+          description: `Demo seed aligned the SLA timestamps of case ${caseNumber}`,
+          oldValues: { assignedAt: row.assignedAt, firstContactAt: row.firstContactAt, statusChangedAt: row.statusChangedAt },
+          newValues: { slaAligned: true, assignedAt, firstContactAt, statusChangedAt: assignedAt },
+        });
+      });
+      slaAligned += 1;
     }
 
+    // Payments for cases created in this run. SLA alerts are raised by the
+    // daily job (npm run sla:run), not seeded.
     const payments = [
       ["DCA-2026-001", "26500.00", "upi", "UPI-DEMO-001", firstManager.id, "Partial payment received."],
       ["DCA-2026-002", "25000.00", "bank_transfer", "BANK-DEMO-002", firstManager.id, "Initial settlement payment."],
@@ -509,36 +534,10 @@ async function seedDemoData() {
       }
     });
 
-    // One metrics period for the first agency, if it has none
-    const hasMetrics = await db.query.dcaPerformanceMetrics.findFirst({
-      where: eq(schema.dcaPerformanceMetrics.dcaAgencyId, agencies.first.id),
-    });
-    if (!hasMetrics) {
-      await db.insert(schema.dcaPerformanceMetrics).values({
-        dcaAgencyId: agencies.first.id,
-        periodStart: "2026-02-01",
-        periodEnd: "2026-02-28",
-        totalCases: 18,
-        activeCases: 11,
-        recoveredCases: 7,
-        recoveryRate: "72.50",
-        slaCompliance: "84.00",
-        avgResolutionDays: 16,
-        totalRecovered: "425000.00",
-        rank: 1,
-        trend: "up",
-        weeklyTrend: [
-          { week: "Week 1", recovered: 85000 },
-          { week: "Week 2", recovered: 110000 },
-          { week: "Week 3", recovered: 95000 },
-          { week: "Week 4", recovered: 135000 },
-        ],
-      });
-    }
-
     console.log(
       `✅ Demo data ready: ${created.size} new case(s), ${customers.size} customers checked, ` +
-        `${seededContacts} contact attempt(s) and ${seededNotes} note(s) added.`
+        `${seededContacts} contact attempt(s) and ${seededNotes} note(s) added; ` +
+        `SLA timestamps aligned on ${slaAligned} demo case(s).`
     );
 
     // Historical cases for the engine (docs/PLAN.md 5.5)
@@ -554,7 +553,17 @@ async function seedDemoData() {
     });
     console.log(
       `✅ History: ${history.casesCreated} new historical case(s) (${history.recovered} recovered), ` +
-        `${history.customersCreated} customer(s), ${history.payments} payment(s), ${history.archived} archive row(s) added.`
+        `${history.customersCreated} customer(s), ${history.payments} payment(s), ${history.archived} archive row(s), ` +
+        `${history.decisions} allocation decision(s) added; ${history.recentAdded} recent case(s) for the last 30 days.`
+    );
+    for (const [agency, w] of Object.entries(history.window)) {
+      console.log(
+        `   last 30 days, ${agency}: ${w.met}/${w.finished} met before the top-up; added ${w.added.met} met, ${w.added.breached} breached`
+      );
+    }
+    const audited = await auditSeededRecords(db, enterprise.id);
+    console.log(
+      `✅ Audit rows for seeded records: ${audited.payments} payment(s), ${audited.contacts} contact attempt(s), ${audited.notes} note(s)`
     );
     await client.end();
 

@@ -68,11 +68,23 @@ export interface Case {
   paidAmount: string;
   status: CaseStatus;
   priority: CasePriority;
+  // Computed (docs/PLAN.md section 6): days since the due date, and the SLA
+  // status from the enterprise's policy for the case's priority.
   agingDays: number;
   dueDate: string | null;
+  // The next open SLA deadline and the whole hours to it (negative once
+  // breached); null when no window is open.
   slaDeadline: string | null;
   timeRemaining: number | null;
   slaStatus: SlaStatus;
+  sla: CaseSla;
+  firstContactAt: string | null;
+  resolvedAt: string | null;
+  statusChangedAt: string | null;
+  slaExtensionHours: number;
+  // On the agency's review list (automation rule).
+  reviewFlaggedAt: string | null;
+  reviewReason: string | null;
   stage: CaseStage;
   isEscalated: boolean;
   isPaused: boolean;
@@ -81,9 +93,6 @@ export interface Case {
   // 0-100 priority percentile among open cases. Null until first scored.
   recoveryProbability: string | null;
   priorityScore: number | null;
-  aiProbability: number | null;
-  aiNextAction: string | null;
-  aiEstResolution: string | null;
   lastContact: string | null;
   nextFollowUp: string | null;
   contactAttempts: number;
@@ -189,7 +198,23 @@ export type CasePriority = (typeof casePriorityEnum.enumValues)[number];
 
 export type AgencyStatus = (typeof agencyStatusEnum.enumValues)[number];
 
-export type SlaStatus = "on-track" | "at-risk" | "breached";
+export type SlaStatus = "not-started" | "on-track" | "at-risk" | "breached" | "met";
+
+export type SlaWindowState = "on_track" | "at_risk" | "breached" | "met" | "missed";
+
+// The two SLA windows of a case (src/server/engine/sla.ts).
+export interface CaseSla {
+  status: SlaStatus;
+  priority: CasePriority;
+  firstContactDueAt: string | null;
+  firstContactState: SlaWindowState | null;
+  resolveDueAt: string | null;
+  resolveState: SlaWindowState | null;
+  nextDueAt: string | null;
+  hoursRemaining: number | null;
+  breachedAt: string | null;
+  extensionHours: number;
+}
 
 export type CaseStage = (typeof caseStageEnum.enumValues)[number];
 
@@ -206,6 +231,12 @@ export interface DashboardMetrics {
   totalRecovered: number;
   recoveryRate: number;
   avgAgingDays: number;
+  // Open cases only: overdue - paid, and that amount times the engine's
+  // recovery probability (over the scored open cases).
+  openCases: number;
+  outstandingOpen: number;
+  expectedRecoveryOpen: number;
+  scoredOpenCases: number;
 }
 
 export interface SlaMetrics {
@@ -214,6 +245,7 @@ export interface SlaMetrics {
   breached: number;
   totalAlerts: number;
   breachRate: number;
+  breachedOutstanding: number; // still owed on the breached cases
 }
 
 export interface DcaPerformanceData {
@@ -227,6 +259,40 @@ export interface DcaPerformanceData {
   totalRecovered: number;
   rank: number;
   trend: "up" | "down" | "stable";
+}
+
+// Section 8 KPIs (docs/PLAN.md) over the cases the caller sees. Percentages
+// are 0..100; null when there is nothing to measure.
+export interface MonthlyTrendPoint {
+  month: string; // YYYY-MM
+  finishedCases: number;
+  recoveryRate: number | null; // paid ÷ overdue of the cases finished that month
+  slaCompliance: number | null;
+  escalationRate: number | null;
+  medianFirstContactHours: number | null;
+  totalRecovered: number; // payments received that month
+}
+
+export interface CostOfCollection {
+  agencyId: string;
+  agencyName: string;
+  totalRecovered: number;
+  commissionCost: number;
+  costPercent: number | null; // commission ÷ recovered
+}
+
+export interface DashboardKpis {
+  windowDays: number; // SLA compliance, first contact and audit coverage
+  recoveryRate12m: number | null;
+  avgAgeingOpenDays: number | null;
+  escalationRate: number | null; // escalated open cases ÷ open cases
+  slaCompliance: number | null;
+  slaCasesDue: number;
+  medianFirstContactHours: number | null;
+  costOfCollection: CostOfCollection[]; // last 12 months
+  auditCoverage: { audited: number; total: number; percent: number | null };
+  ageingBuckets: { label: string; cases: number }[]; // open cases, days past due
+  trend: MonthlyTrendPoint[]; // last 12 months, oldest first
 }
 
 export interface CasesByStatus {
@@ -264,7 +330,8 @@ export interface AppData {
   casesByStatus: CasesByStatus;
   casesByPriority: CasesByPriority;
   dcaPerformance: DcaPerformanceData[];
-  
+  kpis: DashboardKpis;
+
   // Filtered views (derived from cases)
   criticalCases: Case[];
   slaBreachchedCases: Case[];

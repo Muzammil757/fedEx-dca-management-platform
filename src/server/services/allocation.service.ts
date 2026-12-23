@@ -34,7 +34,9 @@ import type { Tx } from "@/server/repositories/types";
 import type { AllocateInput, BatchAllocateInput } from "@/server/validation/allocation";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
-import { toCaseDto, toPersonRef } from "./mappers";
+import { notify } from "./notifications.service";
+import { toPersonRef } from "./mappers";
+import { toScopedCaseDto } from "./case-dto";
 import {
   ageingAt,
   loadModel,
@@ -81,6 +83,16 @@ function toAllocationCase(row: ScoringRow, now: Date): AllocationCase {
   };
 }
 
+// SLA facts that start again with a new agency: its clocks run from this
+// allocation, with no first contact, extension or review flag yet.
+const freshSla = (now: Date): Partial<NewCase> => ({
+  firstContactAt: null,
+  slaExtensionHours: 0,
+  reviewFlaggedAt: null,
+  reviewReason: null,
+  statusChangedAt: now,
+});
+
 // The case moves to the agency: a new agency starts without an agent and
 // has to make first contact again (docs/PLAN.md section 6).
 function allocatedValues(agencyId: string, admin: AuthUser, stage: NewCase["stage"], now: Date): Partial<NewCase> {
@@ -93,6 +105,7 @@ function allocatedValues(agencyId: string, admin: AuthUser, stage: NewCase["stag
     stage: stageFor("allocated", stage ?? null),
     isEscalated: false,
     updatedAt: now,
+    ...freshSla(now),
   };
 }
 
@@ -190,6 +203,7 @@ export async function allocateCase(admin: AuthUser, caseId: string, input: Alloc
           stage: stageFor("unassigned", existing.stage),
           isEscalated: false,
           updatedAt: now,
+          ...freshSla(now),
         },
         tx
       );
@@ -285,6 +299,16 @@ export async function allocateCase(admin: AuthUser, caseId: string, input: Alloc
     const chosen = scores.find((s) => s.agencyId === chosenId)!;
     const updated = await updateCaseById(scope, caseId, allocatedValues(chosenId, admin, existing.stage, now), tx);
     await scoreCasesInTx(existing.enterpriseOrgId, [caseId], tx, now);
+    await notify(
+      {
+        enterpriseOrgId: existing.enterpriseOrgId,
+        roles: ["dca_manager"],
+        type: "allocation",
+        caseRef: { id: caseId, dcaAgencyId: chosenId, assignedAgentId: null },
+        message: `Case ${existing.caseNumber} was allocated to your agency`,
+      },
+      tx
+    );
     await recordActivity(
       {
         user: admin,
@@ -319,7 +343,7 @@ export async function allocateCase(admin: AuthUser, caseId: string, input: Alloc
     allocated: result.allocated,
     reason: result.reason,
     decision: result.decision ? toDecisionDto(withNames(result.decision, admin)) : null,
-    case: toCaseDto(after ?? result.updated),
+    case: await toScopedCaseDto(scope, after ?? result.updated),
   };
 }
 
@@ -413,6 +437,22 @@ export async function batchAllocate(admin: AuthUser, input: BatchAllocateInput) 
       });
     }
     await scoreCasesInTx(admin.orgId, allocated.map((a) => a.caseId), tx, now);
+
+    // One notification per agency for the whole batch.
+    const perAgency = new Map<string, number>();
+    for (const a of allocated) perAgency.set(a.agencyId, (perAgency.get(a.agencyId) ?? 0) + 1);
+    for (const [agencyId, count] of perAgency) {
+      await notify(
+        {
+          enterpriseOrgId: admin.orgId,
+          roles: ["dca_manager"],
+          type: "allocation",
+          agencyId,
+          message: `${count} case(s) were allocated to your agency (batch allocation)`,
+        },
+        tx
+      );
+    }
 
     await recordActivity(
       {

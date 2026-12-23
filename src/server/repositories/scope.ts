@@ -11,14 +11,19 @@ import { db } from "@/lib/db";
 import {
   activityLogs,
   allocationDecisions,
+  automationRules,
   caseNotes,
   completedCasesArchive,
   cases,
   contactAttempts,
   customers,
   dcaAgencies,
+  dcaPerformanceMetrics,
   importBatches,
+  notifications,
   paymentRecords,
+  slaAlerts,
+  slaPolicies,
   users,
   type UserRole,
 } from "@/lib/db/schema";
@@ -159,6 +164,44 @@ export function scoped(user: ScopeUser) {
       return user.agencyId ? eq(dcaAgencies.id, user.agencyId) : none;
     },
 
+    // SLA alerts belong to their case.
+    slaAlerts(): SQL {
+      return caseChild(slaAlerts.caseId);
+    },
+
+    // SLA policies: the enterprise's own; a DCA user reads the policies of
+    // the enterprises whose cases it holds (the admin alone edits them).
+    slaPolicies(): SQL {
+      if (isAdmin) return eq(slaPolicies.enterpriseOrgId, user.orgId);
+      return inArray(
+        slaPolicies.enterpriseOrgId,
+        db.select({ id: cases.enterpriseOrgId }).from(cases).where(caseCondition())
+      );
+    },
+
+    // Automation rules are the enterprise's own; DCA users have none.
+    automationRules(): SQL {
+      return isAdmin ? eq(automationRules.enterpriseOrgId, user.orgId) : none;
+    },
+
+    // Notifications: each user sees only its own.
+    notifications(): SQL {
+      return eq(notifications.userId, user.id);
+    },
+
+    // Monthly agency snapshots: the enterprise's own figures for every
+    // agency; a DCA manager its agency's; agents none.
+    performanceMetrics(): SQL {
+      switch (user.role) {
+        case "enterprise_admin":
+          return eq(dcaPerformanceMetrics.enterpriseOrgId, user.orgId);
+        case "dca_manager":
+          return user.agencyId ? eq(dcaPerformanceMetrics.dcaAgencyId, user.agencyId) : none;
+        case "dca_agent":
+          return none;
+      }
+    },
+
     // Enterprise: rows about its data or by its users. DCA manager: its
     // org's rows. DCA agent: its own rows.
     activityLogs(): SQL {
@@ -194,5 +237,19 @@ export function enterpriseScope(enterpriseOrgId: string): Scope {
     role: "enterprise_admin",
     orgId: enterpriseOrgId,
     agencyId: null,
+  });
+}
+
+// ============================================
+// agencyScope(agency): the reach of that agency's manager, for the daily
+// job and notifications only: finding the agency's managers to notify.
+// Never returned to the client.
+// ============================================
+export function agencyScope(agency: { id: string; orgId: string }): Scope {
+  return scoped({
+    id: ENGINE_ACTOR_ID,
+    role: "dca_manager",
+    orgId: agency.orgId,
+    agencyId: agency.id,
   });
 }

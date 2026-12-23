@@ -110,7 +110,7 @@ Status values use one spelling (`payment_plan`, `written_off`), enforced by the 
 - Visibility: Enterprise Admin sees its enterprise's cases, customers and activity, and all agencies; DCA Manager sees its agency's cases, the customers of those cases, its own agency and its org's activity; DCA Agent sees only cases assigned to them and its own activity.
 - Another tenant's row returns 404 (it is never found by a scoped query). 403 stays for role and field rules.
 - Migration `0001` backfills existing rows: `admin` becomes `enterprise_admin` in the enterprise org, `dca` becomes `dca_manager` in a new DCA org per agency. It aborts (and rolls back) if a DCA user or agency cannot be matched. `dca_agencies.user_id` is kept for now and no longer used for scoping.
-- Page access: every page is open to all three roles (data is scoped) except `/dca-performance`, which DCA Agents cannot open. Middleware reads the role from an HMAC-signed cookie (`AUTH_SECRET`); the API stays the security boundary.
+- Page access: every page is open to all three roles (data is scoped) except `/dca-performance`, which DCA Agents cannot open, and (from `v0.7.0`) `/automation` and `/audit-log`, which only Enterprise Admins can open. Middleware reads the role from an HMAC-signed cookie (`AUTH_SECRET`); the API stays the security boundary.
 
 ## 5. Prediction, prioritization and allocation engine
 
@@ -229,6 +229,81 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
 - Agency SLA compliance below 70% for 30 days → flag the agency and stop new auto-allocations to it.
 - Payment plan with a missed instalment → back to Negotiating, alert the assigned agent.
 
+### SLA, automation and governance decisions (v0.7.0)
+
+- **SLA status is computed, never stored.** A pure function in `src/server/engine/sla.ts` (Vitest-tested) applies the enterprise's policy for the case's current priority label:
+  - First-contact window: from `assigned_at` to `first_contact_at`.
+  - Resolve window: from `assigned_at` to `resolved_at`, plus `sla_extension_hours`.
+  - Unassigned cases have no running clock ("not started").
+  - Status: `on-track`, `at-risk` (80% of an open window used), `breached`, or `met` for final cases that met both windows. A `written_off` case is judged by its write-off date: written off inside the resolve window counts as met, after it as breached. Counting every write-off as breached was dropped (22 Dec 2026): with 30% of the history written off, it held every agency near 60% compliance, and Rule 3 would have flagged them all.
+  - Ageing is days since the due date, as the engine already computes it.
+  - Priority's "SLA at risk" and the agency figure SLA(a) both use this computed status.
+- **Columns (migration `0004`, additive):**
+  - `cases.first_contact_at`: backfilled from the earliest contact attempt, otherwise `last_contact`.
+  - `cases.resolved_at`: backfilled from `closed_at`, else `updated_at`.
+  - `cases.status_changed_at`: set on every status change; backfilled. Rule 4 measures from it when a plan has no payment yet.
+  - A case already past first contact with no recorded contact counts as contacted at allocation.
+  - `cases.sla_extension_hours`.
+  - `cases.review_flagged_at` and `review_reason`.
+  - `sla_alerts.dedupe_key` (unique) and `kind`.
+  - `dca_performance_metrics`: unique (agency, period start), plus `escalation_rate`, `median_first_contact_hours` and `commission_cost`.
+  - New tables `sla_policies`, `automation_rules` and `notifications`.
+  - The 4 default policies and 4 seeded rules are inserted for every existing enterprise in the migration, so production needs no re-seed.
+  - Each policy row stores:
+    - `first_contact_hours` and `resolve_hours`
+    - `at_risk_percent` (80)
+    - `alert_at_risk`: on for critical, high and medium; off for low ("alert only" = breach alert)
+    - `escalate_on_breach`: on for critical and high
+    - `notify_roles`: critical → admin and DCA Manager; high → DCA Manager; medium and low → none, so their alerts appear on SLA Monitoring only
+
+- **Migration `0005` (additive):** `dca_performance_metrics.enterprise_org_id` (backfilled; not null). The unique key becomes (agency, enterprise, month). Agencies serve every enterprise, so each snapshot covers one enterprise's cases and an admin sees only its own figures.
+- **Columns dropped (migration `0006`, applied after the new code is deployed):** `aging_days`, `time_remaining`, `sla_status`, `sla_deadline`, `ai_probability`, `ai_next_action`, `ai_est_resolution`.
+- **SLA extension:** `POST /api/cases/:id/sla-extension` (admin, reason required) adds hours to the resolve window.
+- **Seeded rules, made concrete:**
+  - Rule 2: the case's "review list" is `review_flagged_at`. It appears under a "Review" filter for the DCA Manager and clears when a contact with a `reached` or `promise_to_pay` outcome is logged.
+  - Rule 3: the agency's SLA compliance over the last 30 days is below 70%, with at least 10 cases finished (closed or written off) in the window; with fewer, the rule does not fire. The minimum is a constant shown in the rule builder.
+    - The seeded history gives every agency at least 10 cases finished in the last 30 days at about 80% compliance, so Rule 3 does not fire on seed data.
+    - To demo it, raise the threshold in the rule builder (e.g. below 90%) and run the SLA job. The agency is set to `flagged`, which auto-allocation already skips. An admin un-flags it with the agency PATCH.
+  - Rule 4: there is no instalment schedule in the data, so "missed instalment" means a `payment_plan` case with no payment for N days (default 30, set in the rule).
+- **Rule builder:** fixed fields, operators and actions in dropdowns, validated by zod; evaluation is pure code in `src/lib/automation/rules.ts` (shared with the rule builder, so it has no server imports).
+  - Case-rule fields: hours since last contact, priority, failed contact streak, status, days since last payment.
+  - Agency-rule field: SLA compliance over 30 days.
+  - Actions: escalate, set status to negotiating, flag for review, flag agency, notify (admin, DCA Manager or assigned agent).
+- **Daily job (`runDaily`), per enterprise, under an advisory lock:**
+  - Raises SLA alerts and applies the policy's breach actions.
+  - Runs the active rules.
+  - Upserts `dca_performance_metrics` snapshots for the last 12 months, rebuilt on every run (cheap, and late payments or edits are picked up).
+  - Re-running is safe: alerts and notifications carry a unique `dedupe_key`, and snapshots upsert on (agency, month).
+  - Audit: one row per escalation or status change, plus one summary row per run, which includes what each rule did.
+  - Entry points: `GET /api/cron/daily` (Vercel Cron, `Authorization: Bearer CRON_SECRET`, all enterprises), `POST /api/sla/run` (admin, own enterprise) and `npm run sla:run`.
+  - The run returns, and `npm run sla:run` prints, a summary:
+    - each agency Rule 3 flagged, with its compliance
+    - the number of cases escalated, flagged for review and moved to negotiating
+    - the number of SLA alerts and notifications created
+  - This summary is reported after the first run on dev and again after the first run in production.
+- **Notifications:** sent for new allocations (to the agency's managers), escalations and SLA alerts (to the roles named in the policy), and rule actions. A user sees only their own. Marking one as read records no audit row (the user's own inbox state); creating one is audited through the action that caused it.
+- **Prediction accuracy:**
+  - The prediction is the probability stored in the case's first `allocation_decisions` row; the outcome is whether a `closed` or `written_off` case was recovered. Results are grouped into five 20-point bands.
+  - No data leakage: for each `HIST-*` case, the seed computes that probability from a model trained only on cases that were final (closed or written off) before that case's allocation date, not from the model trained on all 250. The panel states this method.
+  - Cold start: a prediction is left out when fewer than 20 final cases had finished before its allocation (`ACCURACY_MIN_TRAINING_CASES`). The panel states this rule and how many predictions it left out. On the dev seed it leaves out 44 of 276, which were the earliest allocations; some of those were predicted near 1% from a single earlier case.
+- **Demo cases' SLA timestamps:** `npm run db:seed-demo` aligns each open, allocated demo case (`DCA-2026-*`) once to the seed's allocation and first-contact times, counted from that run. Demo cases seeded before v0.7.0 had their creation time as allocation and a first contact before it. A "demo seed" audit row marks each aligned case, so later runs leave it alone. The production release runs it once.
+- **Dashboards and KPIs (`GET /api/dashboard`, key `kpis`), over the cases the caller sees:**
+  - Recovery rate: paid ÷ overdue of the cases finished (closed or written off) in the period, per month and over 12 months. This is the section 8 "recovered ÷ allocated" figure, counted when a case's outcome is known.
+  - Average ageing of open cases, escalation rate (escalated or legal review ÷ open), and ageing buckets of open cases.
+  - SLA compliance (met ÷ due), median hours to first contact, and audit coverage, over the last 30 days. Each case is judged by its own enterprise's policy.
+  - Cost of collection per DCA: commission on payments received ÷ amount received, over 12 months.
+  - Audit coverage: of the payments, contact attempts and notes recorded in the last 30 days, the share with an audit row. The demo seed now writes a labelled "demo seed" audit row for each record it inserts directly (backfilled on the next `npm run db:seed-demo`).
+  - A 12-month trend with the same figures per month. The same calculation (`periodFigures`) builds the monthly snapshots.
+- **Scorecards:** `GET /api/dca-agencies/scorecards` and `GET /api/dca-agencies/:id/scorecard` (admin: every agency; DCA Manager: its own, else 404; agent: 403). Each has the last 30 days, the last 12 months against the agency's target, capacity used and the monthly snapshots.
+- **Audit log:** `GET /api/activity-logs` adds `offset`, an `entityId` filter and a `total` of matching rows. `GET /api/activity-logs/export` (admin) returns the filtered rows as CSV, up to 10,000 (more: 400, narrow the filters); cells starting with = + - @ are prefixed with ' so spreadsheets do not run them; the export is audited.
+- **Login role tab:** `POST /api/auth/login` requires `role`. The password is checked first:
+  - Wrong password: 401 "Invalid email or password", whatever the tab.
+  - Right password, wrong role: 403 `role_mismatch` with "This is a DCA Manager account. Switch to the DCA Manager tab to sign in." No session and no cookies are created.
+- **Toast-only buttons.** Each one is wired to a real endpoint or removed:
+  - SLA Monitoring keeps escalate, legal review, resolve, extend SLA, bulk escalate and extend, alert read, refresh and export. It drops reminders, pause SLA, bulk pause and reassign, and call and email.
+  - DCA Performance keeps pause/resume, flag, set target, export and print. It drops reallocate, contact, deadline, remove from rotation, assign priority cases, note and share.
+  - The same applies on the Dashboard and Recovery Insights.
+
 ## 7. Build phases
 
 Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHANGELOG.md` entry.
@@ -303,30 +378,69 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
   - The list row and the selected-case panel update as soon as a change returns.
 - Phase 4 is done: `v0.6.0`.
 
-### Phase 5: SLA and automation — `v0.7.0`
+### Phases 5 and 6: SLA, automation, dashboards and governance — `v0.7.0` (one release)
 
-- [ ] `sla_policies` per priority; computed ageing and SLA status
-- [ ] Show the computed (due-date) ageing everywhere, as the engine does, and drop the stored `aging_days`; the Cases list and selected-case panel still show `aging_days`
-- [ ] Daily Vercel Cron route, secured with a secret, that raises alerts and runs rules
-- [ ] Automation rules table and a dropdown-based rule builder
-- [ ] In-app notifications
+Branch `feat/v0.7-sla-dashboards`. Decisions: section 6, "SLA, automation and governance decisions (v0.7.0)".
 
-### Phase 6: Dashboards and governance — `v0.8.0`
+Phase 5, SLA and automation:
+- [x] `sla_policies` per priority (admin-editable); computed ageing and SLA status
+- [x] Show the computed (due-date) ageing and SLA status everywhere, as the engine does, and drop the stored `aging_days`, `time_remaining` and `sla_status` (also `sla_deadline` and the unused `ai_*` columns)
+- [x] Daily Vercel Cron route, secured with `CRON_SECRET`, that raises alerts and runs rules; `POST /api/sla/run` and `npm run sla:run`; `vercel.json` with one daily cron entry
+- [x] Automation rules table, a dropdown-based rule builder and the 4 seeded rules
+- [x] In-app notifications with a bell and unread count
+- [x] Toast-only buttons on SLA Monitoring and DCA Performance wired to real endpoints (escalate, extend SLA, pause/flag agency, targets) or removed
 
-- [ ] Enterprise and DCA dashboards from real queries
-- [ ] DCA scorecards, monthly snapshots into `dca_performance_metrics`
-- [ ] Prediction accuracy panel
-- [ ] Audit log viewer with filters and CSV export
+Phase 6, dashboards and governance:
+- [x] Enterprise and DCA dashboards from real scoped queries, with the section 8 KPIs
+- [x] DCA scorecards, monthly snapshots into `dca_performance_metrics`
+- [x] Prediction accuracy panel (no data leakage in the seeded history); "AI Insights" renamed "Recovery Insights"
+- [x] Audit log viewer with filters and CSV export (admin)
 
-### Phase 7: Interface polish — `v0.9.0`
+Also in this release:
+- [x] Login role tab enforced: a role mismatch is rejected without a session, with a clear message; smoke checks for every tab and role
+- [x] Login copy: "AI-driven control" becomes "Data-driven control"
+- [x] Every new table and endpoint scoped and covered in `npm run smoke`
+
+**v0.7.0 progress (22 Dec 2026):**
+- Step 0 is done: the plan is updated (`5ffb552`).
+- Step 1 is done: migration `0004` (additive) is in (`08db608`) and applied to dev.
+  - All 256 cases are kept and the backfills are filled in.
+  - The 4 policies and 4 rules exist for the enterprise.
+- Step 2 (all APIs) is done: migrations `0005` and `0006` are applied to dev and `npm run smoke` passes (765 checks).
+  - First SLA job run on dev: 5 open cases checked; 1 at-risk warning (DCA-2026-005) and 1 breach (DCA-2026-003, already escalated; admin and DCA Manager notified). Rule 1 escalated DCA-2026-005 and notified its manager. Rules 2–4 changed nothing. No agency was flagged: 30-day compliance was Ridgeview 80% (10 cases), Partner 73.7% (18), Northstar 76.9% (13). 2 alerts and 3 notifications in all; 36 snapshot rows.
+  - A second run created no alerts, notifications or changes.
+- Step 3 (UI) is done (23 Dec 2026). The browser check passed for admin, DCA manager and DCA agent (access and behaviour).
+  - Notification bell, Automation (rule builder, SLA policies, run now) and the Audit Log viewer.
+  - SLA Monitoring, DCA Performance, Dashboard and Recovery Insights: every button calls the API or is removed.
+  - Dashboard: section 8 KPIs, 12-month trend, ageing buckets, cost of collection. Recovery Insights: the accuracy panel (admin).
+  - Case list: a "Review" filter for the DCA Manager (rule 2).
+- Fixes after the browser check:
+  - Dashboard outstanding and expected recovery count open cases only.
+  - Delta badges appear only against a real previous value; the decorative sparklines are removed.
+  - The banner reads "N SLA breaches · ₹X outstanding on breached cases".
+  - One formatter (`src/lib/format.ts`: ₹ with K/L/Cr, percentages to 1 decimal) is used on every page.
+  - The header shows role labels. The seeded manager is "Partner Manager".
+  - Cost of collection is hidden from agents, and empty charts say so.
+- Released as `v0.7.0`.
+
+### Phase 7: Interface polish — `v0.8.0`
 
 - [ ] Consistent design system on Tailwind and shadcn/ui, light and dark themes
 - [ ] Empty, loading and error states on every page; mobile layout for the DCA portal
 
+Design direction chosen: **"Private Bank"**:
+- Deep green `#0F2A22` sidebar
+- Cream `#F6F2E9` background
+- Warm white `#FFFDF8` panels
+- Gold `#B08A3E` accent, used sparingly
+- Serif headings and numbers, sans-serif body text
+
+No styling changes before Phase 7; until then the current visual style stays.
+
 ### Phase 8: Integration, deployment and docs — `v1.0.0`
 
 - [ ] API-key ingestion endpoint
-- [ ] Migrations and seed on Supabase; Vercel env vars and cron config
+- [ ] Migrations and seed on Supabase; Vercel env vars (cron config ships in `v0.7.0`)
 - [ ] Smoke test both portals on the live URL
 - [ ] README: problem statement, architecture diagram, engine explanation, demo logins, screenshots; a short demo video
 

@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  allocationDecisions,
   cases,
   contactAttempts,
   customers,
@@ -21,16 +22,20 @@ export async function listTrainingCases(scope: Scope, executor: Executor = db) {
   return executor
     .select({
       status: cases.status,
+      priority: cases.priority,
+      enterpriseOrgId: cases.enterpriseOrgId,
       overdueAmount: cases.overdueAmount,
       paidAmount: cases.paidAmount,
       dueDate: cases.dueDate,
-      agingDays: cases.agingDays,
       assignedAt: cases.assignedAt,
       createdAt: cases.createdAt,
       closedAt: cases.closedAt,
       updatedAt: cases.updatedAt,
+      firstContactAt: cases.firstContactAt,
+      resolvedAt: cases.resolvedAt,
+      statusChangedAt: cases.statusChangedAt,
+      slaExtensionHours: cases.slaExtensionHours,
       dcaAgencyId: cases.dcaAgencyId,
-      slaStatus: cases.slaStatus,
       riskLevel: customers.riskLevel,
     })
     .from(cases)
@@ -45,8 +50,13 @@ const scoringColumns = {
   overdueAmount: cases.overdueAmount,
   paidAmount: cases.paidAmount,
   dueDate: cases.dueDate,
-  agingDays: cases.agingDays,
-  slaStatus: cases.slaStatus,
+  enterpriseOrgId: cases.enterpriseOrgId,
+  assignedAt: cases.assignedAt,
+  firstContactAt: cases.firstContactAt,
+  resolvedAt: cases.resolvedAt,
+  closedAt: cases.closedAt,
+  statusChangedAt: cases.statusChangedAt,
+  slaExtensionHours: cases.slaExtensionHours,
   recoveryProbability: cases.recoveryProbability,
   priorityScore: cases.priorityScore,
   priority: cases.priority,
@@ -184,4 +194,45 @@ export async function lockAgencyWithLoad(scope: Scope, id: string, tx: Tx) {
     .from(dcaAgencies)
     .where(and(eq(dcaAgencies.id, id), scope.agencies()));
   return row;
+}
+
+// Prediction accuracy (GET /api/engine/accuracy): for each final case, the
+// recovery probability of its first allocation decision, i.e. the
+// prediction made when the case was allocated, before its outcome.
+export async function listFirstPredictionsOfFinalCases(scope: Scope, executor: Executor = db) {
+  return executor
+    .selectDistinctOn([allocationDecisions.caseId], {
+      caseId: allocationDecisions.caseId,
+      probability: allocationDecisions.recoveryProbability,
+      decidedAt: allocationDecisions.createdAt,
+      status: cases.status,
+      overdueAmount: cases.overdueAmount,
+      paidAmount: cases.paidAmount,
+    })
+    .from(allocationDecisions)
+    .innerJoin(cases, eq(cases.id, allocationDecisions.caseId))
+    .where(
+      and(
+        scope.allocationDecisions(),
+        scope.cases(),
+        inArray(cases.status, [...FINAL_STATUSES]),
+        sql`${allocationDecisions.recoveryProbability} is not null`
+      )
+    )
+    .orderBy(allocationDecisions.caseId, asc(allocationDecisions.createdAt), asc(allocationDecisions.id));
+}
+
+// Final cases with the dates that say when each finished (finishedAtOf),
+// to count what the model knew at each prediction.
+export async function listFinalCaseDates(scope: Scope, executor: Executor = db) {
+  return executor
+    .select({
+      status: cases.status,
+      resolvedAt: cases.resolvedAt,
+      closedAt: cases.closedAt,
+      statusChangedAt: cases.statusChangedAt,
+      updatedAt: cases.updatedAt,
+    })
+    .from(cases)
+    .where(and(scope.cases(), inArray(cases.status, [...FINAL_STATUSES])));
 }

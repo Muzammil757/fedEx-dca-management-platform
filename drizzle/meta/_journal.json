@@ -29,6 +29,27 @@
       "when": 1797858395438,
       "tag": "0003_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797953479360,
+      "tag": "0004_sla_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797954153928,
+      "tag": "0005_metrics_enterprise",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797955610567,
+      "tag": "0006_drop_stored_sla",
+      "breakpoints": true
     }
   ]
 }

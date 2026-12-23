@@ -76,7 +76,7 @@ function buildAppData(
     dashboard: {
       dashboard: Pick<
         AppData,
-        "dashboardMetrics" | "slaMetrics" | "casesByStatus" | "casesByPriority" | "dcaPerformance"
+        "dashboardMetrics" | "slaMetrics" | "casesByStatus" | "casesByPriority" | "dcaPerformance" | "kpis"
       >;
     };
   }

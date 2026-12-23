@@ -32,7 +32,14 @@ export type ActivityAction =
   // batch allocation's summary row, and a full recompute.
   | "allocation_skipped"
   | "batch_allocate"
-  | "recompute";
+  | "recompute"
+  // SLA and automation (v0.7.0): an SLA extension, the daily job's summary
+  // row, a rule's change to a case or agency, and a flag for review.
+  | "sla_extend"
+  | "sla_run"
+  | "rule_action"
+  | "flag_review"
+  | "flag_agency";
 
 export type EntityType =
   | "customer"
@@ -44,7 +51,11 @@ export type EntityType =
   | "contact_attempt"
   | "import_batch"
   | "allocation_batch"
-  | "engine";
+  | "engine"
+  | "sla_policy"
+  | "sla_alert"
+  | "automation_rule"
+  | "activity_log";
 
 export interface RecordActivityParams {
   user: Pick<AuthUser, "id" | "email" | "role" | "orgId" | "orgType">;

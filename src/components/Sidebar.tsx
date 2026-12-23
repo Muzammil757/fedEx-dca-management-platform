@@ -12,6 +12,8 @@ import {
   BarChart3,
   MessageSquare,
   Shield,
+  Workflow,
+  ScrollText,
 } from "lucide-react";
 
 interface NavItem {
@@ -23,10 +25,13 @@ interface NavItem {
 const navItems: NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/cases", label: "Cases", icon: FileText },
-  { href: "/ai-insights", label: "AI Insights", icon: Brain },
+  { href: "/ai-insights", label: "Recovery Insights", icon: Brain },
   { href: "/sla-monitoring", label: "SLA Monitoring", icon: Clock },
   { href: "/dca-performance", label: "DCA Performance", icon: BarChart3 },
   { href: "/collaboration", label: "Collaboration", icon: MessageSquare },
+  // Admin only (src/lib/auth/page-access.ts).
+  { href: "/automation", label: "Automation", icon: Workflow },
+  { href: "/audit-log", label: "Audit Log", icon: ScrollText },
 ];
 
 export function Sidebar() {

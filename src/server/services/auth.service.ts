@@ -1,5 +1,7 @@
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { roleMismatchMessage } from "@/lib/auth/login-roles";
+import { roleMismatch } from "@/server/errors";
 import type {
   DcaAgency,
   Organization,
@@ -80,7 +82,10 @@ export async function login(
   email: string,
   password: string,
   ipAddress?: string,
-  userAgent?: string
+  userAgent?: string,
+  // The selected sign-in tab: checked only after the password, so a wrong
+  // password never reveals the account's role.
+  expectedRole?: UserRole
 ): Promise<Session | null> {
   const user = await findUserByEmail(email.toLowerCase());
   if (!user || !user.isActive) {
@@ -90,6 +95,9 @@ export async function login(
   const isValidPassword = await bcrypt.compare(password, user.passwordHash);
   if (!isValidPassword) {
     return null;
+  }
+  if (expectedRole && user.role !== expectedRole) {
+    throw roleMismatch(roleMismatchMessage(user.role));
   }
 
   const authUser = toAuthUser(user);

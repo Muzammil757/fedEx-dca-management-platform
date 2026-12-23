@@ -13,7 +13,8 @@ import { scoped } from "@/server/repositories/scope";
 import type { CreatePaymentInput } from "@/server/validation/case-activity";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
-import { toCaseDto, toPaymentDto } from "./mappers";
+import { toPaymentDto } from "./mappers";
+import { toScopedCaseDto } from "./case-dto";
 import { rerankAfterCommit, scoreCasesInTx } from "./scoring.service";
 
 export async function listCasePayments(user: AuthUser, caseId: string) {
@@ -71,7 +72,12 @@ export async function recordPayment(user: AuthUser, caseId: string, input: Creat
     const values: Partial<NewCase> = {
       paidAmount: fromCents(newPaid),
       updatedAt: new Date(),
-      ...(fullyPaid && { status: "resolved" as const, isEscalated: false }),
+      ...(fullyPaid && {
+        status: "resolved" as const,
+        isEscalated: false,
+        resolvedAt: new Date(),
+        statusChangedAt: new Date(),
+      }),
     };
     const updated = await updateCaseById(scope, caseId, values, tx);
     // A case resolved by this payment is no longer open and is not rescored.
@@ -128,7 +134,7 @@ export async function recordPayment(user: AuthUser, caseId: string, input: Creat
   const after = await findCaseById(scope, caseId);
   return {
     payment: result.payment,
-    case: toCaseDto({
+    case: await toScopedCaseDto(scope, {
       ...result.updated,
       priorityScore: after?.priorityScore ?? result.updated.priorityScore,
       priority: after?.priority ?? result.updated.priority,

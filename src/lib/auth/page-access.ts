@@ -12,6 +12,8 @@ export const USER_ROLES = [
 
 const RESTRICTED_PAGES: { path: string; roles: readonly UserRole[] }[] = [
   { path: "/dca-performance", roles: ["enterprise_admin", "dca_manager"] },
+  { path: "/automation", roles: ["enterprise_admin"] },
+  { path: "/audit-log", roles: ["enterprise_admin"] },
 ];
 
 // Where a role lands when it opens a page it may not see.

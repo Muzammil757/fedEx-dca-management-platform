@@ -54,7 +54,7 @@ export default function LoginPage() {
     setIsLoading(true);
     setError(null);
     
-    const result = await login(formData.email, formData.password);
+    const result = await login(formData.email, formData.password, persona);
     
     if (result.success) {
       toast.success("Login successful!", {
@@ -224,7 +224,7 @@ export default function LoginPage() {
               Intelligent Debt Recovery & DCA Governance
             </p>
             <p className="text-sm text-white/60 max-w-sm mx-auto">
-              Centralized, AI-driven control to manage DCAs, enforce SLAs, and maximize recovery.
+              Centralized, data-driven control to manage DCAs, enforce SLAs, and maximize recovery.
             </p>
           </motion.div>
 

@@ -50,9 +50,6 @@ import {
   Download,
   Filter,
   Search,
-  Phone,
-  Mail,
-  MessageSquare,
   MoreVertical,
   ChevronUp,
   ChevronDown,
@@ -63,7 +60,6 @@ import {
   Scale,
   Calendar,
   FileText,
-  Send,
   Eye,
   Pause,
   Play,
@@ -80,6 +76,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
+import { caseApi } from "@/lib/data/case-api";
+import { governanceApi } from "@/lib/data/governance-api";
 import { useAuth } from "@/lib/auth/auth-context";
 
 // Helper to map backend stage to UI stage
@@ -270,59 +268,41 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
     });
   }, [cases]);
 
-  // Compute alerts from cases
+  // SLA alerts raised by the daily SLA job (GET /api/sla-alerts, case scope).
+  const loadAlerts = useCallback(async () => {
+    const result = await governanceApi.slaAlerts({ limit: 100 });
+    if (!result.ok) return;
+    setAlerts(
+      result.data.alerts.map((a) => ({
+        id: a.id,
+        type: a.alertType === "breach" ? "breach" : "warning",
+        message: a.message,
+        caseId: a.caseId,
+        timestamp: a.createdAt,
+        isRead: a.isRead,
+      }))
+    );
+  }, []);
   useEffect(() => {
-    if (cases.length > 0) {
-      const now = new Date();
-      const computedAlerts: SLAAlert[] = [];
-      
-      cases.forEach(c => {
-        if (c.status === "breached") {
-          computedAlerts.push({
-            id: `breach-${c.id}`,
-            type: "breach",
-            message: `${c.caseNumber} has breached the SLA deadline`,
-            caseId: c.id,
-            timestamp: now.toISOString(),
-            isRead: false,
-          });
-        } else if (c.status === "at-risk") {
-          computedAlerts.push({
-            id: `warning-${c.id}`,
-            type: "warning",
-            message: `${c.caseNumber} is at risk - ${Math.abs(c.timeRemaining)} hours remaining`,
-            caseId: c.id,
-            timestamp: now.toISOString(),
-            isRead: false,
-          });
-        }
-      });
-      
-      // Add resolved cases as info
-      cases.filter(c => c.status === "resolved").slice(0, 2).forEach(c => {
-        computedAlerts.push({
-          id: `resolved-${c.id}`,
-          type: "info",
-          message: `${c.caseNumber} has been resolved successfully`,
-          caseId: c.id,
-          timestamp: now.toISOString(),
-          isRead: true,
-        });
-      });
-      
-      setAlerts(computedAlerts);
-    }
-  }, [cases]);
+    loadAlerts();
+  }, [loadAlerts]);
 
   // Transform backend data when available
   useEffect(() => {
     if (data?.cases && data.cases.length > 0) {
       const transformedCases: SLACase[] = data.cases.map(c => {
         const dueDate = new Date(c.dueDate || c.createdAt);
-        const slaDeadline = new Date(c.slaDeadline || dueDate.getTime() + 14 * 24 * 60 * 60 * 1000);
-        const now = new Date();
-        const timeRemaining = Math.round((slaDeadline.getTime() - now.getTime()) / (1000 * 60 * 60)); // hours
-        
+        // Computed by the server from the SLA policy (docs/PLAN.md section 6).
+        const nextDue = c.sla.nextDueAt ?? c.sla.resolveDueAt;
+        const slaDeadline = nextDue ? new Date(nextDue) : dueDate;
+        const timeRemaining = c.sla.hoursRemaining ?? 0;
+        const status: SLACase["status"] =
+          c.slaStatus === "met" || ["resolved", "closed", "written_off"].includes(c.status)
+            ? "resolved"
+            : c.slaStatus === "breached" || c.slaStatus === "at-risk"
+              ? c.slaStatus
+              : "on-track";
+
         return {
           id: c.id.toString(),
           caseNumber: c.caseNumber,
@@ -333,7 +313,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
           dueDate: dueDate.toISOString().split("T")[0],
           slaDeadline: slaDeadline.toISOString().split("T")[0],
           timeRemaining,
-          status: (c.slaStatus?.toLowerCase().replace("_", "-") || "on-track") as SLACase["status"],
+          status,
           priority: c.priority.toLowerCase() as SLACase["priority"],
           stage: mapStage(c.stage || "initial_contact"),
           assignedTo: c.dcaAgency?.contactPhone ? `Agent (${c.dcaAgency.contactPhone})` : "Unassigned",
@@ -343,6 +323,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
           dcaName: c.dcaAgency?.agencyName || "Unassigned",
           isEscalated: c.isEscalated,
           isPaused: c.isPaused,
+          extendedDeadline: c.sla.extensionHours > 0 ? `+${Math.round(c.sla.extensionHours / 24)} days` : undefined,
         };
       });
       setCases(transformedCases);
@@ -396,7 +377,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
   const [showLegalDialog, setShowLegalDialog] = useState(false);
   const [showExtendDialog, setShowExtendDialog] = useState(false);
   const [showResolveDialog, setShowResolveDialog] = useState(false);
-  const [showReminderDialog, setShowReminderDialog] = useState(false);
   const [showBulkActionDialog, setShowBulkActionDialog] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
@@ -408,10 +388,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
   const [extensionDays, setExtensionDays] = useState("7");
   const [extensionReason, setExtensionReason] = useState("");
   const [resolutionNotes, setResolutionNotes] = useState("");
-  const [reminderMessage, setReminderMessage] = useState("");
-  const [reminderType, setReminderType] = useState<"email" | "sms" | "both">("email");
   const [bulkAction, setBulkAction] = useState("");
-  const [exportFormat, setExportFormat] = useState<"csv" | "xlsx" | "pdf">("csv");
 
   // Simulate loading
   useEffect(() => {
@@ -444,12 +421,13 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
     refreshData(); // Refresh backend data
+    loadAlerts();
     setTimeout(() => {
       setLastRefresh(new Date());
       setIsRefreshing(false);
       toast.success("Data refreshed successfully");
     }, 1000);
-  }, [refreshData]);
+  }, [refreshData, loadAlerts]);
 
   // Sort handler
   const handleSort = (field: keyof SLACase) => {
@@ -515,152 +493,91 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
     setSelectAll(!selectAll);
   };
 
-  // Action handlers
-  const handleEscalate = () => {
+  // Action handlers: each calls the API, then reloads the cases and alerts.
+  const afterChange = () => {
+    refreshData();
+    loadAlerts();
+  };
+
+  const changeStatus = async (target: SLACase, status: "escalated" | "legal_review" | "resolved", reason: string, done: string) => {
+    const result = await caseApi.changeStatus(target.id, status, reason.trim() || undefined);
+    if (!result.ok) {
+      toast.error(`${target.caseNumber}: not changed`, { description: result.error });
+      return false;
+    }
+    addActivity(`${done}${reason ? `: ${reason}` : ""}`, target.id);
+    toast.success(`${target.caseNumber}: ${done.toLowerCase()}`);
+    return true;
+  };
+
+  const handleEscalate = async () => {
     if (!selectedCase) return;
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === selectedCase.id
-          ? { ...c, isEscalated: true, stage: "escalated" as const, notes: c.notes + `\nEscalated: ${escalationReason}` }
-          : c
-      )
-    );
-    addActivity(`Escalated case: ${escalationReason}`, selectedCase.id);
-    toast.success(`Case ${selectedCase.caseNumber} has been escalated`);
+    await changeStatus(selectedCase, "escalated", escalationReason, "Escalated");
     setShowEscalateDialog(false);
     setEscalationReason("");
     setSelectedCase(null);
+    afterChange();
   };
 
-  const handleLegalAction = () => {
+  const handleLegalAction = async () => {
     if (!selectedCase) return;
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === selectedCase.id
-          ? { ...c, stage: "legal_review" as const, notes: c.notes + `\nLegal action initiated: ${legalNotes}` }
-          : c
-      )
-    );
-    addActivity(`Legal action initiated: ${legalNotes}`, selectedCase.id);
-    toast.success(`Legal action initiated for ${selectedCase.caseNumber}`);
+    await changeStatus(selectedCase, "legal_review", legalNotes, "Sent to legal review");
     setShowLegalDialog(false);
     setLegalNotes("");
     setSelectedCase(null);
+    afterChange();
   };
 
-  const handleExtendSla = () => {
+  const extendOne = async (target: SLACase, hours: number, reason: string) => {
+    const result = await governanceApi.extendSla(target.id, hours, reason);
+    if (!result.ok) {
+      toast.error(`${target.caseNumber}: SLA not extended`, { description: result.error });
+      return false;
+    }
+    addActivity(`SLA extended by ${hours / 24} days: ${reason}`, target.id);
+    return true;
+  };
+
+  const handleExtendSla = async () => {
     if (!selectedCase) return;
-    const newDeadline = new Date();
-    newDeadline.setDate(newDeadline.getDate() + parseInt(extensionDays));
-    
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === selectedCase.id
-          ? { 
-              ...c, 
-              extendedDeadline: newDeadline.toISOString().split("T")[0],
-              timeRemaining: parseInt(extensionDays) * 24,
-              status: "on-track" as const,
-              notes: c.notes + `\nSLA Extended by ${extensionDays} days: ${extensionReason}` 
-            }
-          : c
-      )
-    );
-    addActivity(`SLA extended by ${extensionDays} days: ${extensionReason}`, selectedCase.id);
-    toast.success(`SLA extended for ${selectedCase.caseNumber}`);
+    if (await extendOne(selectedCase, parseInt(extensionDays) * 24, extensionReason.trim())) {
+      toast.success(`SLA extended by ${extensionDays} days for ${selectedCase.caseNumber}`);
+    }
     setShowExtendDialog(false);
     setExtensionDays("7");
     setExtensionReason("");
     setSelectedCase(null);
+    afterChange();
   };
 
-  const handleResolve = () => {
+  const handleResolve = async () => {
     if (!selectedCase) return;
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === selectedCase.id
-          ? { ...c, status: "resolved" as const, notes: c.notes + `\nResolved: ${resolutionNotes}` }
-          : c
-      )
-    );
-    addActivity(`Case resolved: ${resolutionNotes}`, selectedCase.id);
-    toast.success(`Case ${selectedCase.caseNumber} marked as resolved`);
+    await changeStatus(selectedCase, "resolved", resolutionNotes, "Resolved");
     setShowResolveDialog(false);
     setResolutionNotes("");
     setSelectedCase(null);
+    afterChange();
   };
 
-  const handleSendReminder = () => {
-    if (!selectedCase) return;
-    const channel = reminderType === "both" ? "Email and SMS" : reminderType.toUpperCase();
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === selectedCase.id
-          ? { ...c, attempts: c.attempts + 1, lastContact: new Date().toISOString().split("T")[0] }
-          : c
-      )
-    );
-    addActivity(`Reminder sent via ${channel}: ${reminderMessage}`, selectedCase.id);
-    toast.success(`Reminder sent to ${selectedCase.debtorName} via ${channel}`);
-    setShowReminderDialog(false);
-    setReminderMessage("");
-    setReminderType("email");
-    setSelectedCase(null);
-  };
-
-  const handlePauseResume = (caseItem: SLACase) => {
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === caseItem.id ? { ...c, isPaused: !c.isPaused } : c
-      )
-    );
-    const action = caseItem.isPaused ? "resumed" : "paused";
-    addActivity(`SLA ${action}`, caseItem.id);
-    toast.success(`SLA ${action} for ${caseItem.caseNumber}`);
-  };
-
-  const handleBulkAction = () => {
+  const handleBulkAction = async () => {
     if (selectedCases.length === 0 || !bulkAction) return;
-
-    switch (bulkAction) {
-      case "escalate":
-        setCases((prev) =>
-          prev.map((c) =>
-            selectedCases.includes(c.id)
-              ? { ...c, isEscalated: true, stage: "escalated" as const }
-              : c
-          )
-        );
-        toast.success(`${selectedCases.length} cases escalated`);
-        break;
-      case "extend":
-        setCases((prev) =>
-          prev.map((c) =>
-            selectedCases.includes(c.id)
-              ? { ...c, timeRemaining: c.timeRemaining + 48, status: "on-track" as const }
-              : c
-          )
-        );
-        toast.success(`SLA extended for ${selectedCases.length} cases`);
-        break;
-      case "pause":
-        setCases((prev) =>
-          prev.map((c) =>
-            selectedCases.includes(c.id) ? { ...c, isPaused: true } : c
-          )
-        );
-        toast.success(`${selectedCases.length} cases paused`);
-        break;
-      case "assign":
-        toast.success(`${selectedCases.length} cases reassigned`);
-        break;
+    const targets = cases.filter((c) => selectedCases.includes(c.id));
+    let changed = 0;
+    for (const target of targets) {
+      const ok =
+        bulkAction === "escalate"
+          ? await changeStatus(target, "escalated", "Bulk escalation from SLA Monitoring", "Escalated")
+          : await extendOne(target, 48, "Bulk extension from SLA Monitoring");
+      if (ok) changed += 1;
     }
-
-    selectedCases.forEach((id) => addActivity(`Bulk action: ${bulkAction}`, id));
+    toast.success(
+      bulkAction === "escalate" ? `${changed} of ${targets.length} case(s) escalated` : `SLA extended by 48 hours for ${changed} of ${targets.length} case(s)`
+    );
     setShowBulkActionDialog(false);
     setBulkAction("");
     setSelectedCases([]);
     setSelectAll(false);
+    afterChange();
   };
 
   const handleExportCSV = () => {
@@ -684,20 +601,18 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
     a.click();
     window.URL.revokeObjectURL(url);
 
-    addActivity(`Exported ${dataToExport.length} cases to ${exportFormat.toUpperCase()}`, "system");
-    toast.success(`Exported ${dataToExport.length} cases to ${exportFormat.toUpperCase()}`);
+    addActivity(`Exported ${dataToExport.length} cases to CSV`, "system");
+    toast.success(`Exported ${dataToExport.length} cases to CSV`);
     setShowExportDialog(false);
   };
 
-  const handleMarkAlertRead = (alertId: string) => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === alertId ? { ...a, isRead: true } : a))
-    );
-  };
-
-  const handleDismissAlert = (alertId: string) => {
-    setAlerts((prev) => prev.filter((a) => a.id !== alertId));
-    toast.success("Alert dismissed");
+  const handleMarkAlertRead = async (alertId: string) => {
+    const result = await governanceApi.readSlaAlert(alertId);
+    if (!result.ok) {
+      toast.error("The alert was not marked read", { description: result.error });
+      return;
+    }
+    setAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, isRead: true } : a)));
   };
 
   const clearFilters = () => {
@@ -851,7 +766,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                     {alert.type === "info" && <Info className="h-5 w-5 text-blue-500 mt-0.5" />}
                     <div className="flex-1">
                       <p className={`text-sm ${!alert.isRead ? "font-medium" : ""}`}>{alert.message}</p>
-                      <p className="text-xs text-muted-foreground mt-1">{alert.timestamp}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{new Date(alert.timestamp).toLocaleString()}</p>
                     </div>
                     <div className="flex gap-1">
                       {!alert.isRead && (
@@ -859,9 +774,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                           <Check className="h-4 w-4" />
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" onClick={() => handleDismissAlert(alert.id)}>
-                        <X className="h-4 w-4" />
-                      </Button>
                     </div>
                   </div>
                 ))
@@ -1197,7 +1109,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                           </div>
                         </th>
                         <th className="text-left p-3">Assigned To</th>
-                        <th className="text-left p-3">Contact</th>
                         <th className="text-left p-3 w-10">Actions</th>
                       </tr>
                     </thead>
@@ -1266,43 +1177,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                             </div>
                           </td>
                           <td className="p-3">
-                            <div className="flex gap-1">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={() => {
-                                  window.location.href = `tel:${caseItem.debtorPhone}`;
-                                  toast.success(`Calling ${caseItem.debtorName}...`);
-                                }}
-                              >
-                                <Phone className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={() => {
-                                  window.location.href = `mailto:${caseItem.debtorEmail}`;
-                                  toast.success(`Opening email to ${caseItem.debtorName}...`);
-                                }}
-                              >
-                                <Mail className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={() => {
-                                  setSelectedCase(caseItem);
-                                  setShowReminderDialog(true);
-                                }}
-                              >
-                                <MessageSquare className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </td>
-                          <td className="p-3">
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <Button variant="ghost" size="icon" className="h-8 w-8">
@@ -1342,19 +1216,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                                 }}>
                                   <Calendar className="h-4 w-4 mr-2" />
                                   Extend SLA
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handlePauseResume(caseItem)}>
-                                  {caseItem.isPaused ? (
-                                    <>
-                                      <Play className="h-4 w-4 mr-2" />
-                                      Resume SLA
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Pause className="h-4 w-4 mr-2" />
-                                      Pause SLA
-                                    </>
-                                  )}
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem onClick={() => {
@@ -1518,13 +1379,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                     Extend SLA
                   </Button>
                   )}
-                  <Button variant="outline" onClick={() => {
-                    setShowCaseDetails(false);
-                    setShowReminderDialog(true);
-                  }}>
-                    <Send className="h-4 w-4 mr-2" />
-                    Send Reminder
-                  </Button>
                 </div>
               </div>
             )}
@@ -1686,52 +1540,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
           </DialogContent>
         </Dialog>
 
-        {/* Send Reminder Dialog */}
-        <Dialog open={showReminderDialog} onOpenChange={setShowReminderDialog}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Send Reminder</DialogTitle>
-              <DialogDescription>
-                Send a reminder to {selectedCase?.debtorName}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div>
-                <label className="text-sm font-medium">Send Via</label>
-                <Select value={reminderType} onValueChange={(v) => setReminderType(v as "email" | "sms" | "both")}>
-                  <SelectTrigger className="mt-2">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="email">Email</SelectItem>
-                    <SelectItem value="sms">SMS</SelectItem>
-                    <SelectItem value="both">Both Email & SMS</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label className="text-sm font-medium">Message</label>
-                <Textarea
-                  placeholder="Enter reminder message..."
-                  value={reminderMessage}
-                  onChange={(e) => setReminderMessage(e.target.value)}
-                  className="mt-2"
-                  rows={4}
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setShowReminderDialog(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleSendReminder} disabled={!reminderMessage}>
-                <Send className="h-4 w-4 mr-2" />
-                Send Reminder
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
         {/* Bulk Action Dialog */}
         <Dialog open={showBulkActionDialog} onOpenChange={setShowBulkActionDialog}>
           <DialogContent>
@@ -1753,8 +1561,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                     {isAdmin && (
                       <>
                         <SelectItem value="extend">Extend SLA (48 hours)</SelectItem>
-                        <SelectItem value="pause">Pause SLA</SelectItem>
-                        <SelectItem value="assign">Reassign Cases</SelectItem>
                       </>
                     )}
                   </SelectContent>
@@ -1783,19 +1589,6 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
-              <div>
-                <label className="text-sm font-medium">Export Format</label>
-                <Select value={exportFormat} onValueChange={(v) => setExportFormat(v as "csv" | "xlsx" | "pdf")}>
-                  <SelectTrigger className="mt-2">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="csv">CSV (Comma Separated)</SelectItem>
-                    <SelectItem value="xlsx">Excel (XLSX)</SelectItem>
-                    <SelectItem value="pdf">PDF Report</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
               <div className="bg-muted/50 rounded-lg p-4">
                 <p className="text-sm text-muted-foreground">
                   <strong>Included data:</strong> Case Number, Debtor Name, Amount, Status, Priority, Stage, Time Remaining, Assigned To, DCA
@@ -1808,7 +1601,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
               </Button>
               <Button onClick={handleExportCSV}>
                 <Download className="h-4 w-4 mr-2" />
-                Export {exportFormat.toUpperCase()}
+                Export CSV
               </Button>
             </DialogFooter>
           </DialogContent>

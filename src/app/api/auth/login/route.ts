@@ -8,7 +8,7 @@ import { loginBodySchema } from "@/server/validation/auth";
 import { login } from "@/server/services/auth.service";
 
 export const POST = withErrors(async ({ request }) => {
-  const { email, password } = await parseBody(request, loginBodySchema);
+  const { email, password, role } = await parseBody(request, loginBodySchema);
 
   // Get client info for logging
   const ipAddress =
@@ -17,7 +17,8 @@ export const POST = withErrors(async ({ request }) => {
     "unknown";
   const userAgent = request.headers.get("user-agent") || "unknown";
 
-  const session = await login(email, password, ipAddress, userAgent);
+  // A role mismatch throws 403 role_mismatch before any session is made.
+  const session = await login(email, password, ipAddress, userAgent, role);
   if (!session) {
     throw unauthorized("Invalid email or password");
   }
