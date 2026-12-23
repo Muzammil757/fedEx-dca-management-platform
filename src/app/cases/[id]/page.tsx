@@ -75,6 +75,7 @@ import {
   canWritePrivateNote,
   type WorkflowActor,
 } from "@/lib/workflow/case-workflow";
+import { formatPercent } from "@/lib/format";
 
 // Loads one list for a tab; reloads when `version` changes.
 function useList<T>(load: () => Promise<ApiResult<T>>, version: number) {
@@ -224,8 +225,8 @@ export default function CaseDetailPage() {
                 <Amount label="Paid" value={formatMoney(detail.paidAmount)} tone="text-emerald-600" />
                 <Amount label="Outstanding" value={formatMoney(outstanding)} tone="text-foreground" />
               </div>
-              <Progress value={paidPct} className="h-2" aria-label={`${paidPct.toFixed(0)}% paid`} />
-              <p className="text-[11px] text-muted-foreground">{paidPct.toFixed(0)}% of the overdue amount paid</p>
+              <Progress value={paidPct} className="h-2" aria-label={`${formatPercent(paidPct)} paid`} />
+              <p className="text-[11px] text-muted-foreground">{formatPercent(paidPct)} of the overdue amount paid</p>
             </div>
 
             {/* Actions the role may take */}

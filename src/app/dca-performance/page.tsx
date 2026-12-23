@@ -106,6 +106,7 @@ import { governanceApi, type Scorecard } from "@/lib/data/governance-api";
 import { useAuth } from "@/lib/auth/auth-context";
 import { AllocationSettings } from "@/components/agencies/allocation-settings";
 import { isOpenStatus } from "@/lib/workflow/case-workflow";
+import { formatInr, formatPercent, round1 } from "@/lib/format";
 
 // Types
 interface DCA {
@@ -210,8 +211,11 @@ function EmptyState({ message, onRefresh }: { message: string; onRefresh: () => 
   );
 }
 
-// Mini Sparkline Component
+// Monthly recovery rate from the agency's scorecard (months with a value).
 function Sparkline({ data, color = "text-primary" }: { data: number[]; color?: string }) {
+  if (data.length < 2) {
+    return <span className="text-[10px] text-muted-foreground">Not enough history yet</span>;
+  }
   const max = Math.max(...data);
   const min = Math.min(...data);
   const range = max - min || 1;
@@ -308,14 +312,13 @@ export default function DCAPerformancePage() {
       const final = cases.filter(c => c.agingDays > 90);
       
       const sumAmount = (arr: typeof cases) => arr.reduce((sum, c) => sum + parseFloat(c.overdueAmount), 0);
-      const formatValue = (amount: number) => amount >= 1000000 ? `$${(amount / 1000000).toFixed(1)}M` : `$${(amount / 1000).toFixed(0)}K`;
       const countResolved = (arr: typeof cases) => arr.filter(c => c.status === "resolved").length;
       
       const computedFunnel: FunnelStage[] = [
-        { id: "1", stage: "Stage 1", name: "Early Recovery (0-30 days)", cases: early.length, recovered: countResolved(early), value: formatValue(sumAmount(early)), valueNum: sumAmount(early), importance: "healthy" as const },
-        { id: "2", stage: "Stage 2", name: "Intensive Recovery (31-60 days)", cases: intensive.length, recovered: countResolved(intensive), value: formatValue(sumAmount(intensive)), valueNum: sumAmount(intensive), importance: "attention" as const },
-        { id: "3", stage: "Stage 3", name: "Legal Recovery (61-90 days)", cases: legal.length, recovered: countResolved(legal), value: formatValue(sumAmount(legal)), valueNum: sumAmount(legal), importance: "warning" as const },
-        { id: "4", stage: "Stage 4", name: "Final Recovery (90+ days)", cases: final.length, recovered: countResolved(final), value: formatValue(sumAmount(final)), valueNum: sumAmount(final), importance: "critical" as const },
+        { id: "1", stage: "Stage 1", name: "Early Recovery (0-30 days)", cases: early.length, recovered: countResolved(early), value: formatInr(sumAmount(early)), valueNum: sumAmount(early), importance: "healthy" as const },
+        { id: "2", stage: "Stage 2", name: "Intensive Recovery (31-60 days)", cases: intensive.length, recovered: countResolved(intensive), value: formatInr(sumAmount(intensive)), valueNum: sumAmount(intensive), importance: "attention" as const },
+        { id: "3", stage: "Stage 3", name: "Legal Recovery (61-90 days)", cases: legal.length, recovered: countResolved(legal), value: formatInr(sumAmount(legal)), valueNum: sumAmount(legal), importance: "warning" as const },
+        { id: "4", stage: "Stage 4", name: "Final Recovery (90+ days)", cases: final.length, recovered: countResolved(final), value: formatInr(sumAmount(final)), valueNum: sumAmount(final), importance: "critical" as const },
       ];
       
       setFunnelStages(computedFunnel);
@@ -375,7 +378,7 @@ export default function DCAPerformancePage() {
         flagReason: d.agency.status === "flagged" ? "Under review" : undefined,
         priorityCases: [],
         monthlyTrend: (scorecards.find((c) => c.agency.id === d.agency.id)?.months ?? [])
-          .map((m) => m.recoveryRate ?? 0),
+          .flatMap((m) => (m.recoveryRate === null ? [] : [m.recoveryRate])),
       }));
       setDcas(transformedDcas);
     }
@@ -584,11 +587,11 @@ export default function DCAPerformancePage() {
       ? dcas.filter(d => selectedDCAs.includes(d.id))
       : filteredDCAs;
 
-    const headers = ["Name", "Recovery Rate", "SLA Compliance", "Active Cases", "Total Recovered", "Status", "Specialization"];
+    const headers = ["Name", "Recovery Rate", "SLA Compliance", "Active Cases", "Total Recovered (INR)", "Status", "Specialization"];
     const csvContent = [
       headers.join(","),
       ...dataToExport.map(d =>
-        [d.name, `${d.recoveryRate}%`, `${d.slaCompliance}%`, d.activeCases, `$${d.totalRecovered}M`, d.status, d.specialization].join(",")
+        [d.name, formatPercent(d.recoveryRate), formatPercent(d.slaCompliance), d.activeCases, d.totalRecovered.toFixed(2), d.status, d.specialization].join(",")
       ),
     ].join("\n");
 
@@ -622,9 +625,9 @@ export default function DCAPerformancePage() {
   const stats = {
     totalDCAs: dcas.length,
     activeDCAs: dcas.filter(d => d.status === "active").length,
-    avgRecoveryRate: Math.round(dcas.reduce((sum, d) => sum + d.recoveryRate, 0) / dcas.length * 10) / 10,
-    totalRecovered: dcas.reduce((sum, d) => sum + d.totalRecovered, 0).toFixed(1),
-    avgSLA: Math.round(dcas.reduce((sum, d) => sum + d.slaCompliance, 0) / dcas.length * 10) / 10,
+    avgRecoveryRate: dcas.length ? round1(dcas.reduce((sum, d) => sum + d.recoveryRate, 0) / dcas.length) : null,
+    totalRecovered: dcas.reduce((sum, d) => sum + d.totalRecovered, 0),
+    avgSLA: dcas.length ? round1(dcas.reduce((sum, d) => sum + d.slaCompliance, 0) / dcas.length) : null,
     criticalCount: dcas.filter(d => d.importance === "critical").length,
     warningCount: dcas.filter(d => d.importance === "warning").length,
     topPerformers: dcas.filter(d => d.recoveryRate >= 80).length,
@@ -727,15 +730,15 @@ export default function DCAPerformancePage() {
             </div>
             <div className="flex items-center gap-2 px-3 py-1 bg-background rounded-md">
               <Target className="h-4 w-4 text-primary" />
-              <span className="text-sm font-medium">{stats.avgRecoveryRate}% Avg Recovery</span>
+              <span className="text-sm font-medium">{formatPercent(stats.avgRecoveryRate)} Avg Recovery</span>
             </div>
             <div className="flex items-center gap-2 px-3 py-1 bg-background rounded-md">
               <DollarSign className="h-4 w-4 text-emerald-500" />
-              <span className="text-sm font-medium">${stats.totalRecovered}M Recovered</span>
+              <span className="text-sm font-medium">{formatInr(stats.totalRecovered)} Recovered</span>
             </div>
             <div className="flex items-center gap-2 px-3 py-1 bg-background rounded-md">
               <CheckCircle2 className="h-4 w-4 text-blue-500" />
-              <span className="text-sm font-medium">{stats.avgSLA}% SLA</span>
+              <span className="text-sm font-medium">{formatPercent(stats.avgSLA)} SLA</span>
             </div>
             {stats.criticalCount > 0 && (
               <div className="flex items-center gap-2 px-3 py-1 bg-red-100 rounded-md">
@@ -756,16 +759,9 @@ export default function DCAPerformancePage() {
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
                     <Users className="h-5 w-5" />
                   </div>
-                  <div className="flex items-center gap-1">
-                    <TrendingUp className="h-4 w-4 text-green-500" />
-                    <span className="text-xs text-green-500 font-medium">+2</span>
-                  </div>
                 </div>
                 <p className="text-2xl font-extrabold text-foreground">{stats.totalDCAs}</p>
                 <p className="text-[10px] font-bold text-muted-foreground uppercase">Total DCAs Active</p>
-                <div className="mt-2">
-                  <Sparkline data={[4, 4, 5, 5, 5, 6, 6]} color="text-slate-400" />
-                </div>
               </CardContent>
             </Card>
 
@@ -778,16 +774,9 @@ export default function DCAPerformancePage() {
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     <Target className="h-5 w-5" />
                   </div>
-                  <div className="flex items-center gap-1">
-                    <TrendingUp className="h-4 w-4 text-green-500" />
-                    <span className="text-xs text-green-500 font-medium">+1.2%</span>
-                  </div>
                 </div>
-                <p className="text-2xl font-extrabold text-foreground">{stats.avgRecoveryRate}%</p>
+                <p className="text-2xl font-extrabold text-foreground">{formatPercent(stats.avgRecoveryRate)}</p>
                 <p className="text-[10px] font-bold text-muted-foreground uppercase">Avg Recovery Rate</p>
-                <div className="mt-2">
-                  <Sparkline data={[72, 73, 74, 74, 75, 75.5, 75.8]} color="text-primary" />
-                </div>
               </CardContent>
             </Card>
 
@@ -800,16 +789,9 @@ export default function DCAPerformancePage() {
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
                     <DollarSign className="h-5 w-5" />
                   </div>
-                  <div className="flex items-center gap-1">
-                    <TrendingUp className="h-4 w-4 text-green-500" />
-                    <span className="text-xs text-green-500 font-medium">+$1.2M</span>
-                  </div>
                 </div>
-                <p className="text-2xl font-extrabold text-emerald-700">${stats.totalRecovered}M</p>
-                <p className="text-[10px] font-bold text-muted-foreground uppercase">Recovered (MTD)</p>
-                <div className="mt-2">
-                  <Sparkline data={[12, 13, 13.5, 14, 14.5, 15, 15.4]} color="text-emerald-500" />
-                </div>
+                <p className="text-2xl font-extrabold text-emerald-700">{formatInr(stats.totalRecovered)}</p>
+                <p className="text-[10px] font-bold text-muted-foreground uppercase">Total Recovered</p>
               </CardContent>
             </Card>
 
@@ -838,11 +820,8 @@ export default function DCAPerformancePage() {
                 </div>
                 <p className={`text-2xl font-extrabold ${
                   stats.warningCount + stats.criticalCount > 0 ? "text-amber-700" : "text-foreground"
-                }`}>{stats.avgSLA}%</p>
+                }`}>{formatPercent(stats.avgSLA)}</p>
                 <p className="text-[10px] font-bold text-muted-foreground uppercase">Avg SLA Compliance</p>
-                <div className="mt-2">
-                  <Sparkline data={[86, 87, 87.5, 88, 88, 88.5, 88.4]} color="text-amber-500" />
-                </div>
               </CardContent>
             </Card>
           </div>
@@ -1115,7 +1094,7 @@ export default function DCAPerformancePage() {
                                     </p>
                                     {!compactMode && (
                                       <p className="text-[10px] font-medium text-muted-foreground">
-                                        {dca.activeCases} active • ${dca.totalRecovered}M recovered
+                                        {dca.activeCases} active • {formatInr(dca.totalRecovered)} recovered
                                       </p>
                                     )}
                                   </div>
@@ -1124,11 +1103,11 @@ export default function DCAPerformancePage() {
                               <TableCell className={`text-center ${compactMode ? "py-2" : "py-4"}`}>
                                 <div className="flex flex-col items-center gap-1">
                                   <span className={`text-sm font-extrabold ${recoveryColor.text}`}>
-                                    {dca.recoveryRate}%
+                                    {formatPercent(dca.recoveryRate)}
                                   </span>
                                   {!compactMode && (
                                     <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                      <div className={`h-full ${recoveryColor.bg}`} style={{ width: `${dca.recoveryRate}%` }} />
+                                      <div className={`h-full ${recoveryColor.bg}`} style={{ width: `${formatPercent(dca.recoveryRate)}` }} />
                                     </div>
                                   )}
                                 </div>
@@ -1137,7 +1116,7 @@ export default function DCAPerformancePage() {
                                 <div className="flex items-center justify-center gap-1">
                                   <SlaIcon className={`h-4 w-4 ${slaStatus.color}`} />
                                   <span className={`text-sm font-bold ${slaStatus.color}`}>
-                                    {dca.slaCompliance}%
+                                    {formatPercent(dca.slaCompliance)}
                                   </span>
                                 </div>
                               </TableCell>
@@ -1283,11 +1262,11 @@ export default function DCAPerformancePage() {
                             </div>
                             <div className="grid grid-cols-3 gap-2 mt-4">
                               <div className="text-center p-2 bg-muted/50 rounded">
-                                <p className={`text-lg font-bold ${recoveryColor.text}`}>{dca.recoveryRate}%</p>
+                                <p className={`text-lg font-bold ${recoveryColor.text}`}>{formatPercent(dca.recoveryRate)}</p>
                                 <p className="text-[10px] text-muted-foreground">Recovery</p>
                               </div>
                               <div className="text-center p-2 bg-muted/50 rounded">
-                                <p className="text-lg font-bold">{dca.slaCompliance}%</p>
+                                <p className="text-lg font-bold">{formatPercent(dca.slaCompliance)}</p>
                                 <p className="text-[10px] text-muted-foreground">SLA</p>
                               </div>
                               <div className="text-center p-2 bg-muted/50 rounded">
@@ -1339,10 +1318,10 @@ export default function DCAPerformancePage() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold text-white truncate">{performer.name}</p>
-                          <p className="text-[10px] text-slate-400">${performer.totalRecovered}M recovered</p>
+                          <p className="text-[10px] text-slate-400">{formatInr(performer.totalRecovered)} recovered</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-lg font-extrabold text-emerald-400">{performer.recoveryRate}%</p>
+                          <p className="text-lg font-extrabold text-emerald-400">{formatPercent(performer.recoveryRate)}</p>
                         </div>
                       </div>
                     ))}
@@ -1391,7 +1370,7 @@ export default function DCAPerformancePage() {
                                 {dca.name}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
-                                {dca.recoveryRate}% recovery • {dca.slaCompliance}% SLA
+                                {formatPercent(dca.recoveryRate)} recovery • {formatPercent(dca.slaCompliance)} SLA
                               </p>
                             </div>
                             <Badge className={
@@ -1423,7 +1402,7 @@ export default function DCAPerformancePage() {
                     </div>
                     <div>
                       <p className="text-[11px] font-bold text-muted-foreground uppercase">Avg Recovery Yield</p>
-                      <p className="text-3xl font-extrabold text-foreground">{stats.avgRecoveryRate}%</p>
+                      <p className="text-3xl font-extrabold text-foreground">{formatPercent(stats.avgRecoveryRate)}</p>
                     </div>
                   </div>
                   <Progress value={stats.avgRecoveryRate} className="h-2 bg-slate-100" />
@@ -1462,7 +1441,7 @@ export default function DCAPerformancePage() {
                   const rate = (stage.recovered / stage.cases) * 100;
                   const rateColor = getRecoveryColor(rate);
                   const prevStage = idx > 0 ? funnelStages[idx - 1] : null;
-                  const conversionRate = prevStage ? ((stage.cases / prevStage.cases) * 100).toFixed(1) : "100";
+                  const conversionRate = prevStage ? (prevStage.cases ? (stage.cases / prevStage.cases) * 100 : null) : 100;
                   
                   return (
                     <Tooltip key={stage.id}>
@@ -1491,7 +1470,7 @@ export default function DCAPerformancePage() {
                           {/* Conversion Rate from previous stage */}
                           {idx > 0 && (
                             <div className="absolute -left-3 top-1/2 transform -translate-y-1/2 bg-background border rounded-full px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                              {conversionRate}%
+                              {formatPercent(conversionRate)}
                             </div>
                           )}
                           
@@ -1571,13 +1550,13 @@ export default function DCAPerformancePage() {
                     <div className="p-4 bg-muted/50 rounded-lg">
                       <p className="text-sm text-muted-foreground">Recovery Rate</p>
                       <p className={`text-2xl font-bold ${getRecoveryColor(selectedDCA.recoveryRate).text}`}>
-                        {selectedDCA.recoveryRate}%
+                        {formatPercent(selectedDCA.recoveryRate)}
                       </p>
-                      <p className="text-xs text-muted-foreground">Target: {selectedDCA.performanceTarget}%</p>
+                      <p className="text-xs text-muted-foreground">Target: {formatPercent(selectedDCA.performanceTarget)}</p>
                     </div>
                     <div className="p-4 bg-muted/50 rounded-lg">
                       <p className="text-sm text-muted-foreground">SLA Compliance</p>
-                      <p className="text-2xl font-bold">{selectedDCA.slaCompliance}%</p>
+                      <p className="text-2xl font-bold">{formatPercent(selectedDCA.slaCompliance)}</p>
                     </div>
                     <div className="p-4 bg-muted/50 rounded-lg">
                       <p className="text-sm text-muted-foreground">Active Cases</p>
@@ -1585,7 +1564,7 @@ export default function DCAPerformancePage() {
                     </div>
                     <div className="p-4 bg-muted/50 rounded-lg">
                       <p className="text-sm text-muted-foreground">Total Recovered</p>
-                      <p className="text-2xl font-bold text-emerald-600">${selectedDCA.totalRecovered}M</p>
+                      <p className="text-2xl font-bold text-emerald-600">{formatInr(selectedDCA.totalRecovered)}</p>
                     </div>
                   </div>
 
@@ -1616,14 +1595,14 @@ export default function DCAPerformancePage() {
                   {(() => {
                     const card = scorecards.find((c) => c.agency.id === selectedDCA.id);
                     if (!card) return null;
-                    const pct = (v: number | null) => (v === null ? "—" : `${v}%`);
+                    const pct = formatPercent;
                     const rows: [string, string][] = [
                       [`SLA compliance (last ${card.windowDays} days)`, `${pct(card.recent.slaCompliance)} of ${card.recent.slaCasesDue} due`],
                       ["Median time to first contact", card.recent.medianFirstContactHours === null ? "—" : `${card.recent.medianFirstContactHours} h`],
                       [`Escalation rate (last ${card.windowDays} days)`, pct(card.recent.escalationRate)],
                       ["Recovery rate (12 months)", `${pct(card.lastYear.recoveryRate)} (target ${pct(card.agency.performanceTarget)})`],
                       ["Average days to resolve (12 months)", card.lastYear.avgResolutionDays === null ? "—" : String(card.lastYear.avgResolutionDays)],
-                      ["Cost of collection (12 months)", `${pct(card.lastYear.costPercent)} of $${card.lastYear.totalRecovered.toLocaleString()} recovered`],
+                      ["Cost of collection (12 months)", `${pct(card.lastYear.costPercent)} of ${formatInr(card.lastYear.totalRecovered)} recovered`],
                       ["Capacity used", `${card.openCases} of ${card.agency.maxActiveCases} open cases (${pct(card.capacityUsed)})`],
                     ];
                     return (
@@ -1712,7 +1691,7 @@ export default function DCAPerformancePage() {
                     className="mt-2"
                   />
                   <p className="text-xs text-muted-foreground mt-1">
-                    Current rate: {selectedDCA?.recoveryRate}% | Previous target: {selectedDCA?.performanceTarget}%
+                    Current rate: {formatPercent(selectedDCA?.recoveryRate)} | Previous target: {formatPercent(selectedDCA?.performanceTarget)}
                   </p>
                 </div>
               </div>
@@ -1794,11 +1773,11 @@ export default function DCAPerformancePage() {
                           <div className="space-y-3">
                             <div className="flex justify-between">
                               <span className="text-sm text-muted-foreground">Recovery Rate</span>
-                              <span className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>{dca.recoveryRate}%</span>
+                              <span className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>{formatPercent(dca.recoveryRate)}</span>
                             </div>
                             <div className="flex justify-between">
                               <span className="text-sm text-muted-foreground">SLA Compliance</span>
-                              <span className="font-bold">{dca.slaCompliance}%</span>
+                              <span className="font-bold">{formatPercent(dca.slaCompliance)}</span>
                             </div>
                             <div className="flex justify-between">
                               <span className="text-sm text-muted-foreground">Efficiency Score</span>
@@ -1814,7 +1793,7 @@ export default function DCAPerformancePage() {
                             </div>
                             <div className="flex justify-between">
                               <span className="text-sm text-muted-foreground">Total Recovered</span>
-                              <span className="font-bold text-emerald-600">${dca.totalRecovered}M</span>
+                              <span className="font-bold text-emerald-600">{formatInr(dca.totalRecovered)}</span>
                             </div>
                           </div>
                           <div className="mt-4">
@@ -1888,7 +1867,7 @@ export default function DCAPerformancePage() {
                     <div className="p-4 bg-muted/50 rounded-lg">
                       <p className="text-sm text-muted-foreground">Recovery Rate</p>
                       <p className="text-2xl font-bold">
-                        {((selectedFunnelStage.recovered / selectedFunnelStage.cases) * 100).toFixed(1)}%
+                        {formatPercent(selectedFunnelStage.cases ? (selectedFunnelStage.recovered / selectedFunnelStage.cases) * 100 : null)}
                       </p>
                     </div>
                   </div>
@@ -1955,7 +1934,7 @@ export default function DCAPerformancePage() {
                       </div>
                       <div className="text-right">
                         <p className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>
-                          {dca.recoveryRate}%
+                          {formatPercent(dca.recoveryRate)}
                         </p>
                         {rankChange !== 0 && (
                           <div className={`flex items-center justify-end gap-1 text-xs ${
@@ -2075,14 +2054,14 @@ export default function DCAPerformancePage() {
                           <p className="font-bold">{dca.activeCases} cases</p>
                         )}
                         {showCardDrillDown === "recovery" && (
-                          <p className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>{dca.recoveryRate}%</p>
+                          <p className={`font-bold ${getRecoveryColor(dca.recoveryRate).text}`}>{formatPercent(dca.recoveryRate)}</p>
                         )}
                         {showCardDrillDown === "recovered" && (
-                          <p className="font-bold text-emerald-600">${dca.totalRecovered}M</p>
+                          <p className="font-bold text-emerald-600">{formatInr(dca.totalRecovered)}</p>
                         )}
                         {showCardDrillDown === "sla" && (
                           <p className={`font-bold ${dca.slaCompliance >= 90 ? "text-emerald-600" : dca.slaCompliance >= 85 ? "text-amber-600" : "text-red-600"}`}>
-                            {dca.slaCompliance}%
+                            {formatPercent(dca.slaCompliance)}
                           </p>
                         )}
                       </div>

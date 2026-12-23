@@ -81,6 +81,7 @@ import { caseApi, type BatchReport } from "@/lib/data/case-api";
 import { useAppData } from "@/lib/data/app-data-context";
 import type { ArchivedCase, Case } from "@/lib/data/types";
 import { canAllocate, type WorkflowActor } from "@/lib/workflow/case-workflow";
+import { formatPercent } from "@/lib/format";
 
 // Format date to relative time
 const getRelativeTime = (date: Date): string => {
@@ -274,7 +275,7 @@ export default function CasesPage() {
       c.overdueAmount,
       c.agingDays,
       `"${c.dca.replace(/"/g, '""')}"`,
-      c.probability === null ? "" : `${c.probability}%`,
+      c.probability === null ? "" : formatPercent(c.probability),
       c.priority,
       c.priorityScore ?? "",
       c.slaStatus,
@@ -795,7 +796,7 @@ export default function CasesPage() {
                         <TableCell className="text-xs text-muted-foreground font-semibold py-4">{row.dcaAgencyName ?? "—"}</TableCell>
                         <TableCell className="text-center py-4">
                           <Badge variant="outline" className="text-[10px] font-bold bg-emerald-50 text-emerald-600 border-emerald-100">
-                            {Number(row.recoveryPercentage ?? 0).toFixed(0)}%
+                            {formatPercent(Number(row.recoveryPercentage ?? 0))}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right py-4">

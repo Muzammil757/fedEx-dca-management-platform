@@ -24,6 +24,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { governanceApi, type DailyRunSummary, type RuleDto } from "@/lib/data/governance-api";
+import { formatPercent } from "@/lib/format";
 
 type RuleRun = DailyRunSummary["rules"][number];
 
@@ -32,7 +33,7 @@ function runLine(r: RuleRun): string {
     r.escalated && `${r.escalated} escalated`,
     r.flaggedForReview && `${r.flaggedForReview} flagged for review`,
     r.movedToNegotiating && `${r.movedToNegotiating} moved to negotiating`,
-    r.agenciesFlagged.length && `${r.agenciesFlagged.map((a) => `${a.agencyName} (${a.compliance}%)`).join(", ")} flagged`,
+    r.agenciesFlagged.length && `${r.agenciesFlagged.map((a) => `${a.agencyName} (${formatPercent(a.compliance)})`).join(", ")} flagged`,
     r.notifications && `${r.notifications} notification(s)`,
   ].filter(Boolean);
   return `${r.matched} matched${parts.length ? `; ${parts.join(", ")}` : "; no changes"}`;

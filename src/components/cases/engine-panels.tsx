@@ -9,6 +9,7 @@
 //   with a live preview of the score table (admin only);
 // - BatchResultsDialog: what a batch auto-allocation did.
 import { useCallback, useEffect, useState } from "react";
+import { formatPercent, formatShare, round1 } from "@/lib/format";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -62,13 +63,13 @@ import {
 // "62%" from a stored probability ("0.6200") or a number in [0, 1].
 export function formatProbability(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
-  return `${Math.round(Number(value) * 100)}%`;
+  return formatShare(Number(value));
 }
 
 // The probability as 0–100, or null when the case has not been scored.
 export function probabilityPercent(value: string | null | undefined): number | null {
   if (value === null || value === undefined || value === "") return null;
-  return Math.round(Number(value) * 100);
+  return round1(Number(value) * 100);
 }
 
 export function probabilityTone(percent: number | null): string {
@@ -89,8 +90,8 @@ function probabilityBar(percent: number | null): string {
 export function ProbabilityMeter({ value }: { value: string | null }) {
   const percent = probabilityPercent(value);
   return (
-    <div className="flex flex-col items-center gap-1" title={percent === null ? "Not scored yet" : `${percent}% chance of recovery`}>
-      <span className={`text-[10px] font-bold ${probabilityTone(percent)}`}>{percent === null ? "—" : `${percent}%`}</span>
+    <div className="flex flex-col items-center gap-1" title={percent === null ? "Not scored yet" : `${formatPercent(percent)} chance of recovery`}>
+      <span className={`text-[10px] font-bold ${probabilityTone(percent)}`}>{percent === null ? "—" : formatPercent(percent)}</span>
       <div className="h-1 w-10 overflow-hidden rounded-full bg-slate-100">
         <div className={`h-full ${probabilityBar(percent)}`} style={{ width: `${percent ?? 0}%` }} />
       </div>
@@ -120,7 +121,7 @@ export function PriorityBadge({
   );
 }
 
-const pct = (value: number) => `${Math.round(value * 100)}%`;
+const pct = (value: number) => formatShare(value);
 
 function PointsChip({ points }: { points: number }) {
   const whole = Math.round(points);
@@ -194,12 +195,12 @@ function ProbabilityBody({ score }: { score: CaseScore }) {
     return (
       <p className="text-sm text-muted-foreground">
         This case is {humanize(score.status)}, so the engine no longer scores it.
-        {stored !== null && <> Its last recovery probability was <span className="font-semibold text-foreground">{stored}%</span>.</>}
+        {stored !== null && <> Its last recovery probability was <span className="font-semibold text-foreground">{formatPercent(stored)}</span>.</>}
       </p>
     );
   }
 
-  const percent = Math.round(explanation.probability * 100);
+  const percent = round1(explanation.probability * 100);
   const base = explanation.base;
   const factors = score.priorityFactors;
 
@@ -210,10 +211,10 @@ function ProbabilityBody({ score }: { score: CaseScore }) {
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Chance of recovery</p>
           <div className="flex items-baseline gap-2">
-            <span className={`text-3xl font-bold ${probabilityTone(percent)}`}>{percent}%</span>
+            <span className={`text-3xl font-bold ${probabilityTone(percent)}`}>{formatPercent(percent)}</span>
             <span className="text-xs text-muted-foreground">that at least 80% of the overdue amount is paid</span>
           </div>
-          <Progress value={percent} className="mt-2 h-2" aria-label={`${percent}% chance of recovery`} />
+          <Progress value={percent} className="mt-2 h-2" aria-label={`${formatPercent(percent)} chance of recovery`} />
         </div>
 
         <ol className="space-y-2">

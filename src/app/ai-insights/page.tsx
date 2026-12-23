@@ -46,6 +46,7 @@ import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { probabilityPercent } from "@/components/cases/engine-panels";
+import { formatInr, formatPercent, formatShare } from "@/lib/format";
 import { caseApi } from "@/lib/data/case-api";
 import { governanceApi, type PredictionAccuracy } from "@/lib/data/governance-api";
 import type { Case, CaseStatus } from "@/lib/data/types";
@@ -67,14 +68,9 @@ type InsightCase = {
 
 const ITEMS_PER_PAGE = 4;
 
-const formatAmount = (amount: number) =>
-  amount >= 1000000
-    ? `₹${(amount / 1000000).toFixed(1)}M`
-    : amount >= 1000
-      ? `₹${(amount / 1000).toFixed(0)}K`
-      : `₹${amount.toFixed(0)}`;
+const formatAmount = formatInr;
 
-const share = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}% of scored cases` : "No scored cases");
+const share = (part: number, whole: number) => (whole > 0 ? `${formatPercent((part / whole) * 100)} of scored cases` : "No scored cases");
 
 // Summary of the engine's probabilities over the open cases it has scored.
 function computeSummary(data: ReturnType<typeof useAppData>["data"]) {
@@ -120,7 +116,7 @@ function computeInsightState(data: ReturnType<typeof useAppData>["data"]) {
   }
   return {
     state: "normal" as const,
-    message: `${avgProb.toFixed(1)}% average recovery probability across open cases.`,
+    message: `${formatPercent(avgProb)} average recovery probability across open cases.`,
   };
 }
 
@@ -179,7 +175,7 @@ function AccuracyPanel() {
     });
   }, []);
 
-  const pct = (value: number | null) => (value === null ? "–" : `${(value * 100).toFixed(1)}%`);
+  const pct = formatShare;
 
   return (
     <Card className="bg-white border-border shadow-sm">
@@ -476,7 +472,7 @@ export default function IntelligencePage() {
                       <span className="text-[10px] font-bold text-muted-foreground uppercase">Predicted Recovery</span>
                     </div>
                     <p className="text-2xl font-extrabold text-foreground">{formatAmount(summary.predictedRecovery)}</p>
-                    <p className="text-[10px] text-primary font-semibold">{summary.avgRecoveryProb}% avg probability</p>
+                    <p className="text-[10px] text-primary font-semibold">{formatPercent(summary.avgRecoveryProb)} avg probability</p>
                   </CardContent>
                 </Card>
               </TooltipTrigger>
@@ -530,7 +526,7 @@ export default function IntelligencePage() {
                               </Badge>
                             </div>
                             <p className="text-2xl font-extrabold text-foreground">
-                              ₹{item.amount.toLocaleString()}
+                              {formatInr(item.amount)}
                             </p>
                             <div className="flex items-center gap-2 pt-1">
                               {item.customerPhone && (
@@ -573,7 +569,7 @@ export default function IntelligencePage() {
                               <div className="w-24 h-2.5 rounded-full overflow-hidden bg-slate-100">
                                 <div className={`h-full ${getProbColor(item.prob)}`} style={{ width: `${item.prob}%` }} />
                               </div>
-                              <span className={`text-lg font-extrabold ${styles.prob}`}>{item.prob}%</span>
+                              <span className={`text-lg font-extrabold ${styles.prob}`}>{formatPercent(item.prob)}</span>
                             </div>
                             <Badge className={`text-[9px] font-bold ${styles.badge}`}>{item.timeLeft}</Badge>
                           </div>
@@ -739,7 +735,7 @@ export default function IntelligencePage() {
                       </div>
                       <div>
                         <p className="text-xs text-muted-foreground">Amount</p>
-                        <p className="text-sm font-bold text-rose-600">₹{selectedCase.amount.toLocaleString()}</p>
+                        <p className="text-sm font-bold text-rose-600">{formatInr(selectedCase.amount)}</p>
                       </div>
                       <div>
                         <p className="text-xs text-muted-foreground">Email</p>
@@ -764,7 +760,7 @@ export default function IntelligencePage() {
                               style={{ width: `${selectedCase.prob}%` }}
                             />
                           </div>
-                          <span className="text-sm font-bold">{selectedCase.prob}%</span>
+                          <span className="text-sm font-bold">{formatPercent(selectedCase.prob)}</span>
                         </div>
                       </div>
                       <div>
