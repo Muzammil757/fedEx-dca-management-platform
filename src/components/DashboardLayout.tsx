@@ -17,7 +17,7 @@ export function DashboardLayout({ children, requiredRole }: DashboardLayoutProps
         <Sidebar />
         <div className="flex min-w-0 flex-col lg:ml-[232px]">
           <Header />
-          <main className="w-full max-w-[1280px] min-w-0 px-4 pt-6 pb-10 sm:px-6 lg:px-8 lg:pt-7">
+          <main className="mx-auto w-full max-w-[1680px] min-w-0 px-4 pt-6 pb-10 sm:px-6 lg:px-8 lg:pt-7">
             {children}
           </main>
         </div>
