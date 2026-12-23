@@ -4,6 +4,77 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-23
+
+Phases 5 and 6, one release: SLA policies and a daily SLA and automation job, in-app notifications, dashboards and scorecards from real scoped queries, a leakage-free prediction accuracy panel, and an admin audit log viewer (PLAN sections 2, 6, 7 and 8).
+
+### Added
+- SLA:
+  - `sla_policies` per priority, editable by the admin: first-contact and resolve windows, the at-risk point, alerts, escalate on breach, and who is notified.
+  - Ageing and SLA status are computed (from the due date and the enterprise's policy for the case's priority) everywhere, as the engine does.
+  - Routes: `GET /api/sla-policies`, `PUT /api/sla-policies/:priority`, `GET /api/sla-alerts`, `POST /api/sla-alerts/:id/read`, and `POST /api/cases/:id/sla-extension` (admin, with a reason).
+- Daily job:
+  - Raises at-risk and breach alerts once each, escalates and notifies on breach when the policy says so, runs the automation rules, and rebuilds 12 months of `dca_performance_metrics` snapshots.
+  - It runs under an advisory lock, one transaction per enterprise, and is idempotent: a second run creates nothing. Each run writes an `sla_run` audit row.
+  - Triggers: `GET /api/cron/daily` (Vercel Cron, daily at 05:00 UTC in `vercel.json`, secured with `CRON_SECRET`), `POST /api/sla/run` (admin) and `npm run sla:run`.
+- Automation rules (`automation_rules`):
+  - `GET/POST /api/automation-rules` and `PATCH/DELETE /api/automation-rules/:id` (admin).
+  - A dropdown rule builder on the new Automation page, with "Run SLA job now" and the SLA policies editor.
+  - 4 seeded rules:
+    1. No contact for 72 hours on a high-priority case: escalate and notify the DCA Manager.
+    2. Three failed contacts in a row: put the case on the agency's review list.
+    3. Agency SLA compliance below 70% over 30 days (at least 10 finished cases): flag the agency, which stops new auto-allocations to it.
+    4. Payment plan with no payment for 30 days: move it back to negotiating and alert the assigned agent.
+- Notifications (`notifications`):
+  - `GET /api/notifications`, `POST /api/notifications/:id/read` and `POST /api/notifications/read-all`.
+  - A header bell with the unread count; clicking a notification opens its case. Marking as read is a user's own inbox state and is not audited.
+- Dashboards:
+  - The enterprise and DCA dashboards show the section 8 KPIs from scoped queries: 12-month recovery rate, average ageing of open cases, escalation rate, 30-day SLA compliance, median first contact, cost of collection and audit coverage.
+  - They also show a 12-month trend and ageing buckets.
+- Scorecards: `GET /api/dca-agencies/scorecards` and `GET /api/dca-agencies/:id/scorecard` (admin, and a DCA manager for their own agency), shown on DCA Performance.
+- Prediction accuracy (`GET /api/engine/accuracy`, admin): predicted vs actual recovery by band and the Brier score, shown on Recovery Insights.
+  - Each final case is scored with the probability recorded at its first allocation.
+  - Predictions made when fewer than 20 cases had finished are left out (cold start). On dev: 232 cases, 44 left out, Brier score 0.2164.
+- Audit log viewer (`/audit-log`, admin): filters by action, record type, record id and dates, paging, expandable rows.
+  - `GET /api/activity-logs/export` returns CSV (at most 10,000 rows, formula-safe) and records its own `export` audit row.
+- Case list: a "Review" filter for DCA managers, for automation rule 2's review list.
+- `src/lib/format.ts`: one formatter for rupees (₹ with K, L and Cr) and one-decimal percentages, with unit tests.
+- Seed:
+  - `db:seed-demo` aligns the demo cases' SLA timestamps once (marked by an audit row) and adds "demo seed" audit rows for seeded payments, contacts and notes.
+  - `db:seed` renames an existing seeded user once if the seed's display name changed.
+- Migrations:
+  - `0004_sla_automation` (additive): new tables, SLA and review columns on `cases`, and new snapshot and alert columns.
+  - `0005_metrics_enterprise`: snapshots scoped to an enterprise, with a backfill.
+  - `0006_drop_stored_sla`: drops the stored columns.
+- 72 unit tests. `npm run smoke` adds isolation checks for every new endpoint and checks each login tab against each role.
+
+### Changed
+- The login role tab is enforced. Signing in on another role's tab is refused with 403 `role_mismatch` and a message naming the right tab, and no session is created.
+- Login copy: "AI-driven control" is now "Data-driven control". "AI Insights" is renamed "Recovery Insights" (the URL stays `/ai-insights`).
+- SLA Monitoring, DCA Performance, the Dashboard and Recovery Insights: every button calls a real endpoint or has been removed. The removed controls are:
+  - pause and resume, reminders and contact on SLA Monitoring;
+  - reallocate, deadlines, sharing and notes on DCA Performance;
+  - bookmarks, snooze, dismiss, "apply strategy" and the placeholder suggestions on Recovery Insights.
+- Dashboard:
+  - "Outstanding" and "Expected Recoveries" count open cases only: overdue minus paid, and that times the recovery probability.
+  - Delta badges appear only where a real previous value exists (this month's payments vs last month's).
+  - The banner reports SLA breaches and the outstanding on the breached cases.
+  - Cost of collection is hidden from DCA agents.
+  - Charts with nothing to draw show an empty state.
+- DCA Performance shows rupees (it showed rupee amounts as "$…M") and no invented deltas or sparklines.
+- Percentages are shown to one decimal everywhere.
+- The header shows role labels: Enterprise Admin, DCA Manager, DCA Agent.
+- The seeded partner manager is named "Partner Manager" (it was "DCA Agent").
+- `/automation` and `/audit-log` are admin-only pages.
+
+### Removed
+- Stored `cases.aging_days`, `time_remaining`, `sla_status`, `sla_deadline`, `ai_probability`, `ai_next_action` and `ai_est_resolution` (migration 0006). `PATCH /api/cases/:id` with `slaStatus` now returns 400.
+
+### Upgrade note
+- New environment variable `CRON_SECRET` (a long random string), set in Vercel for the daily cron.
+- Apply 0004 and 0005, deploy, then apply 0006. The old code still reads the columns that 0006 drops.
+- Then run `npm run db:seed` and `npm run db:seed-demo` once, and `npm run sla:run`.
+
 ## [0.6.0] - 2026-12-22
 
 Phase 4: engine. Each open case gets a recovery probability and a priority score, and cases are allocated to the best-fit agency. Every allocation records the engine's score table, so the audit shows why a case went where it did (PLAN section 5).

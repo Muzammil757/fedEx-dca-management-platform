@@ -383,23 +383,23 @@ Each phase ends in a working app, a `--no-ff` merge to `main`, a tag and a `CHAN
 Branch `feat/v0.7-sla-dashboards`. Decisions: section 6, "SLA, automation and governance decisions (v0.7.0)".
 
 Phase 5, SLA and automation:
-- [ ] `sla_policies` per priority (admin-editable); computed ageing and SLA status
-- [ ] Show the computed (due-date) ageing and SLA status everywhere, as the engine does, and drop the stored `aging_days`, `time_remaining` and `sla_status` (also `sla_deadline` and the unused `ai_*` columns)
-- [ ] Daily Vercel Cron route, secured with `CRON_SECRET`, that raises alerts and runs rules; `POST /api/sla/run` and `npm run sla:run`; `vercel.json` with one daily cron entry
-- [ ] Automation rules table, a dropdown-based rule builder and the 4 seeded rules
-- [ ] In-app notifications with a bell and unread count
-- [ ] Toast-only buttons on SLA Monitoring and DCA Performance wired to real endpoints (escalate, extend SLA, pause/flag agency, targets) or removed
+- [x] `sla_policies` per priority (admin-editable); computed ageing and SLA status
+- [x] Show the computed (due-date) ageing and SLA status everywhere, as the engine does, and drop the stored `aging_days`, `time_remaining` and `sla_status` (also `sla_deadline` and the unused `ai_*` columns)
+- [x] Daily Vercel Cron route, secured with `CRON_SECRET`, that raises alerts and runs rules; `POST /api/sla/run` and `npm run sla:run`; `vercel.json` with one daily cron entry
+- [x] Automation rules table, a dropdown-based rule builder and the 4 seeded rules
+- [x] In-app notifications with a bell and unread count
+- [x] Toast-only buttons on SLA Monitoring and DCA Performance wired to real endpoints (escalate, extend SLA, pause/flag agency, targets) or removed
 
 Phase 6, dashboards and governance:
-- [ ] Enterprise and DCA dashboards from real scoped queries, with the section 8 KPIs
-- [ ] DCA scorecards, monthly snapshots into `dca_performance_metrics`
-- [ ] Prediction accuracy panel (no data leakage in the seeded history); "AI Insights" renamed "Recovery Insights"
-- [ ] Audit log viewer with filters and CSV export (admin)
+- [x] Enterprise and DCA dashboards from real scoped queries, with the section 8 KPIs
+- [x] DCA scorecards, monthly snapshots into `dca_performance_metrics`
+- [x] Prediction accuracy panel (no data leakage in the seeded history); "AI Insights" renamed "Recovery Insights"
+- [x] Audit log viewer with filters and CSV export (admin)
 
 Also in this release:
-- [ ] Login role tab enforced: a role mismatch is rejected without a session, with a clear message; smoke checks for every tab and role
-- [ ] Login copy: "AI-driven control" becomes "Data-driven control"
-- [ ] Every new table and endpoint scoped and covered in `npm run smoke`
+- [x] Login role tab enforced: a role mismatch is rejected without a session, with a clear message; smoke checks for every tab and role
+- [x] Login copy: "AI-driven control" becomes "Data-driven control"
+- [x] Every new table and endpoint scoped and covered in `npm run smoke`
 
 **v0.7.0 progress (22 Dec 2026):**
 - Step 0 is done: the plan is updated (`5ffb552`).
@@ -409,11 +409,19 @@ Also in this release:
 - Step 2 (all APIs) is done: migrations `0005` and `0006` are applied to dev and `npm run smoke` passes (765 checks).
   - First SLA job run on dev: 5 open cases checked; 1 at-risk warning (DCA-2026-005) and 1 breach (DCA-2026-003, already escalated; admin and DCA Manager notified). Rule 1 escalated DCA-2026-005 and notified its manager. Rules 2–4 changed nothing. No agency was flagged: 30-day compliance was Ridgeview 80% (10 cases), Partner 73.7% (18), Northstar 76.9% (13). 2 alerts and 3 notifications in all; 36 snapshot rows.
   - A second run created no alerts, notifications or changes.
-- Step 3 (UI) is done, waiting for the browser check (23 Dec 2026). `npm run check` and `npm run smoke` pass (771 checks).
+- Step 3 (UI) is done (23 Dec 2026). The browser check passed for admin, DCA manager and DCA agent (access and behaviour).
   - Notification bell, Automation (rule builder, SLA policies, run now) and the Audit Log viewer.
   - SLA Monitoring, DCA Performance, Dashboard and Recovery Insights: every button calls the API or is removed.
   - Dashboard: section 8 KPIs, 12-month trend, ageing buckets, cost of collection. Recovery Insights: the accuracy panel (admin).
   - Case list: a "Review" filter for the DCA Manager (rule 2).
+- Fixes after the browser check:
+  - Dashboard outstanding and expected recovery count open cases only.
+  - Delta badges appear only against a real previous value; the decorative sparklines are removed.
+  - The banner reads "N SLA breaches · ₹X outstanding on breached cases".
+  - One formatter (`src/lib/format.ts`: ₹ with K/L/Cr, percentages to 1 decimal) is used on every page.
+  - The header shows role labels. The seeded manager is "Partner Manager".
+  - Cost of collection is hidden from agents, and empty charts say so.
+- Released as `v0.7.0`.
 
 ### Phase 7: Interface polish — `v0.8.0`
 
