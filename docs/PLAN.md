@@ -425,15 +425,26 @@ Also in this release:
 
 ### Phase 7: Interface polish — `v0.8.0`
 
-- [ ] Consistent design system on Tailwind and shadcn/ui, light and dark themes
-- [ ] Empty, loading and error states on every page; mobile layout for the DCA portal
+Branch `feat/v0.8-interface`. No behaviour or API changes: `npm run smoke` must still pass.
 
-Design direction chosen: **"Private Bank"**:
-- Deep green `#0F2A22` sidebar
-- Cream `#F6F2E9` background
-- Warm white `#FFFDF8` panels
-- Gold `#B08A3E` accent, used sparingly
-- Serif headings and numbers, sans-serif body text
+- [ ] Design tokens (colour, radius, type) in `globals.css` from `docs/design/DESIGN.md`; fonts through `next/font` (Source Serif 4, IBM Plex Sans, IBM Plex Mono for case numbers)
+- [ ] Existing shadcn/ui components restyled to the tokens; no new UI libraries
+- [ ] App shell (sidebar and header) as in the reference screens; role-based nav unchanged
+- [ ] Login page as the Login screen (split layout, "R" monogram, role tabs, mismatch alert); the 80-frame login animation and everything only it used removed
+- [ ] Every page restyled: Dashboard, Cases, Case detail, allocation dialog, Recovery Insights, SLA Monitoring, DCA Performance, Collaboration, Automation, Audit Log, notifications
+- [ ] Prototype styling removed: saturated blues, gradients, glows, emoji in UI text, decorative badges
+- [ ] Loading skeletons, empty states and error states with Retry on every list and chart
+- [ ] Mobile layout for the DCA portal (sidebar collapses, tables scroll, touch targets ≥ 44px); admin and manager pages do not overflow at phone width
+- [ ] Unused prototype components and the `framer-motion` and `next-themes` packages removed
+
+Design decisions (v0.8.0, 23 Dec 2026):
+- Design direction **"Private Bank"**: deep green `#0F2A22` sidebar, cream `#F6F2E9` canvas, warm white `#FFFDF8` panels, gold `#B08A3E` accent used sparingly (gold text on light backgrounds uses `#7E5F22`), serif headings and figures, sans-serif UI text.
+- **Light theme only.** Dark mode is out of scope.
+- Logo: the rising-arc icon in a gold-outlined square, with "RecoverIQ" in serif.
+- `docs/design/DESIGN.md` is the spec. `docs/design/screens/*.html` are the reference layouts (Login, Dashboard, Cases, Case detail, Allocation dialog). Pages without a screen use the same components.
+- Nav labels in sentence case, as in the screens; "DCA Performance" is labelled "Agencies". Routes are unchanged.
+- The header search field is removed until a real search exists. No search is added in this phase.
+- "Forgot password?" is a text button that shows "Ask your enterprise admin to reset your password." There is no reset flow.
 
 No styling changes before Phase 7; until then the current visual style stays.
 

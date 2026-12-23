@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard, enterprise admin</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F2E9}
+a{color:#7E5F22}a:hover{color:#5C4416}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #B08A3E;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-wrap: wrap; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #14261F; background: #F6F2E9">
+
+<nav aria-label="Main" style="flex: 1 1 232px; max-width: 100%; background: #0F2A22; box-sizing: border-box; padding: 24px 14px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 10px 22px">
+<div style="width: 28px; height: 28px; border: 1.5px solid #B08A3E; border-radius: 7px; display: flex; align-items: center; justify-content: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#B08A3E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18c4-1 7-4 9-8s4-5 7-6"/><path d="M15.5 4h4.5v4.5"/></svg></div>
+<span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 19px; color: #F4EFE3">RecoverIQ</span>
+</div>
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="8">
+<a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; text-decoration: none; font-size: 14px; color: {{n.color}}; background: {{n.bg}}">
+<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: {{n.dot}}"></span>{{n.label}}</a>
+</sc-for>
+</nav>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px 32px; border-bottom: 1px solid #E6DFCF; background: #FBF8F1">
+<label for="search" style="position: absolute; left: -9999px">Search</label>
+<div style="flex: 1 1 280px; max-width: 420px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid #E0D8C6; border-radius: 8px; background: #FFFDF8">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6E6A5E" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+<input id="search" placeholder="Search cases, customers, agencies" style="flex: 1; border: 0; background: transparent; font: 14px 'IBM Plex Sans', sans-serif; color: #14261F; outline: none">
+</div>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 18px">
+<button aria-label="Notifications, 4 unread" style="position: relative; width: 40px; height: 40px; border: 1px solid #E0D8C6; border-radius: 8px; background: #FFFDF8; cursor: pointer; display: flex; align-items: center; justify-content: center">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#14261F" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15L6 16z"/><path d="M10 20a2 2 0 004 0"/></svg>
+<span style="position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; border-radius: 9px; background: #9A3324; color: #FFF; font-size: 11px; display: flex; align-items: center; justify-content: center">4</span>
+</button>
+<div style="display: flex; align-items: center; gap: 10px">
+<div aria-hidden="true" style="width: 36px; height: 36px; border-radius: 50%; background: #1B3D32; color: #F4EFE3; font-size: 13px; display: flex; align-items: center; justify-content: center">AU</div>
+<div style="line-height: 1.25"><div style="font-size: 14px; font-weight: 500">Admin User</div><div style="font-size: 12px; color: #6E6A5E">Enterprise Admin</div></div>
+</div>
+</div>
+</header>
+
+<main style="padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 22px; max-width: 1280px; box-sizing: border-box; width: 100%">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div>
+<p style="margin: 0 0 4px; font-size: 13px; letter-spacing: 0.08em; color: #6E6A5E">WEDNESDAY, 23 DECEMBER</p>
+<h1 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 34px">Recovery overview</h1>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button style="height: 42px; padding: 0 16px; border: 1px solid #D8CFBB; border-radius: 8px; background: #FFFDF8; color: #14261F; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Run SLA job</button>
+<button style="height: 42px; padding: 0 16px; border: 0; border-radius: 8px; background: #0F2A22; color: #F4EFE3; font: 500 14px 'IBM Plex Sans', sans-serif; cursor: pointer">Auto-allocate unassigned (1)</button>
+</div>
+</div>
+
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px; border: 1px solid #E8C9BF; border-radius: 10px; background: #F8EAE5">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9A3324" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.01"/></svg>
+<span style="font-size: 14px; color: #6F2416"><strong style="font-weight: 600">2 SLA breaches</strong> · ₹4.0L outstanding on breached cases</span>
+<a href="#" style="margin-left: auto; font-size: 14px; color: #7A2819">View breached cases</a>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px">
+<sc-for list="{{kpis}}" as="k" hint-placeholder-count="4">
+<div style="background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 18px 20px">
+<div style="font-size: 13px; color: #6E6A5E">{{k.label}}</div>
+<div style="font-family: 'Source Serif 4', Georgia, serif; font-size: 34px; margin: 6px 0 4px">{{k.value}}</div>
+<div style="font-size: 13px; color: {{k.noteColor}}">{{k.note}}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px">
+<sc-for list="{{minor}}" as="m" hint-placeholder-count="5">
+<div style="flex: 1 1 160px; padding: 14px 20px; border-right: 1px solid #EFE9DC">
+<div style="font-family: 'Source Serif 4', Georgia, serif; font-size: 22px">{{m.value}}</div>
+<div style="font-size: 12px; color: #6E6A5E; margin-top: 2px">{{m.label}}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px">
+<section style="flex: 2 1 560px; min-width: 0; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #EFE9DC">
+<h2 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 20px">Priority queue</h2>
+<a href="#" style="font-size: 13px">All cases</a>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 560px">
+<thead><tr style="text-align: left; color: #6E6A5E; font-size: 12px; letter-spacing: 0.04em">
+<th style="padding: 10px 20px; font-weight: 500">CASE</th><th style="padding: 10px 8px; font-weight: 500">CUSTOMER</th><th style="padding: 10px 8px; font-weight: 500; text-align: right">OUTSTANDING</th><th style="padding: 10px 8px; font-weight: 500; text-align: right">RECOVERY</th><th style="padding: 10px 20px 10px 8px; font-weight: 500">PRIORITY</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{queue}}" as="q" hint-placeholder-count="5">
+<tr style="border-top: 1px solid #EFE9DC">
+<td style="padding: 12px 20px; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 13px; color: #1F4D3E">{{q.id}}</td>
+<td style="padding: 12px 8px">{{q.name}}<div style="font-size: 12px; color: #6E6A5E">{{q.agency}}</div></td>
+<td style="padding: 12px 8px; text-align: right; font-variant-numeric: tabular-nums">{{q.amount}}</td>
+<td style="padding: 12px 8px; text-align: right; font-variant-numeric: tabular-nums">{{q.rec}}</td>
+<td style="padding: 12px 20px 12px 8px"><span style="display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; background: {{q.pbg}}; color: {{q.pfg}}">{{q.prio}}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+
+<section style="flex: 1 1 300px; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 16px 20px">
+<h2 style="margin: 0 0 14px; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 20px">Ageing of open cases</h2>
+<sc-for list="{{ageing}}" as="a" hint-placeholder-count="4">
+<div style="margin-bottom: 14px">
+<div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 6px"><span>{{a.band}}</span><span style="font-variant-numeric: tabular-nums">{{a.n}}</span></div>
+<div style="height: 6px; border-radius: 3px; background: #EFE9DC"><div style="height: 6px; border-radius: 3px; width: {{a.w}}; background: {{a.c}}"></div></div>
+</div>
+</sc-for>
+</section>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px">
+<section style="flex: 2 1 560px; min-width: 0; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 16px 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px">
+<h2 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 20px">12-month trend</h2>
+<div style="display: flex; gap: 16px; font-size: 13px; color: #6E6A5E"><span><span style="display: inline-block; width: 14px; height: 2px; background: #B08A3E; vertical-align: middle; margin-right: 6px"></span>Recovery rate</span><span><span style="display: inline-block; width: 14px; height: 2px; background: #1F6B47; vertical-align: middle; margin-right: 6px"></span>SLA compliance</span></div>
+</div>
+<svg viewBox="0 0 640 200" style="width: 100%; height: auto; display: block" role="img" aria-label="Recovery rate between 54 and 66 percent and SLA compliance between 71 and 84 percent over the last 12 months">
+<g stroke="#EFE9DC" stroke-width="1"><line x1="40" y1="20" x2="630" y2="20"/><line x1="40" y1="80" x2="630" y2="80"/><line x1="40" y1="140" x2="630" y2="140"/></g>
+<g font-size="11" fill="#6E6A5E" font-family="IBM Plex Sans, sans-serif"><text x="0" y="24">100%</text><text x="6" y="84">75%</text><text x="6" y="144">50%</text><text x="40" y="192">Jan</text><text x="320" y="192">Jul</text><text x="600" y="192">Dec</text></g>
+<polyline fill="none" stroke="#1F6B47" stroke-width="2" points="40,62 94,56 147,70 201,50 254,58 308,46 361,61 415,53 468,44 522,57 575,49 628,53"/>
+<polyline fill="none" stroke="#B08A3E" stroke-width="2" points="40,115 94,108 147,120 201,100 254,111 308,98 361,106 415,95 468,103 522,92 575,99 628,96"/>
+</svg>
+</section>
+
+<section style="flex: 1 1 300px; background: #FFFDF8; border: 1px solid #E6DFCF; border-radius: 12px; padding: 16px 20px">
+<h2 style="margin: 0 0 6px; font-family: 'Source Serif 4', Georgia, serif; font-weight: 400; font-size: 20px">Agency scorecards</h2>
+<p style="margin: 0 0 10px; font-size: 12px; color: #6E6A5E">Last 30 days · recovery / SLA</p>
+<sc-for list="{{agencies}}" as="g" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid #EFE9DC">
+<div aria-hidden="true" style="width: 32px; height: 32px; border-radius: 8px; background: #EEE7D7; color: #1B3D32; font-family: 'Source Serif 4', Georgia, serif; display: flex; align-items: center; justify-content: center">{{g.initial}}</div>
+<div style="flex: 1; min-width: 0"><div style="font-size: 14px">{{g.name}}</div><div style="font-size: 12px; color: #6E6A5E">{{g.load}}</div></div>
+<div style="text-align: right; font-size: 14px; font-variant-numeric: tabular-nums">{{g.rec}}<div style="font-size: 12px; color: #6E6A5E">{{g.sla}}</div></div>
+</div>
+</sc-for>
+</section>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1210}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const navItems = ['Dashboard','Cases','Recovery insights','SLA monitoring','Agencies','Collaboration','Automation','Audit log'];
+    const P = { Critical: ['#F5E4DF','#7A2819'], High: ['#F6EBD3','#6E4E10'], Medium: ['#E6F0EA','#1F5A3D'], Low: ['#EEEBE3','#55524A'] };
+    const q = [
+      ['DCA-2026-005','Vikram Singh','Ridgeview Recovery','₹1,60,000','50.0%','Critical 93'],
+      ['DCA-2026-003','Amit Verma','Partner Collection','₹2,40,000','36.0%','Critical 90'],
+      ['DCA-2026-006','Ananya Das','Ridgeview Recovery','₹60,000','76.0%','High 86'],
+      ['DCA-2026-004','Sneha Reddy','Unassigned','₹45,000','73.0%','High 71'],
+      ['DCA-2026-001','Rajesh Kumar','Partner Collection','₹72,000','60.0%','Medium 60']
+    ];
+    return {
+      nav: navItems.map((l, i) => ({ label: l, color: i === 0 ? '#F4EFE3' : '#9DB5AA', bg: i === 0 ? '#1B3D32' : 'transparent', dot: i === 0 ? '#B08A3E' : 'transparent' })),
+      kpis: [
+        { label: 'Outstanding', value: '₹5.8L', note: '6 open cases', noteColor: '#6E6A5E' },
+        { label: 'Expected recovery', value: '₹3.1L', note: '53.4% of outstanding', noteColor: '#6E6A5E' },
+        { label: 'Recovered this month', value: '₹1.8L', note: '↑ 12.0% vs November', noteColor: '#1F6B47' },
+        { label: 'SLA compliance, 30 days', value: '78.0%', note: '41 cases with a deadline due', noteColor: '#6E6A5E' }
+      ],
+      minor: [
+        { label: 'Recovery rate, 12 months', value: '61.8%' },
+        { label: 'Average ageing, open', value: '40 d' },
+        { label: 'Escalation rate', value: '33.3%' },
+        { label: 'Median first contact', value: '44.6 h' },
+        { label: 'Audit coverage', value: '100%' }
+      ],
+      queue: q.map(r => { const k = r[5].split(' ')[0]; return { id: r[0], name: r[1], agency: r[2], amount: r[3], rec: r[4], prio: r[5], pbg: P[k][0], pfg: P[k][1] }; }),
+      ageing: [
+        { band: '0–30 days', n: 3, w: '100%', c: '#1F6B47' },
+        { band: '31–60 days', n: 2, w: '66%', c: '#B08A3E' },
+        { band: '61–90 days', n: 0, w: '0%', c: '#B08A3E' },
+        { band: '91–180 days', n: 1, w: '33%', c: '#9A3324' }
+      ],
+      agencies: [
+        { initial: 'R', name: 'Ridgeview Recovery Partners', load: '2 of 50 active', rec: '74.0%', sla: '80.0%' },
+        { initial: 'P', name: 'Partner Collection Agency', load: '3 of 50 active', rec: '71.1%', sla: '77.8%' },
+        { initial: 'N', name: 'Northstar Collections', load: '0 of 25 active', rec: '71.0%', sla: '76.9%' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
