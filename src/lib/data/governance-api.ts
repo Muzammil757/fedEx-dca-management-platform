@@ -10,9 +10,10 @@ import type { listRules, toRuleDto } from "@/server/services/automation-rules.se
 import type { listScorecards } from "@/server/services/scorecards.service";
 import type { listAlerts, toPolicyDto } from "@/server/services/sla.service";
 import type { DailyRunSummary } from "@/server/services/daily-job.service";
+import type { RecomputeSummary } from "@/server/services/scoring.service";
 import { call, json, type CaseDetail } from "./case-api";
 
-export type { DashboardKpis, DailyRunSummary };
+export type { DashboardKpis, DailyRunSummary, RecomputeSummary };
 export type NotificationList = Awaited<ReturnType<typeof listMyNotifications>>;
 export type NotificationItem = NotificationList["notifications"][number];
 export type SlaPolicyDto = ReturnType<typeof toPolicyDto>;
@@ -90,6 +91,8 @@ export const governanceApi = {
   updateAgency: (id: string, body: { status?: "active" | "paused" | "flagged" | "terminated"; performanceTarget?: number; maxActiveCases?: number; notes?: string }) =>
     call<unknown>(`/api/dca-agencies/${id}`, json("PATCH", body)),
   accuracy: () => call<{ accuracy: PredictionAccuracy }>("/api/engine/accuracy"),
+  // Existing v0.5 endpoint: rescore every open case (admin).
+  recomputeEngine: () => call<{ summary: RecomputeSummary }>("/api/engine/recompute", json("POST", {})),
 
   auditLogs: (filters: AuditFilters & { limit?: number; offset?: number }) =>
     call<{ logs: AuditRow[]; total: number; limit: number; offset: number }>(`/api/activity-logs${query(filters)}`),
