@@ -1,5 +1,5 @@
 // Desktop layout check against a running server (docs/PLAN.md, v0.8.1).
-// Usage: start the app (npm run dev), then: npm run layout-check [-- baseUrl] [--size=1920]
+// Usage: start the app (npm run dev), then: npm run layout-check [-- baseUrl] [--size=1920] [--page=/cases]
 // Signs in as each role (credentials from .env.local, as npm run smoke) and
 // opens every page the role may see, a case detail, the main dialogs, sheets
 // and tabs, the notifications panel and the login page at 1366x768, 1536x864
@@ -21,6 +21,7 @@ const demo = JSON.parse(readFileSync("src/lib/db/demo-accounts.json", "utf8"));
 const args = process.argv.slice(2);
 const BASE = args.find((a) => !a.startsWith("--")) || "http://localhost:3000";
 const ONLY = args.find((a) => a.startsWith("--size="))?.slice(7);
+const PAGE = args.find((a) => a.startsWith("--page="))?.slice(7); // e.g. --page=/cases, --page=case, --page=login
 const SIZES = [
   { width: 1366, height: 768 },
   { width: 1536, height: 864 },
@@ -63,7 +64,7 @@ const PAGES = [
     name: "sla",
     roles: ["admin", "manager", "agent"],
     steps: [
-      ["alerts", button("Alerts")],
+      ["alerts", async (page) => clickIfVisible(page.getByRole("button", { name: /^Alerts/ }).first())],
       ["history", button("History")],
       ["case-sheet", firstRowSheet('table [data-case-row="true"]')],
     ],
@@ -75,8 +76,9 @@ const PAGES = [
     steps: [
       ["leaderboard", button("Leaderboard")],
       ["history", button("History")],
-      ["agency-sheet", firstRowSheet('table [data-agency-row="true"]')],
-      ["card-view", async (page) => clickIfVisible(page.getByRole("radio", { name: "Card view" }).first(), true)],
+      ["agency-sheet", firstRowSheet('[data-agency-row="true"]')],
+      ["compact", async (page) => clickIfVisible(page.getByRole("button", { name: "Compact", exact: true }).first(), true)],
+      ["card-view", async (page) => clickIfVisible(page.getByRole("button", { name: "Card view", exact: true }).first(), true)],
     ],
   },
   {
@@ -102,7 +104,9 @@ const CASE_STEPS = [
 ];
 
 let failures = 0;
+let checks = 0;
 function report(label, ok, extra = "") {
+  checks++;
   if (!ok) failures++;
   if (!ok || process.env.VERBOSE) console.log(`${ok ? "PASS" : "FAIL"}  ${label}${extra ? "\n      " + extra : ""}`);
 }
@@ -226,7 +230,7 @@ async function measure(page, scope) {
       const aside = document.querySelector("aside");
       if (aside && visible(aside)) {
         const a = aside.getBoundingClientRect();
-        const logo = aside.querySelector("a")?.getBoundingClientRect();
+        const logo = aside.querySelector("a > *")?.getBoundingClientRect();
         const active = aside.querySelector('[aria-current="page"]')?.getBoundingClientRect();
         if (logo && logo.left - a.left < 20) out.push(`sidebar logo too close to the edge: ${Math.round(logo.left - a.left)}px`);
         if (active && (active.left - a.left < 12 || a.right - active.right < 12)) out.push(`sidebar active item not inset: left ${Math.round(active.left - a.left)}px, right ${Math.round(a.right - active.right)}px`);
@@ -250,16 +254,25 @@ async function measure(page, scope) {
         const gs = getComputedStyle(grid);
         const isRow = gs.display === "grid" || (gs.display === "flex" && gs.flexDirection === "row");
         if (!isRow) continue;
-        const kids = [...grid.children].filter(visible).filter((k) => k.matches('section, .bg-panel, [data-slot="card"]'));
+        // A child is a card, or a column of cards (its first card's top to
+        // its last card's bottom).
+        const CARD = 'section, .bg-panel, [data-slot="card"]';
+        const boxes = [...grid.children].filter(visible).map((k) => {
+          if (k.matches(CARD)) return k.getBoundingClientRect();
+          const inner = [...k.children].filter((c) => visible(c) && c.matches(CARD));
+          if (!inner.length || getComputedStyle(k).position === "sticky") return null;
+          const a = inner[0].getBoundingClientRect(), b = inner[inner.length - 1].getBoundingClientRect();
+          return { top: a.top, bottom: b.bottom };
+        }).filter(Boolean);
         const rows = new Map();
-        for (const k of kids) {
-          const r = k.getBoundingClientRect();
-          const key = Math.round(r.top);
-          rows.set(key, [...(rows.get(key) || []), r.height]);
+        for (const r of boxes) {
+          const key = Math.round(r.top / 4);
+          rows.set(key, [...(rows.get(key) || []), r]);
         }
-        for (const hs of rows.values()) {
-          if (hs.length > 1 && Math.max(...hs) - Math.min(...hs) > 2) {
-            out.push(`uneven card heights in a row (${hs.map(Math.round).join(", ")}px): ${name(grid)}`);
+        for (const rs of rows.values()) {
+          const bottoms = rs.map((r) => r.bottom);
+          if (rs.length > 1 && Math.max(...bottoms) - Math.min(...bottoms) > 2) {
+            out.push(`cards side by side do not align at the bottom (${rs.map((r) => Math.round(r.bottom - r.top)).join(", ")}px tall): ${name(grid)}`);
             break;
           }
         }
@@ -289,7 +302,7 @@ try {
     console.log(`== ${size.width}x${size.height}`);
 
     // Login page, signed out.
-    {
+    if (!PAGE || PAGE === "login") {
       const context = await browser.newContext({ viewport: size });
       const page = await context.newPage();
       page.setDefaultNavigationTimeout(180000);
@@ -309,7 +322,7 @@ try {
       page.setDefaultTimeout(60000);
       const tag = `[${size.width} ${account.tag}]`;
 
-      for (const p of PAGES.filter((x) => x.roles.includes(account.tag))) {
+      for (const p of PAGES.filter((x) => x.roles.includes(account.tag) && (!PAGE || PAGE === x.path))) {
         await page.goto(BASE + p.path, { waitUntil: "domcontentloaded" });
         await settle(page);
         await check(page, `${tag} ${p.path}`, "page", `${OUT}/${account.tag}-${p.name}.png`);
@@ -324,8 +337,8 @@ try {
       }
 
       // One case detail: the first case this role can see.
-      const res = await page.request.get(`${BASE}/api/cases`, { timeout: 180000 });
-      const first = (await res.json().catch(() => null))?.cases?.[0];
+      const res = !PAGE || PAGE === "case" ? await page.request.get(`${BASE}/api/cases`, { timeout: 180000 }) : null;
+      const first = res ? (await res.json().catch(() => null))?.cases?.[0] : null;
       if (first) {
         await page.goto(`${BASE}/cases/${first.id}`, { waitUntil: "domcontentloaded" });
         await settle(page);
@@ -336,13 +349,17 @@ try {
           await check(page, `${tag} case detail ${stepName}`, "overlay", `${OUT}/${account.tag}-case-detail-${stepName}.png`);
           await closeOverlay(page);
         }
-      } else {
+      } else if (res) {
         report(`${tag} has a case to open`, false);
       }
 
       // Notifications panel.
-      const bell = page.getByRole("button", { name: /^Notifications/ }).first();
-      if (await bell.isVisible().catch(() => false)) {
+      const bell = !PAGE || PAGE === "notifications" ? page.getByRole("button", { name: /^Notifications/ }).first() : null;
+      if (bell && !(await bell.isVisible().catch(() => false))) {
+        await page.goto(`${BASE}/cases`, { waitUntil: "domcontentloaded" });
+        await settle(page);
+      }
+      if (bell && (await bell.isVisible().catch(() => false))) {
         await bell.click();
         await page.waitForTimeout(600);
         await page.screenshot({ path: `${OUT}/${account.tag}-notifications.png` });
@@ -363,6 +380,10 @@ try {
   await browser.close();
 }
 
+if (checks === 0) {
+  console.log(`\nNO PAGES MATCHED${PAGE ? ` --page=${PAGE}` : ""}`);
+  process.exit(1);
+}
 if (failures > 0) {
   console.log(`\n${failures} LAYOUT CHECK(S) FAILED (screenshots in layout-check/)`);
   process.exit(1);
