@@ -77,8 +77,9 @@ async function ensureUser(
           .set({ name: user.name, updatedAt: new Date() })
           .where(eq(schema.users.id, existing.id))
           .returning();
+        // A seed action, so it belongs to the enterprise (as in seed-audit).
         await tx.insert(schema.activityLogs).values({
-          orgId: existing.orgId,
+          orgId: enterpriseId,
           enterpriseOrgId: enterpriseId,
           userEmail: "demo seed",
           userRole: "system",
