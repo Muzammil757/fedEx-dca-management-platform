@@ -15,13 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth/auth-context";
 import { caseApi } from "@/lib/data/case-api";
@@ -165,55 +158,3 @@ export function StatusActionButtons({
   );
 }
 
-// Compact status control for table rows: the current status plus the
-// allowed next ones; a plain badge-like label when there are none.
-export function StatusSelect({
-  c,
-  onChanged,
-}: {
-  c: StatusCase;
-  onChanged: (updated: Case) => void | Promise<void>;
-}) {
-  const transitions = useAllowedTransitions(c);
-  const { start, dialog, busy } = useStatusChange(onChanged);
-  const meta = STATUS_META[c.status];
-
-  if (transitions.length === 0) {
-    return (
-      <span className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${meta.className}`}>
-        {meta.label}
-      </span>
-    );
-  }
-  return (
-    <>
-      <Select
-        value={c.status}
-        disabled={busy}
-        onValueChange={(value) => {
-          const t = transitions.find((x) => x.to === value);
-          if (t) start(c, t);
-        }}
-      >
-        <SelectTrigger
-          size="sm"
-          aria-label={`Status of ${c.caseNumber}: ${meta.label}. Change status`}
-          className={`h-8 min-w-[132px] gap-1.5 rounded-sm px-2 text-xs font-medium data-[size=sm]:h-8 ${meta.className}`}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={c.status} disabled>
-            <span className="text-[13px]">{meta.label} (current)</span>
-          </SelectItem>
-          {transitions.map((t) => (
-            <SelectItem key={t.to} value={t.to}>
-              <span className={`text-[13px] ${DESTRUCTIVE.includes(t.to) ? "text-danger-fg" : ""}`}>{TRANSITION_LABELS[t.to]}</span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {dialog}
-    </>
-  );
-}
