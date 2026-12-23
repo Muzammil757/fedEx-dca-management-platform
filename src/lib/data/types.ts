@@ -323,7 +323,8 @@ export interface AppData {
   casesByStatus: CasesByStatus;
   casesByPriority: CasesByPriority;
   dcaPerformance: DcaPerformanceData[];
-  
+  kpis: DashboardKpis;
+
   // Filtered views (derived from cases)
   criticalCases: Case[];
   slaBreachchedCases: Case[];

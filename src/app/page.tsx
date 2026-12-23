@@ -54,11 +54,21 @@ import {
   PolarAngleAxis,
   PolarRadiusAxis,
   ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as ChartTooltip,
+  Legend,
 } from "recharts";
 import { toast } from "sonner";
 import { useAppData } from "@/lib/data/app-data-context";
 import { probabilityPercent } from "@/components/cases/engine-panels";
 import { useAuth } from "@/lib/auth/auth-context";
+import { caseApi, type ApiResult } from "@/lib/data/case-api";
+import type { Case, CaseStatus, DashboardKpis } from "@/lib/data/types";
+import { allowedTransitions, canAllocate, type WorkflowActor } from "@/lib/workflow/case-workflow";
 
 // Format currency helper
 function formatCurrency(amount: number): string {
@@ -99,6 +109,7 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]) {
   }
 
   const { dashboardMetrics, slaMetrics, casesByPriority } = data;
+  const thisMonth = data.kpis?.trend.at(-1);
   const highRiskCount = (casesByPriority?.high || 0) + (casesByPriority?.critical || 0);
 
   return [
@@ -154,13 +165,13 @@ function getKPIsFromData(data: ReturnType<typeof useAppData>["data"]) {
     },
     {
       title: "Recovered This Month",
-      value: formatCurrency(dashboardMetrics?.totalRecovered || 0),
-      change: "+0%",
+      value: formatCurrency(thisMonth?.totalRecovered || 0),
+      change: `${thisMonth?.finishedCases || 0}`,
       trend: "up" as const,
       icon: CheckCircle2,
       importance: "healthy",
-      subtext: `${dashboardMetrics?.resolvedCases || 0} cases resolved`,
-      tooltip: `Successfully recovered amount from resolved cases.`,
+      subtext: `${thisMonth?.finishedCases || 0} cases finished this month`,
+      tooltip: `Payments received this calendar month.`,
     },
   ];
 }
@@ -178,6 +189,7 @@ interface PriorityCustomer {
   daysOverdue: number;
   allocatedTo: string | null;
   createdAt: string;
+  raw: Case;
 }
 
 // Empty initial - will be populated from backend
@@ -187,7 +199,7 @@ type Customer = PriorityCustomer;
 
 interface ActivityItem {
   id: string;
-  caseId: number;
+  caseId: string | null; // set when the log entry is about a case
   caseName: string;
   action: string;
   time: string;
@@ -195,14 +207,27 @@ interface ActivityItem {
   status: "critical" | "success" | "warning";
 }
 
-// DCA agencies - will be populated from backend if available
-const dcasFallback = [
-  { id: 1, name: "Alpha Recovery Inc", rate: 84, specialisation: "High Value Cases" },
-  { id: 2, name: "Global Collections", rate: 79, specialisation: "Commercial Debt" },
-  { id: 3, name: "Prime Debt Solutions", rate: 76, specialisation: "Consumer Debt" },
-  { id: 4, name: "Swift Recovery Services", rate: 82, specialisation: "Fast Track" },
-  { id: 5, name: "National Collections", rate: 71, specialisation: "Medical Debt" },
-];
+// Section 8 KPIs (docs/PLAN.md) from the scoped dashboard response.
+const pct = (value: number | null) => (value === null ? "–" : `${value.toFixed(1)}%`);
+
+function kpiTiles(k: DashboardKpis) {
+  return [
+    { label: "Recovery rate (12 months)", value: pct(k.recoveryRate12m), note: "Paid ÷ overdue of finished cases" },
+    { label: "Average ageing (open)", value: k.avgAgeingOpenDays === null ? "–" : `${k.avgAgeingOpenDays} d`, note: "Days past due, open cases" },
+    { label: "Escalation rate", value: pct(k.escalationRate), note: "Escalated ÷ open cases" },
+    { label: `SLA compliance (${k.windowDays} d)`, value: pct(k.slaCompliance), note: `${k.slaCasesDue} case(s) with a deadline due` },
+    {
+      label: `Median first contact (${k.windowDays} d)`,
+      value: k.medianFirstContactHours === null ? "–" : `${k.medianFirstContactHours.toFixed(1)} h`,
+      note: "Assignment to first contact",
+    },
+    {
+      label: `Audit coverage (${k.windowDays} d)`,
+      value: pct(k.auditCoverage.percent),
+      note: `${k.auditCoverage.audited} of ${k.auditCoverage.total} changes audited`,
+    },
+  ];
+}
 
 // Helper to compute radar chart data from real metrics
 function computeRadarData(data: ReturnType<typeof useAppData>["data"]) {
@@ -408,15 +433,20 @@ function getImportanceStyles(importance: string) {
 
 export default function HomePage() {
   const router = useRouter();
-  const { data, isLoading: isDataLoading, refresh } = useAppData();
-  // Legal escalation and allocation are enterprise actions (docs/PLAN.md
-  // section 6); DCA users do not see those buttons.
-  const { isAdmin } = useAuth();
+  const { data, isLoading: isDataLoading, caseChanged } = useAppData();
+  // Queue buttons follow the case workflow (docs/PLAN.md section 6): each
+  // shows only when the server will accept that action from this user.
+  const { user } = useAuth();
+  const actor: WorkflowActor | null = user
+    ? { id: user.id, role: user.role, agencyId: user.agencyId ?? null }
+    : null;
   const [userName, setUserName] = useState("");
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [selectedDCA, setSelectedDCA] = useState<{ id: number; name: string; rate: number; specialisation: string } | null>(null);
+  const [selectedDCA, setSelectedDCA] = useState<{ id: string; name: string; rate: number; specialisation: string } | null>(null);
+  const [allocationReason, setAllocationReason] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [busyCaseId, setBusyCaseId] = useState<string | null>(null);
   
   // New state for features
   const [searchQuery, setSearchQuery] = useState("");
@@ -442,18 +472,13 @@ export default function HomePage() {
       
       const transformedCustomers: Customer[] = sortedCases.map((c, index) => {
         // Compute time left based on SLA
-        let timeLeft = `${c.agingDays}d`;
-        if (c.slaStatus === "breached") {
+        // From the computed SLA: the next open deadline, if any.
+        let timeLeft = `${c.agingDays}d overdue`;
+        const hoursLeft = c.timeRemaining;
+        if (c.slaStatus === "breached" || (hoursLeft !== null && hoursLeft <= 0)) {
           timeLeft = "Breached";
-        } else if (c.slaStatus === "at-risk") {
-          const hoursLeft = c.timeRemaining || 0;
-          if (hoursLeft <= 0) timeLeft = "Breached";
-          else if (hoursLeft < 24) timeLeft = `${hoursLeft}h left`;
-          else timeLeft = `${Math.ceil(hoursLeft / 24)}d left`;
-        } else {
-          const hoursLeft = c.timeRemaining || 168;
-          if (hoursLeft < 24) timeLeft = `${hoursLeft}h left`;
-          else timeLeft = `${Math.ceil(hoursLeft / 24)}d left`;
+        } else if (hoursLeft !== null) {
+          timeLeft = hoursLeft < 24 ? `${hoursLeft}h left` : `${Math.ceil(hoursLeft / 24)}d left`;
         }
         
         // Determine status text
@@ -478,6 +503,7 @@ export default function HomePage() {
           daysOverdue: c.agingDays,
           allocatedTo: c.dcaAgency?.agencyName || null,
           createdAt: c.createdAt.split("T")[0],
+          raw: c,
         };
       });
       setCustomers(transformedCustomers);
@@ -489,7 +515,7 @@ export default function HomePage() {
     if (data?.activities && data.activities.length > 0) {
       const transformedActivities: ActivityItem[] = data.activities.slice(0, 10).map((a, index) => ({
         id: a.id,
-        caseId: index + 1,
+        caseId: a.entityType === "case" ? a.entityId : null,
         caseName: a.entityName || `Case ${index + 1}`,
         action: a.action,
         time: getRelativeTime(a.createdAt),
@@ -507,27 +533,6 @@ export default function HomePage() {
     }
   }, [data?.user]);
 
-  // Local state update helper (dashboard uses local state for customer actions)
-  // These changes are UI-only and don't persist - actual case changes should be done on Cases page
-  const saveToStorage = (key: string, updatedData: unknown) => {
-    // No-op: Dashboard is primarily for viewing, mutations go through Cases page
-    console.log(`Dashboard action: ${key}`, updatedData);
-  };
-
-  // Activity logging helper for dashboard actions
-  const addActivity = (caseId: number, caseName: string, action: string, status: ActivityItem["status"]) => {
-    const newActivity: ActivityItem = {
-      id: `act-${Date.now()}`,
-      caseId,
-      caseName: `DCA-2024-${3800 + caseId}`,
-      action,
-      time: "Just now",
-      timestamp: Date.now(),
-      status,
-    };
-    setActivities(prev => [newActivity, ...prev].slice(0, 10));
-  };
-
   // Filter customers based on search and date
   const filteredCustomers = useMemo(() => {
     let filtered = [...customers];
@@ -537,7 +542,7 @@ export default function HomePage() {
       const query = searchQuery.toLowerCase();
       filtered = filtered.filter(c => 
         c.name.toLowerCase().includes(query) ||
-        c.id.toString().includes(query) ||
+        c.caseId.toLowerCase().includes(query) ||
         c.status.toLowerCase().includes(query)
       );
     }
@@ -553,96 +558,90 @@ export default function HomePage() {
     return filtered;
   }, [customers, searchQuery, dateFilter]);
 
-  // Handle allocate - opens dialog
+  // What this user may do with a queue row (mirrors the server's checks).
+  const actionsFor = (customer: Customer) => {
+    const c = customer.raw;
+    const targets = actor ? allowedTransitions(c, actor).map((t) => t.to) : [];
+    return {
+      allocate: Boolean(actor && c.status === "unassigned" && canAllocate(c, actor)),
+      legal: targets.includes("legal_review"),
+      escalate: targets.includes("escalated"),
+      negotiate: targets.includes("negotiating"),
+    };
+  };
+
+  // Runs one case action, then shows the case the server returned.
+  const runCaseAction = async (
+    customer: Customer,
+    action: () => Promise<ApiResult<{ case: Case }>>,
+    done: string
+  ) => {
+    setBusyCaseId(customer.raw.id);
+    const result = await action();
+    setBusyCaseId(null);
+    if (!result.ok) {
+      toast.error(`${customer.caseId}: not changed`, { description: result.error });
+      return false;
+    }
+    caseChanged(result.data.case);
+    toast.success(`${customer.caseId}: ${done}`);
+    return true;
+  };
+
+  const changeStatus = (customer: Customer, status: CaseStatus, done: string) =>
+    runCaseAction(customer, () => caseApi.changeStatus(customer.raw.id, status), done);
+
+  // Allocate: pick an agency (an override of the engine, so a reason is required)
   const handleAllocate = (customer: Customer) => {
     setSelectedCustomer(customer);
     setSelectedDCA(null);
+    setAllocationReason("");
     setIsDialogOpen(true);
   };
 
-  // Handle confirm allocation
-  const handleConfirmAllocation = () => {
-    if (!selectedCustomer || !selectedDCA) {
-      toast.error("Please select a DCA partner");
+  const handleConfirmAllocation = async () => {
+    if (!selectedCustomer || !selectedDCA || !allocationReason.trim()) return;
+    const ok = await runCaseAction(
+      selectedCustomer,
+      () =>
+        caseApi.allocate(selectedCustomer.raw.id, {
+          mode: "override",
+          agencyId: selectedDCA.id,
+          reason: allocationReason.trim(),
+        }),
+      `allocated to ${selectedDCA.name}`
+    );
+    if (ok) {
+      setIsDialogOpen(false);
+      setSelectedCustomer(null);
+      setSelectedDCA(null);
+    }
+  };
+
+  // Best DCA: the allocation engine picks the agency.
+  const handleBestDCA = async (customer: Customer) => {
+    setBusyCaseId(customer.raw.id);
+    const result = await caseApi.allocate(customer.raw.id, { mode: "auto" });
+    setBusyCaseId(null);
+    if (!result.ok) {
+      toast.error(`${customer.caseId}: not allocated`, { description: result.error });
       return;
     }
-    
-    const updatedCustomers = customers.map(c => 
-      c.id === selectedCustomer.id 
-        ? { ...c, allocatedTo: selectedDCA.name, status: "Allocated" }
-        : c
-    );
-    
-    setCustomers(updatedCustomers);
-    saveToStorage("customers_data", updatedCustomers);
-    addActivity(selectedCustomer.id, selectedCustomer.name, `Allocated to ${selectedDCA.name}`, "success");
-    
-    toast.success(`${selectedCustomer.name} allocated to ${selectedDCA.name}`, {
-      description: `Recovery rate: ${selectedDCA.rate}%`,
-    });
-    
-    setIsDialogOpen(false);
-    setSelectedCustomer(null);
-    setSelectedDCA(null);
+    caseChanged(result.data.case);
+    if (result.data.allocated) {
+      toast.success(`${customer.caseId}: allocated by the engine`, {
+        description: result.data.case.dcaAgency?.agencyName,
+      });
+    } else {
+      toast.warning(`${customer.caseId}: no agency could take it`, {
+        description: result.data.reason ?? undefined,
+      });
+    }
   };
 
-  // Handle escalate to legal
-  const handleEscalateToLegal = (customer: Customer) => {
-    const updatedCustomers = customers.map(c => 
-      c.id === customer.id 
-        ? { ...c, status: "Legal Escalation", priority: "high" as const }
-        : c
-    );
-    
-    setCustomers(updatedCustomers);
-    saveToStorage("customers_data", updatedCustomers);
-    addActivity(customer.id, customer.name, "Escalated to Legal", "critical");
-    
-    toast.error(`${customer.name} escalated to legal`, {
-      description: `Amount: ${customer.amount} | Legal team notified`,
-    });
-  };
-
-  // Handle best DCA - auto-allocate to highest rate DCA
-  const handleBestDCA = (customer: Customer) => {
-    const bestDCA = dcas.reduce((prev, curr) => prev.rate > curr.rate ? prev : curr);
-    
-    const updatedCustomers = customers.map(c => 
-      c.id === customer.id 
-        ? { ...c, allocatedTo: bestDCA.name, status: "Fast Track" }
-        : c
-    );
-    
-    setCustomers(updatedCustomers);
-    saveToStorage("customers_data", updatedCustomers);
-    addActivity(customer.id, customer.name, `Auto-allocated to ${bestDCA.name} (Best DCA)`, "success");
-    
-    toast.success(`${customer.name} assigned to ${bestDCA.name}`, {
-      description: `Highest recovery rate: ${bestDCA.rate}% | Fast-track enabled`,
-    });
-  };
-
-  // Handle trigger negotiation
-  const handleTriggerNegotiation = (customer: Customer) => {
-    const updatedCustomers = customers.map(c => 
-      c.id === customer.id 
-        ? { ...c, status: "Negotiating" }
-        : c
-    );
-    
-    setCustomers(updatedCustomers);
-    saveToStorage("customers_data", updatedCustomers);
-    addActivity(customer.id, customer.name, "Negotiation initiated", "warning");
-    
-    toast.info(`Negotiation started for ${customer.name}`, {
-      description: `Amount: ${customer.amount} | Awaiting customer response`,
-    });
-  };
-
-  // Handle activity click - navigate to cases
+  // Open the case the log entry is about.
   const handleActivityClick = (activity: ActivityItem) => {
-    router.push(`/cases?id=${activity.caseId}`);
-    toast.info(`Navigating to case ${activity.caseName}`);
+    if (activity.caseId) router.push(`/cases/${activity.caseId}`);
   };
 
   // Handle KPI card click - open drill-down sheet
@@ -667,18 +666,19 @@ export default function HomePage() {
   // Compute KPI breakdowns from real data
   const kpiBreakdowns = useMemo(() => computeKpiBreakdowns(data), [data]);
   
-  // Get DCA agencies from backend or use fallback
-  const dcas = useMemo(() => {
-    if (data?.dcaAgencies && data.dcaAgencies.length > 0) {
-      return data.dcaAgencies.map((agency, idx) => ({
-        id: idx + 1,
-        name: agency.agencyName,
-        rate: data.dcaPerformance?.find(p => p.agency.id === agency.id)?.recoveryRate || 75,
-        specialisation: agency.specialization || "General",
-      }));
-    }
-    return dcasFallback;
-  }, [data?.dcaAgencies, data?.dcaPerformance]);
+  // Active agencies for manual allocation, with their recovery rate.
+  const dcas = useMemo(
+    () =>
+      (data?.dcaAgencies ?? [])
+        .filter((agency) => agency.status === "active")
+        .map((agency) => ({
+          id: agency.id,
+          name: agency.agencyName,
+          rate: data?.dcaPerformance?.find((p) => p.agency.id === agency.id)?.recoveryRate ?? 0,
+          specialisation: agency.specialization || "General",
+        })),
+    [data?.dcaAgencies, data?.dcaPerformance]
+  );
 
   return (
     <TooltipProvider>
@@ -771,6 +771,103 @@ export default function HomePage() {
               );
             })}
           </section>
+
+          {/* Section 8 KPIs: recovery, ageing, escalation, SLA, first contact, audit */}
+          {data?.kpis && (
+            <section className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                {kpiTiles(data.kpis).map((tile) => (
+                  <Card key={tile.label} className="border border-slate-200 bg-white">
+                    <CardContent className="p-4">
+                      <p className="text-xl font-extrabold tracking-tight text-foreground">{tile.value}</p>
+                      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{tile.label}</p>
+                      <p className="text-[9px] mt-1 font-semibold text-muted-foreground">{tile.note}</p>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                <Card className="lg:col-span-2 bg-white border-border shadow-sm">
+                  <CardHeader className="pb-2 border-b border-border/50">
+                    <CardTitle className="text-sm font-bold flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4 text-primary" />
+                      12-month trend
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-4">
+                    <div className="h-[220px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={data.kpis.trend} margin={{ top: 5, right: 10, left: -15, bottom: 0 }}>
+                          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
+                          <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                          <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} unit="%" />
+                          <ChartTooltip
+                            formatter={(value) => (typeof value === "number" ? `${value.toFixed(1)}%` : "–")}
+                          />
+                          <Legend wrapperStyle={{ fontSize: 11 }} />
+                          <Line type="monotone" dataKey="recoveryRate" name="Recovery rate" stroke="#2563eb" strokeWidth={2} connectNulls />
+                          <Line type="monotone" dataKey="slaCompliance" name="SLA compliance" stroke="#10b981" strokeWidth={2} connectNulls />
+                          <Line type="monotone" dataKey="escalationRate" name="Escalation rate" stroke="#f43f5e" strokeWidth={2} connectNulls />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-white border-border shadow-sm">
+                  <CardHeader className="pb-2 border-b border-border/50">
+                    <CardTitle className="text-sm font-bold flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-amber-500" />
+                      Ageing of open cases
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-4 space-y-3">
+                    {(() => {
+                      const most = Math.max(1, ...data.kpis.ageingBuckets.map((b) => b.cases));
+                      return data.kpis.ageingBuckets.map((bucket) => (
+                        <div key={bucket.label}>
+                          <div className="flex items-center justify-between text-xs mb-1">
+                            <span className="text-muted-foreground font-medium">{bucket.label}</span>
+                            <span className="font-bold">{bucket.cases}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
+                            <div className="h-full rounded-full bg-amber-500" style={{ width: `${(bucket.cases / most) * 100}%` }} />
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-white border-border shadow-sm">
+                  <CardHeader className="pb-2 border-b border-border/50">
+                    <CardTitle className="text-sm font-bold flex items-center gap-2">
+                      <DollarSign className="h-4 w-4 text-emerald-600" />
+                      Cost of collection (12 months)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-4 space-y-2">
+                    {data.kpis.costOfCollection.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No recoveries yet.</p>
+                    ) : (
+                      data.kpis.costOfCollection.map((row) => (
+                        <div key={row.agencyId} className="flex items-center justify-between text-xs">
+                          <div>
+                            <p className="font-bold text-foreground">{row.agencyName}</p>
+                            <p className="text-muted-foreground">
+                              {formatCurrency(row.commissionCost)} on {formatCurrency(row.totalRecovered)}
+                            </p>
+                          </div>
+                          <span className="font-bold">{pct(row.costPercent)}</span>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            </section>
+          )}
 
           {/* Allocation Table + Escalation Radar */}
           <section className="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -914,67 +1011,90 @@ export default function HomePage() {
                                 </Badge>
                               </td>
                               <td className="p-3 text-right">
+                                {(() => {
+                                  const can = actionsFor(customer);
+                                  const busy = busyCaseId === customer.raw.id;
+                                  const none = !can.allocate && !can.legal && !can.escalate && !can.negotiate;
+                                  return (
                                 <div className="flex items-center justify-end gap-1">
-                                  {customer.status === "Legal Escalation" || customer.status === "Allocated" || customer.status === "Fast Track" ? (
-                                    <span className="text-[10px] text-muted-foreground italic">Action taken</span>
-                                  ) : customer.priority === "high" ? (
-                                    isAdmin ? (
-                                    <>
-                                      <Button 
-                                        size="sm" 
-                                        variant="destructive" 
-                                        className="text-[10px] h-7 px-2 font-bold"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleEscalateToLegal(customer);
-                                        }}
-                                      >
-                                        <Gavel className="h-3 w-3 mr-1" />
-                                        Legal
-                                      </Button>
-                                      <Button 
-                                        size="sm" 
-                                        className="text-[10px] h-7 px-2 font-bold bg-amber-500 hover:bg-amber-600"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleBestDCA(customer);
-                                        }}
-                                      >
-                                        <Zap className="h-3 w-3 mr-1" />
-                                        Best DCA
-                                      </Button>
-                                    </>
-                                    ) : (
-                                      <span className="text-[10px] text-muted-foreground italic">—</span>
-                                    )
-                                  ) : customer.priority === "medium" ? (
-                                    <Button 
-                                      size="sm" 
-                                      className="text-[10px] h-7 px-2 font-bold bg-blue-500 hover:bg-blue-600"
+                                  {can.allocate && (
+                                    <Button
+                                      size="sm"
+                                      className="text-[10px] h-7 px-2 font-bold bg-amber-500 hover:bg-amber-600"
+                                      disabled={busy}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        handleTriggerNegotiation(customer);
+                                        void handleBestDCA(customer);
+                                      }}
+                                    >
+                                      <Zap className="h-3 w-3 mr-1" />
+                                      Best DCA
+                                    </Button>
+                                  )}
+                                  {can.allocate && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="text-[10px] h-7 px-2 font-bold"
+                                      disabled={busy}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleAllocate(customer);
+                                      }}
+                                    >
+                                      Allocate
+                                    </Button>
+                                  )}
+                                  {can.legal && (
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      className="text-[10px] h-7 px-2 font-bold"
+                                      disabled={busy}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void changeStatus(customer, "legal_review", "sent to legal review");
+                                      }}
+                                    >
+                                      <Gavel className="h-3 w-3 mr-1" />
+                                      Legal
+                                    </Button>
+                                  )}
+                                  {can.escalate && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="text-[10px] h-7 px-2 font-bold"
+                                      disabled={busy}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void changeStatus(customer, "escalated", "escalated");
+                                      }}
+                                    >
+                                      <ShieldAlert className="h-3 w-3 mr-1" />
+                                      Escalate
+                                    </Button>
+                                  )}
+                                  {can.negotiate && (
+                                    <Button
+                                      size="sm"
+                                      className="text-[10px] h-7 px-2 font-bold bg-blue-500 hover:bg-blue-600"
+                                      disabled={busy}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void changeStatus(customer, "negotiating", "moved to negotiating");
                                       }}
                                     >
                                       <MessageSquare className="h-3 w-3 mr-1" />
                                       Negotiate
                                     </Button>
-                                  ) : isAdmin ? (
-                                    <Button 
-                                      size="sm" 
-                                      variant="outline"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleAllocate(customer);
-                                      }}
-                                      className="text-[10px] h-7 px-2 font-bold"
-                                    >
-                                      Allocate
-                                    </Button>
-                                  ) : (
+                                  )}
+                                  {none && (
                                     <span className="text-[10px] text-muted-foreground italic">—</span>
                                   )}
                                 </div>
+                                  );
+                                })()}
                               </td>
                             </tr>
                           </TooltipTrigger>
@@ -986,12 +1106,9 @@ export default function HomePage() {
                                   ? "Immediate action required. SLA breached or imminent." 
                                   : customer.status === "High Risk"
                                   ? "Payment behavior deteriorating. Escalation recommended."
-                                  : customer.status === "Legal Escalation"
-                                  ? "Case escalated to legal team for action."
-                                  : customer.status === "Allocated" || customer.status === "Fast Track"
-                                  ? `Assigned to ${customer.allocatedTo}`
                                   : "Standard recovery workflow in progress."}
                               </p>
+                              <p className="text-xs">{customer.caseId} · {customer.raw.status.replace("_", " ")}</p>
                               <p className="text-xs">Days Overdue: {customer.daysOverdue}</p>
                             </div>
                           </TooltipContent>
@@ -1225,14 +1342,35 @@ export default function HomePage() {
                     </div>
                   </div>
 
+                  {dcas.length === 0 && (
+                    <p className="text-sm text-muted-foreground">No active agencies.</p>
+                  )}
+
+                  <div>
+                    <label htmlFor="allocation-override-reason" className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+                      Reason
+                    </label>
+                    <Input
+                      id="allocation-override-reason"
+                      value={allocationReason}
+                      onChange={(e) => setAllocationReason(e.target.value)}
+                      placeholder="Why this agency instead of the engine's choice"
+                      className="mt-2"
+                      maxLength={500}
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      A manual choice overrides the allocation engine and is recorded in the audit log.
+                    </p>
+                  </div>
+
                   <div className="flex gap-2 pt-2">
                     <Button variant="outline" className="flex-1" onClick={() => setIsDialogOpen(false)}>
                       Cancel
                     </Button>
                     <Button 
                       className="flex-1" 
-                      onClick={handleConfirmAllocation}
-                      disabled={!selectedDCA}
+                      onClick={() => void handleConfirmAllocation()}
+                      disabled={!selectedDCA || !allocationReason.trim() || busyCaseId !== null}
                     >
                       {selectedDCA ? `Allocate to ${selectedDCA.name}` : "Select a DCA"}
                     </Button>
