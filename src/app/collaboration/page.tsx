@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useMemo } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -83,7 +83,6 @@ export default function CollaborationPage() {
   // Backend data integration
   const { data, isLoading, error, refresh } = useAppData();
   
-  const [viewRole, setViewRole] = useState("Enterprise");
 
   // Get activities from backend or use default
   const activities = useMemo(() => {
@@ -166,24 +165,6 @@ export default function CollaborationPage() {
           eyebrow="Enterprise and agencies"
           title="Collaboration"
           description="One channel for updates between the enterprise and its agencies"
-          actions={
-            <div className="flex rounded-md bg-segment p-1" role="group" aria-label="View as">
-              {(["Enterprise", "DCA"] as const).map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => setViewRole(role)}
-                  aria-pressed={viewRole === role}
-                  className={cn(
-                    "min-h-9 rounded-sm px-3.5 text-[13px] transition-colors pointer-coarse:min-h-11",
-                    viewRole === role ? "bg-panel font-medium text-ink" : "text-muted-foreground hover:text-ink"
-                  )}
-                >
-                  {role === "DCA" ? "Agency view" : "Enterprise view"}
-                </button>
-              ))}
-            </div>
-          }
         />
 
         {loadFailed && (
