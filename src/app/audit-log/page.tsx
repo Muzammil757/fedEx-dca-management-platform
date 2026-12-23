@@ -3,17 +3,19 @@
 // Audit log viewer (admin only): every audit row of the enterprise, newest
 // first, with filters, paging and a CSV export of the filtered rows.
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, Download, ScrollText } from "lucide-react";
+import { ChevronDown, ChevronRight, Download } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { Badge } from "@/components/ui/badge";
+import { PageHeader, Panel } from "@/components/shared/page";
+import { WorkflowTag } from "@/components/shared/status";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { governanceApi, type AuditFilters, type AuditRow } from "@/lib/data/governance-api";
+import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
 const ANY = "any";
@@ -47,7 +49,8 @@ export default function AuditLogPage() {
   const [offset, setOffset] = useState(0);
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -56,9 +59,10 @@ export default function AuditLogPage() {
     const result = await governanceApi.auditLogs({ ...filters, limit: PAGE_SIZE, offset });
     setLoading(false);
     if (!result.ok) {
-      toast.error("The audit log could not be loaded", { description: result.error });
+      setLoadError(result.error);
       return;
     }
+    setLoadError(null);
     setRows(result.data.logs);
     setTotal(result.data.total);
   }, [filters, offset]);
@@ -104,26 +108,24 @@ export default function AuditLogPage() {
 
   return (
     <DashboardLayout requiredRole="enterprise_admin">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
-              <ScrollText className="h-6 w-6 text-primary" />
-              Audit Log
-            </h1>
-            <p className="text-sm text-muted-foreground">Every recorded change, sign-in and export, newest first.</p>
-          </div>
-          <Button variant="outline" className="gap-2" onClick={exportCsv} disabled={exporting || total === 0}>
-            <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export CSV"}
-          </Button>
-        </div>
+      <div className="flex flex-col gap-[22px]">
+        <PageHeader
+          eyebrow="Admin"
+          title="Audit log"
+          description="Every recorded change, sign-in and export, newest first."
+          actions={
+            <Button variant="outline" onClick={exportCsv} disabled={exporting || total === 0}>
+              <Download aria-hidden="true" /> {exporting ? "Exporting…" : "Export CSV"}
+            </Button>
+          }
+        />
 
-        <Card>
-          <CardContent className="grid gap-4 p-5 md:grid-cols-6">
+        <Panel>
+          <div className="grid gap-4 pt-5 sm:grid-cols-2 lg:grid-cols-6">
             <div className="space-y-1.5">
-              <Label>Action</Label>
+              <Label htmlFor="audit-action">Action</Label>
               <Select value={form.action} onValueChange={(v) => setForm({ ...form, action: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="audit-action" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ANY}>Any action</SelectItem>
                   {ACTIONS.map((a) => <SelectItem key={a} value={a}>{label(a)}</SelectItem>)}
@@ -131,18 +133,18 @@ export default function AuditLogPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Record type</Label>
+              <Label htmlFor="audit-type">Record type</Label>
               <Select value={form.entityType} onValueChange={(v) => setForm({ ...form, entityType: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="audit-type" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ANY}>Any type</SelectItem>
                   {ENTITY_TYPES.map((t) => <SelectItem key={t} value={t}>{label(t)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="entity-id">Record id</Label>
-              <Input id="entity-id" placeholder="e.g. a case id" value={form.entityId} onChange={(e) => setForm({ ...form, entityId: e.target.value })} />
+              <Input id="entity-id" placeholder="For example a case id" value={form.entityId} onChange={(e) => setForm({ ...form, entityId: e.target.value })} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="from">From</Label>
@@ -152,79 +154,103 @@ export default function AuditLogPage() {
               <Label htmlFor="to">To</Label>
               <Input id="to" type="date" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
             </div>
-            <div className="flex gap-2 md:col-span-6">
+            <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-6">
               <Button onClick={apply}>Apply filters</Button>
               <Button variant="ghost" onClick={reset}>Reset</Button>
-              <span className="ml-auto self-center text-sm text-muted-foreground">{total} row(s)</span>
+              <span className="ml-auto text-sm text-muted-foreground tabular-nums">{total} row(s)</span>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </Panel>
 
-        <Card>
-          <CardContent className="p-0">
-            <Table>
+        <Panel title="Entries" divided>
+          {loadError ? (
+            <div className="p-5">
+              <ErrorState message={`The audit log could not be loaded. ${loadError}`} onRetry={() => void load()} />
+            </div>
+          ) : loading && rows.length === 0 ? (
+            <LoadingState rows={6} rowClassName="h-11" className="p-5" label="Loading audit log" />
+          ) : rows.length === 0 ? (
+            <div className="p-5">
+              <EmptyState>No audit rows match these filters.</EmptyState>
+            </div>
+          ) : (
+            <Table className="min-w-[860px]" aria-busy={loading}>
               <TableHeader>
-                <TableRow>
-                  <TableHead className="w-8" />
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-12 pl-5"><span className="sr-only">Details</span></TableHead>
                   <TableHead>When</TableHead>
                   <TableHead>Who</TableHead>
                   <TableHead>Action</TableHead>
                   <TableHead>Record</TableHead>
-                  <TableHead>Description</TableHead>
+                  <TableHead className="pr-5">Description</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className={cn(loading && "opacity-60")}>
                 {rows.map((r) => (
                   <Fragment key={r.id}>
-                    <TableRow className="cursor-pointer" onClick={() => setOpen(open === r.id ? null : r.id)}>
-                      <TableCell>{open === r.id ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</TableCell>
-                      <TableCell className="whitespace-nowrap text-xs">{new Date(r.createdAt).toLocaleString()}</TableCell>
+                    <TableRow
+                      className="cursor-pointer"
+                      data-state={open === r.id ? "selected" : undefined}
+                      onClick={() => setOpen(open === r.id ? null : r.id)}
+                    >
+                      <TableCell className="pl-5">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-expanded={open === r.id}
+                          aria-label={open === r.id ? "Hide details" : "Show details"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpen(open === r.id ? null : r.id);
+                          }}
+                        >
+                          {open === r.id ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                        </Button>
+                      </TableCell>
+                      <TableCell className="text-xs whitespace-nowrap tabular-nums">{new Date(r.createdAt).toLocaleString()}</TableCell>
                       <TableCell className="text-xs">
                         <div>{r.userEmail ?? "—"}</div>
                         <div className="text-muted-foreground">{r.userRole ? label(r.userRole) : ""}</div>
                       </TableCell>
-                      <TableCell><Badge variant="outline">{label(r.action)}</Badge></TableCell>
+                      <TableCell><WorkflowTag>{label(r.action)}</WorkflowTag></TableCell>
                       <TableCell className="text-xs">
                         <div>{label(r.entityType)}</div>
                         <div className="text-muted-foreground">{r.entityName ?? ""}</div>
                       </TableCell>
-                      <TableCell className="max-w-md text-sm">{r.description}</TableCell>
+                      <TableCell className="max-w-md pr-5 text-sm whitespace-normal">{r.description}</TableCell>
                     </TableRow>
                     {open === r.id && (
-                      <TableRow>
+                      <TableRow className="hover:bg-transparent">
                         <TableCell />
-                        <TableCell colSpan={5} className="bg-secondary/40">
-                          <div className="grid gap-4 text-xs md:grid-cols-2">
-                            <div>
-                              <p className="mb-1 font-medium">Before</p>
-                              <pre className="whitespace-pre-wrap break-all">{r.oldValues ? JSON.stringify(r.oldValues, null, 2) : "—"}</pre>
+                        <TableCell colSpan={5} className="pr-5">
+                          <div className="grid gap-4 rounded-md bg-canvas p-4 text-xs md:grid-cols-2">
+                            <div className="min-w-0">
+                              <p className="eyebrow mb-1">Before</p>
+                              <pre className="font-mono break-all whitespace-pre-wrap">{r.oldValues ? JSON.stringify(r.oldValues, null, 2) : "—"}</pre>
                             </div>
-                            <div>
-                              <p className="mb-1 font-medium">After</p>
-                              <pre className="whitespace-pre-wrap break-all">{r.newValues ? JSON.stringify(r.newValues, null, 2) : "—"}</pre>
+                            <div className="min-w-0">
+                              <p className="eyebrow mb-1">After</p>
+                              <pre className="font-mono break-all whitespace-pre-wrap">{r.newValues ? JSON.stringify(r.newValues, null, 2) : "—"}</pre>
                             </div>
-                            {r.entityId && <p className="text-muted-foreground md:col-span-2">Record id: {r.entityId}</p>}
+                            {r.entityId && <p className="text-muted-foreground md:col-span-2">Record id: <span className="font-mono">{r.entityId}</span></p>}
                           </div>
                         </TableCell>
                       </TableRow>
                     )}
                   </Fragment>
                 ))}
-                {rows.length === 0 && !loading && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">No audit rows match these filters.</TableCell>
-                  </TableRow>
-                )}
               </TableBody>
             </Table>
-          </CardContent>
-        </Card>
+          )}
 
-        <div className="flex items-center justify-end gap-2">
-          <span className="text-sm text-muted-foreground">Page {page} of {pages}</span>
-          <Button variant="outline" size="sm" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</Button>
-          <Button variant="outline" size="sm" disabled={offset + PAGE_SIZE >= total || loading} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
-        </div>
+          {!loadError && rows.length > 0 && (
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-divider px-[18px] py-3 text-[13px] text-muted-foreground">
+              <span className="mr-auto tabular-nums sm:mr-0">Page {page} of {pages}</span>
+              <Button variant="outline" size="sm" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</Button>
+              <Button variant="outline" size="sm" disabled={offset + PAGE_SIZE >= total || loading} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
+            </div>
+          )}
+        </Panel>
       </div>
     </DashboardLayout>
   );
