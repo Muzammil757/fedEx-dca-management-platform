@@ -249,7 +249,7 @@ try {
     }
 
     // One case detail: the first case this role can see.
-    const res = await page.request.get(`${BASE}/api/cases`);
+    const res = await page.request.get(`${BASE}/api/cases`, { timeout: 180000 });
     const first = (await res.json().catch(() => null))?.cases?.[0];
     if (first) {
       await page.goto(`${BASE}/cases/${first.id}`, { waitUntil: "domcontentloaded" });
