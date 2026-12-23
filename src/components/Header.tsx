@@ -5,6 +5,7 @@ import { Search, ChevronDown, LogOut, Shield, Building2 } from "lucide-react";
 import { NotificationBell } from "@/components/NotificationBell";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/auth/auth-context";
+import { ROLE_LABELS } from "@/lib/auth/login-roles";
 
 export function Header() {
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -48,7 +49,7 @@ export function Header() {
               </div>
               <div className="flex flex-col items-start">
                 <span className="text-sm font-semibold text-foreground">{user?.name || "User"}</span>
-                <span className="text-[10px] text-muted-foreground capitalize">{user?.role || "Guest"}</span>
+                <span className="text-[10px] text-muted-foreground">{user ? ROLE_LABELS[user.role] : "Guest"}</span>
               </div>
               <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${showUserMenu ? "rotate-180" : ""}`} />
             </button>
@@ -69,7 +70,7 @@ export function Header() {
                     <span className={`inline-flex items-center mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium ${
                       isAdmin ? "bg-primary/10 text-primary" : "bg-blue-500/10 text-blue-600"
                     }`}>
-                      {isAdmin ? "Administrator" : user?.role === "dca_manager" ? "DCA Manager" : "DCA Agent"}
+                      {user ? ROLE_LABELS[user.role] : "Guest"}
                     </span>
                   </div>
                   
