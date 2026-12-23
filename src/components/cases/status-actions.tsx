@@ -3,7 +3,7 @@
 // Status changes for one case. Options come only from allowedTransitions()
 // (src/lib/workflow/case-workflow.ts), the same table the server enforces;
 // steps that need a reason open a dialog, and server errors are shown.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,13 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth/auth-context";
 import { caseApi } from "@/lib/data/case-api";
@@ -134,14 +127,17 @@ export function StatusActionButtons({
   c,
   onChanged,
   size = "sm",
+  extra,
 }: {
   c: StatusCase;
   onChanged: (updated: Case) => void | Promise<void>;
   size?: "sm" | "default";
+  // More buttons in the same row (e.g. Allocate on the case page).
+  extra?: ReactNode;
 }) {
   const transitions = useAllowedTransitions(c);
   const { start, dialog, busy } = useStatusChange(onChanged);
-  if (transitions.length === 0) return dialog;
+  if (transitions.length === 0 && !extra) return dialog;
   // One primary button: the first forward step. Risky steps are danger-outline.
   const primary = transitions.find((t) => !DESTRUCTIVE.includes(t.to) && t.to !== "closed")?.to;
   return (
@@ -159,61 +155,10 @@ export function StatusActionButtons({
             {TRANSITION_LABELS[t.to]}
           </Button>
         ))}
+        {extra}
       </div>
       {dialog}
     </>
   );
 }
 
-// Compact status control for table rows: the current status plus the
-// allowed next ones; a plain badge-like label when there are none.
-export function StatusSelect({
-  c,
-  onChanged,
-}: {
-  c: StatusCase;
-  onChanged: (updated: Case) => void | Promise<void>;
-}) {
-  const transitions = useAllowedTransitions(c);
-  const { start, dialog, busy } = useStatusChange(onChanged);
-  const meta = STATUS_META[c.status];
-
-  if (transitions.length === 0) {
-    return (
-      <span className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${meta.className}`}>
-        {meta.label}
-      </span>
-    );
-  }
-  return (
-    <>
-      <Select
-        value={c.status}
-        disabled={busy}
-        onValueChange={(value) => {
-          const t = transitions.find((x) => x.to === value);
-          if (t) start(c, t);
-        }}
-      >
-        <SelectTrigger
-          size="sm"
-          aria-label={`Status of ${c.caseNumber}: ${meta.label}. Change status`}
-          className={`h-8 min-w-[132px] gap-1.5 rounded-sm px-2 text-xs font-medium data-[size=sm]:h-8 ${meta.className}`}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={c.status} disabled>
-            <span className="text-[13px]">{meta.label} (current)</span>
-          </SelectItem>
-          {transitions.map((t) => (
-            <SelectItem key={t.to} value={t.to}>
-              <span className={`text-[13px] ${DESTRUCTIVE.includes(t.to) ? "text-danger-fg" : ""}`}>{TRANSITION_LABELS[t.to]}</span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {dialog}
-    </>
-  );
-}

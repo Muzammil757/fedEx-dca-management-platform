@@ -23,10 +23,10 @@ import {
   probabilityTone,
 } from "@/components/cases/engine-panels";
 import { ImportCasesDialog } from "@/components/cases/import-dialog";
-import { StatusActionButtons, StatusSelect } from "@/components/cases/status-actions";
+import { StatusActionButtons } from "@/components/cases/status-actions";
 import { MoreMenu } from "@/components/shared/more-menu";
 import { CaseId, PageHeader, Panel } from "@/components/shared/page";
-import { SlaStatus, Tag } from "@/components/shared/status";
+import { SlaStatus, Tag, WorkflowTag } from "@/components/shared/status";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -90,7 +90,7 @@ type CaseItem = {
 type SortKey = "overdueAmount" | "agingDays" | "priority" | "probability";
 type SortDirection = "asc" | "desc";
 
-const ITEMS_PER_PAGE = 5;
+const ITEMS_PER_PAGE = 10;
 const ARCHIVE_PAGE_SIZE = 10;
 // The active list opens with the engine's priority score, highest first.
 const DEFAULT_SORT: { key: SortKey; direction: SortDirection } = { key: "priority", direction: "desc" };
@@ -368,7 +368,7 @@ export default function CasesPage() {
   const tableLoading = isLoading && !data;
   const loadFailed = !data && !isLoading && Boolean(dataError);
   const openCount = cases.length;
-  const colCount = isAdmin ? 9 : 8;
+  const colCount = isAdmin ? 8 : 7;
 
   const sortHead = (k: SortKey, children: React.ReactNode, align: "left" | "right" = "left") => (
     <th scope="col" aria-sort={ariaSort(k)} className={cn("px-2 py-3 font-medium", align === "right" && "text-right")}>
@@ -528,9 +528,9 @@ export default function CasesPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-start gap-[18px]">
+        <div className="flex flex-wrap gap-[18px]">
           {/* Case table */}
-          <section aria-label="Open cases" className="min-w-0 flex-[999_1_760px] rounded-lg border border-border bg-panel">
+          <section aria-label="Open cases" className="flex min-w-0 flex-[999_1_640px] flex-col rounded-lg border border-border bg-panel">
             {loadFailed ? (
               <div className="p-5">
                 <ErrorState message={`Cases could not be loaded. ${dataError}`} onRetry={() => void refresh()} />
@@ -553,19 +553,18 @@ export default function CasesPage() {
                 checkedIds={checkedIds}
                 onToggle={toggleChecked}
               />
-              <div className="overflow-x-auto max-sm:hidden">
-                <table className="w-full min-w-[880px] border-collapse text-sm">
+              <div className="flex-1 max-sm:hidden">
+                <table className="w-full border-collapse text-sm">
                   <thead>
-                    <tr className="eyebrow text-left tracking-[0.04em]">
+                    <tr className="eyebrow text-left tracking-[0.04em] whitespace-nowrap">
                       {isAdmin && (
                         <th scope="col" className="w-7 py-3 pr-2 pl-[18px]">
                           <Checkbox checked={pageChecked} onCheckedChange={togglePage} aria-label="Select the cases on this page" />
                         </th>
                       )}
                       <th scope="col" className={cn("py-3 pr-2 font-medium", isAdmin ? "pl-2" : "pl-[18px]")}>Case</th>
-                      <th scope="col" className="px-2 py-3 font-medium">Customer</th>
+                      <th scope="col" className="w-full px-2 py-3 font-medium">Customer</th>
                       {sortHead("overdueAmount", "Overdue", "right")}
-                      {sortHead("agingDays", "Age", "right")}
                       {sortHead("probability", "Recovery")}
                       {sortHead("priority", "Priority")}
                       <th scope="col" className="px-2 py-3 font-medium">SLA</th>
@@ -603,7 +602,7 @@ export default function CasesPage() {
                           key={caseItem.raw.id}
                           aria-selected={isSelected}
                           className={cn(
-                            "cursor-pointer border-t border-divider transition-colors hover:bg-selected/70",
+                            "cursor-pointer border-t border-divider whitespace-nowrap transition-colors hover:bg-selected/70",
                             isSelected && "bg-selected"
                           )}
                           onClick={() => setSelectedCaseId(caseItem.raw.id)}
@@ -617,24 +616,26 @@ export default function CasesPage() {
                               />
                             </td>
                           )}
-                          <td className={cn("py-3 pr-2 whitespace-nowrap", isAdmin ? "pl-2" : "pl-[18px]")}>
+                          <td className={cn("py-3 pr-2", isAdmin ? "pl-2" : "pl-[18px]")}>
                             <Link href={`/cases/${caseItem.raw.id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
                               <CaseId>{caseItem.id}</CaseId>
                             </Link>
-                            {caseItem.raw.reviewFlaggedAt && (
-                              <span className="ml-2" title={caseItem.raw.reviewReason ?? "On the review list"}>
-                                <Tag tone="warning">Review</Tag>
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              {caseItem.agingDays} d overdue
+                              {caseItem.raw.reviewFlaggedAt && (
+                                <span title={caseItem.raw.reviewReason ?? "On the review list"}>
+                                  <Tag tone="warning">Review</Tag>
+                                </span>
+                              )}
+                            </div>
                           </td>
-                          <td className="px-2 py-3 whitespace-nowrap">
-                            {caseItem.customer}
-                            <div className="text-xs text-muted-foreground">{caseItem.dca}</div>
+                          <td className="max-w-0 px-2 py-3">
+                            <div className="truncate" title={caseItem.customer}>{caseItem.customer}</div>
+                            <div className="truncate text-xs text-muted-foreground" title={caseItem.dca}>{caseItem.dca}</div>
                           </td>
-                          <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums" title={formatMoney(caseItem.overdueAmount)}>
+                          <td className="px-2 py-3 text-right tabular-nums" title={formatMoney(caseItem.overdueAmount)}>
                             {formatInr(caseItem.overdueAmount)}
                           </td>
-                          <td className="px-2 py-3 text-right whitespace-nowrap tabular-nums">{caseItem.agingDays} d</td>
                           <td className="px-2 py-3">
                             <ProbabilityMeter value={caseItem.raw.recoveryProbability} />
                           </td>
@@ -644,8 +645,8 @@ export default function CasesPage() {
                           <td className="px-2 py-3">
                             <SlaStatus status={caseItem.slaStatus} />
                           </td>
-                          <td className="py-3 pr-[18px] pl-2" onClick={(e) => e.stopPropagation()}>
-                            <StatusSelect c={caseItem.raw} onChanged={onCaseChanged} />
+                          <td className="py-3 pr-[18px] pl-2">
+                            <WorkflowTag>{STATUS_META[caseItem.raw.status]?.label ?? caseItem.raw.status}</WorkflowTag>
                           </td>
                         </tr>
                       );
@@ -680,7 +681,8 @@ export default function CasesPage() {
           </section>
 
           {/* Selected case */}
-          <aside aria-label="Selected case" className="min-w-0 flex-[1_1_300px] rounded-lg border border-border bg-panel p-5 max-sm:hidden">
+          <aside aria-label="Selected case" className="min-w-0 flex-[1_1_280px] max-sm:hidden lg:max-w-[340px]">
+            <div className="sticky top-[86px] rounded-lg border border-border bg-panel p-5">
             {tableLoading ? (
               <LoadingState rows={4} rowClassName="h-12" label="Loading the selected case" />
             ) : loadFailed ? (
@@ -695,6 +697,7 @@ export default function CasesPage() {
                 onChanged={onCaseChanged}
               />
             )}
+            </div>
           </aside>
         </div>
 

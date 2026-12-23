@@ -6,6 +6,8 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Download } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { formatDateTime } from "@/components/cases/case-display";
+import { DateField } from "@/components/shared/date-field";
 import { PageHeader, Panel } from "@/components/shared/page";
 import { WorkflowTag } from "@/components/shared/status";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
@@ -148,11 +150,11 @@ export default function AuditLogPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="from">From</Label>
-              <Input id="from" type="date" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} />
+              <DateField id="from" value={form.from} onChange={(v) => setForm({ ...form, from: v })} className="h-[42px] w-full" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="to">To</Label>
-              <Input id="to" type="date" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
+              <DateField id="to" value={form.to} onChange={(v) => setForm({ ...form, to: v })} className="h-[42px] w-full" />
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-6">
               <Button onClick={apply}>Apply filters</Button>
@@ -186,7 +188,7 @@ export default function AuditLogPage() {
                   >
                     <span className="flex items-center justify-between gap-2">
                       <WorkflowTag>{label(r.action)}</WorkflowTag>
-                      <span className="text-xs text-muted-foreground tabular-nums">{new Date(r.createdAt).toLocaleString()}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(r.createdAt)}</span>
                     </span>
                     <span className="mt-1.5 block truncate text-sm">{r.userEmail ?? "—"}</span>
                     <span className="block truncate text-xs text-muted-foreground">
@@ -244,7 +246,7 @@ export default function AuditLogPage() {
                           {open === r.id ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
                         </Button>
                       </TableCell>
-                      <TableCell className="text-xs whitespace-nowrap tabular-nums">{new Date(r.createdAt).toLocaleString()}</TableCell>
+                      <TableCell className="text-xs whitespace-nowrap tabular-nums">{formatDateTime(r.createdAt)}</TableCell>
                       <TableCell className="text-xs">
                         <div>{r.userEmail ?? "—"}</div>
                         <div className="text-muted-foreground">{r.userRole ? label(r.userRole) : ""}</div>
@@ -254,13 +256,16 @@ export default function AuditLogPage() {
                         <div>{label(r.entityType)}</div>
                         <div className="text-muted-foreground">{r.entityName ?? ""}</div>
                       </TableCell>
-                      <TableCell className="max-w-md pr-5 text-sm whitespace-normal">{r.description}</TableCell>
+                      <TableCell className="w-full max-w-0 pr-5 text-sm">
+                        <div className="truncate" title={r.description ?? undefined}>{r.description}</div>
+                      </TableCell>
                     </TableRow>
                     {open === r.id && (
                       <TableRow className="hover:bg-transparent">
                         <TableCell />
-                        <TableCell colSpan={5} className="pr-5">
+                        <TableCell colSpan={5} className="pr-5 whitespace-normal" data-wrap>
                           <div className="grid gap-4 rounded-md bg-canvas p-4 text-xs md:grid-cols-2">
+                            <p className="text-sm md:col-span-2">{r.description}</p>
                             <div className="min-w-0">
                               <p className="eyebrow mb-1">Before</p>
                               <pre className="font-mono break-all whitespace-pre-wrap">{r.oldValues ? JSON.stringify(r.oldValues, null, 2) : "—"}</pre>

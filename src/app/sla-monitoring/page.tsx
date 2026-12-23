@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { formatDateTime } from "@/components/cases/case-display";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -755,7 +756,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                       )}
                       <div className="min-w-0 flex-1">
                         <p className={cn("text-sm", !alert.isRead && "font-medium")}>{alert.message}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{new Date(alert.timestamp).toLocaleString()}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{formatDateTime(alert.timestamp)}</p>
                       </div>
                       {!alert.isRead && (
                         <Button variant="ghost" size="icon" onClick={() => handleMarkAlertRead(alert.id)} aria-label="Mark as read">
@@ -988,10 +989,10 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                   </li>
                 ))}
               </ul>
-              <div className="overflow-x-auto max-sm:hidden">
-                <table className="w-full min-w-[960px] text-sm">
+              <div className="relative max-sm:hidden">
+                <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-divider">
+                    <tr className="border-b border-divider whitespace-nowrap">
                       <th className="w-10 py-2.5 pr-1 pl-5 text-left">
                         <Checkbox checked={selectAll} onCheckedChange={handleSelectAll} aria-label="Select all on this page" />
                       </th>
@@ -1010,7 +1011,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                       <tr
                         key={caseItem.id}
                         className={cn(
-                          "transition-colors hover:bg-accent/60",
+                          "whitespace-nowrap transition-colors hover:bg-accent/60",
                           caseItem.isPaused && "text-muted-foreground",
                           selectedCases.includes(caseItem.id) && "bg-selected"
                         )}
@@ -1023,9 +1024,10 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                           />
                         </td>
                         <td className="px-3 py-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
+                              data-case-row="true"
                               className="min-h-8 hover:underline"
                               onClick={() => {
                                 setSelectedCase(caseItem);
@@ -1038,9 +1040,9 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                             {caseItem.isEscalated && <Tag tone="danger">Escalated</Tag>}
                           </div>
                         </td>
-                        <td className="px-3 py-3">
-                          <p className="font-medium text-ink">{caseItem.debtorName}</p>
-                          <p className="text-xs text-muted-foreground">{caseItem.dcaName}</p>
+                        <td className="w-full max-w-0 px-3 py-3">
+                          <p className="truncate font-medium text-ink" title={caseItem.debtorName}>{caseItem.debtorName}</p>
+                          <p className="truncate text-xs text-muted-foreground" title={caseItem.dcaName}>{caseItem.dcaName}</p>
                         </td>
                         <td className="px-3 py-3 tabular-nums" title={formatInrExact(caseItem.amount)}>
                           {formatInr(caseItem.amount)}
@@ -1052,7 +1054,9 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                         <td className={cn("px-3 py-3 whitespace-nowrap tabular-nums", timeTone(caseItem.timeRemaining))}>
                           {formatTimeRemaining(caseItem.timeRemaining)}
                         </td>
-                        <td className="px-3 py-3">{caseItem.assignedTo}</td>
+                        <td className="max-w-[160px] px-3 py-3">
+                          <div className="truncate" title={caseItem.assignedTo}>{caseItem.assignedTo}</div>
+                        </td>
                         <td className="py-3 pr-5 pl-3">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -1468,7 +1472,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                       <p className="text-sm font-medium">{activity.action}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {activity.caseId !== "system" && `Case ${activity.caseId} · `}
-                        {activity.user} · {new Date(activity.timestamp).toLocaleString()}
+                        {activity.user} · {formatDateTime(activity.timestamp)}
                       </p>
                     </li>
                   ))}

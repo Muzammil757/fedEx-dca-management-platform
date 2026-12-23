@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { formatDateTime } from "@/components/cases/case-display";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -842,10 +843,10 @@ export default function DCAPerformancePage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-[22px] lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-[22px] lg:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
               {/* Agency performance matrix */}
               <Panel
-                className="lg:col-span-2"
+                className="flex flex-col"
                 title="Agency performance matrix"
                 description="Last 30 days"
                 action={stats.criticalCount > 0 ? <Tag tone="danger">{stats.criticalCount} critical</Tag> : undefined}
@@ -867,7 +868,7 @@ export default function DCAPerformancePage() {
                   </div>
                 ) : viewMode === "table" && !isPhone ? (
                   <>
-                    <Table className="min-w-[760px]">
+                    <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
                           <TableHead className="w-10 pl-5">
@@ -899,22 +900,26 @@ export default function DCAPerformancePage() {
                                   aria-label={`Select ${dca.name}`}
                                 />
                               </TableCell>
-                              <TableCell className={pad}>
+                              <TableCell className={cn("w-full max-w-0", pad)}>
                                 <button
                                   type="button"
-                                  className="flex min-h-9 items-center gap-3 text-left"
+                                  data-agency-row="true"
+                                  className="flex min-h-9 w-full items-center gap-3 text-left"
                                   onClick={() => handleViewDetails(dca)}
                                 >
                                   {!compactMode && <AgencyMark name={dca.name} />}
-                                  <span className="min-w-0">
-                                    <span className="flex flex-wrap items-center gap-1.5">
-                                      <StatusDot tone={health.tone}>
-                                        <span className="font-medium text-ink hover:underline">{dca.name}</span>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <StatusDot tone={health.tone} className="min-w-0">
+                                        <span className="truncate font-medium text-ink hover:underline" title={dca.name}>{dca.name}</span>
                                       </StatusDot>
                                       {statusTags(dca)}
                                     </span>
                                     {!compactMode && (
-                                      <span className="block text-xs text-muted-foreground">
+                                      <span
+                                        className="block truncate text-xs text-muted-foreground"
+                                        title={`${health.label} · ${dca.activeCases} active · ${formatInr(dca.totalRecovered)} recovered`}
+                                      >
                                         {health.label} · {dca.activeCases} active · {formatInr(dca.totalRecovered)} recovered
                                       </span>
                                     )}
@@ -1081,7 +1086,7 @@ export default function DCAPerformancePage() {
               </Panel>
 
               {/* Side column */}
-              <div className="flex min-w-0 flex-col gap-[22px]">
+              <div className="flex min-w-0 flex-col gap-[22px] [&>section:last-child]:flex-1">
                 <Panel title="Top performers" description="By recovery rate">
                   {byRecovery.length === 0 ? (
                     <EmptyState>No agencies yet.</EmptyState>
@@ -1593,7 +1598,7 @@ export default function DCAPerformancePage() {
                     <li key={activity.id} className="py-3">
                       <p className="text-sm font-medium">{activity.action}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {activity.dcaName} · {activity.user} · {new Date(activity.timestamp).toLocaleString()}
+                        {activity.dcaName} · {activity.user} · {formatDateTime(activity.timestamp)}
                       </p>
                     </li>
                   ))}

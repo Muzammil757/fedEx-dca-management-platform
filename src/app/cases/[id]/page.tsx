@@ -222,12 +222,18 @@ export default function CaseDetailPage() {
           {/* Actions the role may take */}
           <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
             <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-2.5">
-              <StatusActionButtons c={detail} onChanged={onChanged} size="default" />
-              {canAllocate(detail, actor) && (
-                <Button variant="outline" className="max-sm:w-full sm:self-start" onClick={() => setAllocating(true)}>
-                  {detail.status === "unassigned" ? "Allocate" : "Re-allocate"}
-                </Button>
-              )}
+              <StatusActionButtons
+                c={detail}
+                onChanged={onChanged}
+                size="default"
+                extra={
+                  canAllocate(detail, actor) && (
+                    <Button variant="outline" onClick={() => setAllocating(true)}>
+                      {detail.status === "unassigned" ? "Allocate" : "Re-allocate"}
+                    </Button>
+                  )
+                }
+              />
               <NoActionsHint detail={detail} actor={actor} />
             </div>
             <div className="min-w-0 flex-[1_1_260px]">
@@ -240,7 +246,7 @@ export default function CaseDetailPage() {
           <AllocationDialog c={detail} open={allocating} onOpenChange={setAllocating} onDone={onChanged} />
         )}
 
-        <div className="flex flex-wrap items-start gap-[18px]">
+        <div className="flex flex-wrap gap-[18px]">
           <section className="min-w-0 flex-[3_1_520px] rounded-lg border border-border bg-panel">
             <Tabs defaultValue="timeline" className="gap-0">
               <TabsList variant="underline" aria-label="Case activity" className="px-5">
@@ -266,7 +272,7 @@ export default function CaseDetailPage() {
             </Tabs>
           </section>
 
-          <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-[18px]">
+          <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-[18px] [&>section:last-child]:flex-1">
             <ProbabilityCard caseId={detail.id} version={version} />
             {actor.role === "enterprise_admin" && <WhyThisDcaPanel caseId={detail.id} version={version} />}
           </div>
