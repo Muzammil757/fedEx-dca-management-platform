@@ -4,6 +4,12 @@ All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+- Collaboration: the "Post update" box and "Upload document" button (neither did anything), and the shared-documents list, which was generated from case numbers with random file sizes.
+- Agencies: the agency selector on the recovery funnel, which did not filter it.
+
 ## [0.7.0] - 2026-12-23
 
 Phases 5 and 6, one release: SLA policies and a daily SLA and automation job, in-app notifications, dashboards and scorecards from real scoped queries, a leakage-free prediction accuracy panel, and an admin audit log viewer (PLAN sections 2, 6, 7 and 8).

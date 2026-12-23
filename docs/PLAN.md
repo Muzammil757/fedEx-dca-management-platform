@@ -445,6 +445,7 @@ Design decisions (v0.8.0, 23 Dec 2026):
 - Nav labels in sentence case, as in the screens; "DCA Performance" is labelled "Agencies". Routes are unchanged.
 - The header search field is removed until a real search exists. No search is added in this phase.
 - "Forgot password?" is a text button that shows "Ask your enterprise admin to reset your password." There is no reset flow.
+- Controls with nothing behind them are removed, not restyled: on Collaboration the "Post update" box, "Upload document" and the generated shared-documents list (file names made from case numbers, random sizes); on Agencies the recovery-funnel agency selector, which filtered nothing. Nothing replaces them in this phase.
 
 No styling changes before Phase 7; until then the current visual style stays.
 
