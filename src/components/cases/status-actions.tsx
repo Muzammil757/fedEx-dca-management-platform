@@ -3,7 +3,7 @@
 // Status changes for one case. Options come only from allowedTransitions()
 // (src/lib/workflow/case-workflow.ts), the same table the server enforces;
 // steps that need a reason open a dialog, and server errors are shown.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -127,14 +127,17 @@ export function StatusActionButtons({
   c,
   onChanged,
   size = "sm",
+  extra,
 }: {
   c: StatusCase;
   onChanged: (updated: Case) => void | Promise<void>;
   size?: "sm" | "default";
+  // More buttons in the same row (e.g. Allocate on the case page).
+  extra?: ReactNode;
 }) {
   const transitions = useAllowedTransitions(c);
   const { start, dialog, busy } = useStatusChange(onChanged);
-  if (transitions.length === 0) return dialog;
+  if (transitions.length === 0 && !extra) return dialog;
   // One primary button: the first forward step. Risky steps are danger-outline.
   const primary = transitions.find((t) => !DESTRUCTIVE.includes(t.to) && t.to !== "closed")?.to;
   return (
@@ -152,6 +155,7 @@ export function StatusActionButtons({
             {TRANSITION_LABELS[t.to]}
           </Button>
         ))}
+        {extra}
       </div>
       {dialog}
     </>
