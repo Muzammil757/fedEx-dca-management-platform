@@ -722,8 +722,29 @@ export default function HomePage() {
                   </EmptyState>
                 </div>
               ) : (
-                <div className="relative overflow-x-auto">
-                  <table className="w-full min-w-[860px] border-collapse text-sm max-sm:[&_td]:whitespace-nowrap">
+                <>
+                <ul className="divide-y divide-divider border-t border-divider sm:hidden">
+                  {filteredCustomers.map((customer) => (
+                    <li key={customer.id}>
+                      <Link
+                        href={`/cases/${customer.raw.id}`}
+                        className="flex flex-col gap-1 px-4 py-3 hover:bg-selected/70 active:bg-selected/70"
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <CaseId>{customer.caseId}</CaseId>
+                          <PriorityPill priority={customer.raw.priority} score={customer.raw.priorityScore} />
+                        </span>
+                        <span className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="min-w-0 truncate font-medium">{customer.name}</span>
+                          <span className="shrink-0 tabular-nums">{customer.amount}</span>
+                        </span>
+                        <span className="truncate text-xs text-muted-foreground">{customer.allocatedTo ?? "Unassigned"}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <div className="relative overflow-x-auto max-sm:hidden">
+                  <table className="w-full min-w-[860px] border-collapse text-sm">
                     <thead>
                       <tr className="eyebrow text-left">
                         <th scope="col" className="px-5 py-2.5 font-medium">Case</th>
@@ -817,6 +838,7 @@ export default function HomePage() {
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </Panel>
 

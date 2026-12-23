@@ -498,6 +498,7 @@ export default function CasesPage() {
           )}
           <Button
             variant="ghost"
+            className="max-sm:col-span-2 max-sm:justify-self-end"
             onClick={() => {
               setSearchQuery("");
               setPriorityFilter("all");
