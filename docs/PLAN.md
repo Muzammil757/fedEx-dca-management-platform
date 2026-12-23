@@ -427,17 +427,17 @@ Also in this release:
 
 Branch `feat/v0.8-interface`. No behaviour or API changes: `npm run smoke` must still pass.
 
-- [ ] Design tokens (colour, radius, type) in `globals.css` from `docs/design/DESIGN.md`; fonts through `next/font` (Source Serif 4, IBM Plex Sans, IBM Plex Mono for case numbers)
-- [ ] Existing shadcn/ui components restyled to the tokens; no new UI libraries
-- [ ] App shell (sidebar and header) as in the reference screens; role-based nav unchanged
-- [ ] Login page as the Login screen (split layout, "R" monogram, role tabs, mismatch alert); the 80-frame login animation and everything only it used removed
-- [ ] Every page restyled: Dashboard, Cases, Case detail, allocation dialog, Recovery Insights, SLA Monitoring, DCA Performance, Collaboration, Automation, Audit Log, notifications
-- [ ] Prototype styling removed: saturated blues, gradients, glows, emoji in UI text, decorative badges
-- [ ] Loading skeletons, empty states and error states with Retry on every list and chart
-- [ ] Mobile layout for the DCA portal (sidebar collapses, tables scroll, touch targets ≥ 44px); admin and manager pages do not overflow at phone width
-- [ ] Unused prototype components and the `framer-motion` and `next-themes` packages removed
-- [ ] Phone layout (360–430px) on every page for all three roles: no page-level horizontal scroll; KPI tiles in two columns; main lists (Cases, SLA cases, Agencies, Automation rules, Audit log, notifications) as stacked cards below 640px; secondary toolbar actions in a "More" menu; dialogs and sheets full width with stacked actions; the header bell and account menu stay pinned right and opening a menu, sheet or dialog shifts nothing; page titles and descriptions use the full width. Desktop (≥1024px) unchanged
-- [ ] `npm run mobile-check`: Playwright (devDependency, Chromium only) signs in as each role, opens every page it may see plus a case detail and the main dialogs at 390×844, fails on page-level horizontal overflow or when opening the account menu or the bell moves the header or changes the page width, and saves screenshots to the git-ignored `mobile-check/` folder
+- [x] Design tokens (colour, radius, type) in `globals.css` from `docs/design/DESIGN.md`; fonts through `next/font` (Source Serif 4, IBM Plex Sans, IBM Plex Mono for case numbers)
+- [x] Existing shadcn/ui components restyled to the tokens; no new UI libraries
+- [x] App shell (sidebar and header) as in the reference screens; role-based nav unchanged
+- [x] Login page as the Login screen (split layout, "R" monogram, role tabs, mismatch alert); the 80-frame login animation and everything only it used removed
+- [x] Every page restyled: Dashboard, Cases, Case detail, allocation dialog, Recovery Insights, SLA Monitoring, DCA Performance, Collaboration, Automation, Audit Log, notifications
+- [x] Prototype styling removed: saturated blues, gradients, glows, emoji in UI text, decorative badges
+- [x] Loading skeletons, empty states and error states with Retry on every list and chart
+- [x] Mobile layout for the DCA portal (sidebar collapses, tables scroll, touch targets ≥ 44px); admin and manager pages do not overflow at phone width
+- [x] Unused prototype components and the `framer-motion` and `next-themes` packages removed
+- [x] Phone layout (360–430px) on every page for all three roles: no page-level horizontal scroll; KPI tiles in two columns; main lists (Cases, the dashboard priority queue, SLA cases, Agencies, Automation rules, Audit log, notifications) as stacked cards below 640px; secondary toolbar actions in a "More" menu; dialogs and sheets full width with stacked actions; the header bell and account menu stay pinned right and opening a menu, sheet or dialog shifts nothing; page titles and descriptions use the full width. Desktop (≥1024px) unchanged
+- [x] `npm run mobile-check`: Playwright (devDependency, Chromium only) signs in as each role, opens every page it may see plus a case detail and the main dialogs at 390×844, fails on page-level horizontal overflow or when opening the account menu or the bell moves the header or changes the page width, and saves screenshots to the git-ignored `mobile-check/` folder
 
 Design decisions (v0.8.0, 23 Dec 2026):
 - Design direction **"Private Bank"**: deep green `#0F2A22` sidebar, cream `#F6F2E9` canvas, warm white `#FFFDF8` panels, gold `#B08A3E` accent used sparingly (gold text on light backgrounds uses `#7E5F22`), serif headings and figures, sans-serif UI text.
@@ -448,6 +448,7 @@ Design decisions (v0.8.0, 23 Dec 2026):
 - The header search field is removed until a real search exists. No search is added in this phase.
 - "Forgot password?" is a text button that shows "Ask your enterprise admin to reset your password." There is no reset flow.
 - Controls with nothing behind them are removed, not restyled: on Collaboration the "Post update" box, "Upload document", the generated shared-documents list (file names made from case numbers, random sizes) and the "Enterprise view / Agency view" switch, which only changed the label of the removed box; on Agencies the recovery-funnel agency selector, which filtered nothing. Nothing replaces them in this phase.
+- Released as `v0.8.0`.
 
 No styling changes before Phase 7; until then the current visual style stays.
 
