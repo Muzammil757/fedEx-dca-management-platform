@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { formatDateTime } from "@/components/cases/case-display";
 import { RuleBuilderDialog } from "@/components/automation/rule-builder";
 import { SlaPoliciesEditor } from "@/components/automation/sla-policies";
 import {
@@ -112,7 +113,7 @@ export default function AutomationPage() {
         />
 
         {lastRun && (
-          <Panel title="Last run" description={new Date(lastRun.ranAt).toLocaleString()}>
+          <Panel title="Last run" description={formatDateTime(lastRun.ranAt)}>
             <div className="space-y-1.5 text-sm">
               <p>
                 {lastRun.openCasesChecked} open case(s) checked. SLA: {lastRun.sla.warningsRaised} warning(s),{" "}
@@ -179,7 +180,7 @@ export default function AutomationPage() {
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {rule.lastRunAt
-                            ? `Last run ${new Date(rule.lastRunAt).toLocaleString()}: ${rule.lastRunSummary ? runLine(rule.lastRunSummary as RuleRun) : "no summary"}`
+                            ? `Last run ${formatDateTime(rule.lastRunAt)}: ${rule.lastRunSummary ? runLine(rule.lastRunSummary as RuleRun) : "no summary"}`
                             : "Not run yet"}
                         </p>
                       </div>

@@ -59,7 +59,7 @@ export function outstandingOf(c: { overdueAmount: string; paidAmount: string | n
   return Math.max(cents, 0) / 100;
 }
 
-export function formatDateTime(value: string | null | undefined): string {
+export function formatDateTime(value: string | Date | null | undefined): string {
   if (!value) return "—";
   return new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }
