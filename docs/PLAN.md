@@ -436,6 +436,8 @@ Branch `feat/v0.8-interface`. No behaviour or API changes: `npm run smoke` must 
 - [ ] Loading skeletons, empty states and error states with Retry on every list and chart
 - [ ] Mobile layout for the DCA portal (sidebar collapses, tables scroll, touch targets ≥ 44px); admin and manager pages do not overflow at phone width
 - [ ] Unused prototype components and the `framer-motion` and `next-themes` packages removed
+- [ ] Phone layout (360–430px) on every page for all three roles: no page-level horizontal scroll; KPI tiles in two columns; main lists (Cases, SLA cases, Agencies, Automation rules, Audit log, notifications) as stacked cards below 640px; secondary toolbar actions in a "More" menu; dialogs and sheets full width with stacked actions; the header bell and account menu stay pinned right and opening a menu, sheet or dialog shifts nothing; page titles and descriptions use the full width. Desktop (≥1024px) unchanged
+- [ ] `npm run mobile-check`: Playwright (devDependency, Chromium only) signs in as each role, opens every page it may see plus a case detail and the main dialogs at 390×844, fails on page-level horizontal overflow or when opening the account menu or the bell moves the header or changes the page width, and saves screenshots to the git-ignored `mobile-check/` folder
 
 Design decisions (v0.8.0, 23 Dec 2026):
 - Design direction **"Private Bank"**: deep green `#0F2A22` sidebar, cream `#F6F2E9` canvas, warm white `#FFFDF8` panels, gold `#B08A3E` accent used sparingly (gold text on light backgrounds uses `#7E5F22`), serif headings and figures, sans-serif UI text.
