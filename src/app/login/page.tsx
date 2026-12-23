@@ -5,16 +5,16 @@ import { useState } from "react";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { Logo } from "@/components/shared/logo";
 import { useAuth } from "@/lib/auth/auth-context";
-import type { LoginRole } from "@/lib/auth/login-roles";
+import { LOGIN_TAB_LABELS, type LoginRole } from "@/lib/auth/login-roles";
 import { cn } from "@/lib/utils";
 import demoAccounts from "@/lib/db/demo-accounts.json";
 
 // Role tabs. Each fills in a seeded demo email (never a password); the admin
 // email comes from .env.local, so it is typed in.
 const PERSONAS: { key: LoginRole; label: string; email: string }[] = [
-  { key: "enterprise_admin", label: "Admin", email: "" },
-  { key: "dca_manager", label: "DCA manager", email: demoAccounts.secondAgency.manager.email },
-  { key: "dca_agent", label: "DCA agent", email: demoAccounts.firstAgency.agents[0].email },
+  { key: "enterprise_admin", label: LOGIN_TAB_LABELS.enterprise_admin, email: "" },
+  { key: "dca_manager", label: LOGIN_TAB_LABELS.dca_manager, email: demoAccounts.secondAgency.manager.email },
+  { key: "dca_agent", label: LOGIN_TAB_LABELS.dca_agent, email: demoAccounts.firstAgency.agents[0].email },
 ];
 
 function CenteredMessage({ title, children }: { title?: string; children: React.ReactNode }) {

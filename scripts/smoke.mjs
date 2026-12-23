@@ -87,6 +87,8 @@ check("login with an unknown role -> 400",
 // ---------- login tabs: every account on every tab ----------
 console.log("== login tabs");
 const TAB_LABEL = { enterprise_admin: "Admin", dca_manager: "DCA Manager", dca_agent: "DCA Agent" };
+// Tab names as the page shows them (sentence case).
+const TAB_NAME = { enterprise_admin: "Admin", dca_manager: "DCA manager", dca_agent: "DCA agent" };
 const ACCOUNTS = [
   { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD, role: "enterprise_admin" },
   { email: process.env.DCA_EMAIL, password: process.env.DCA_PASSWORD, role: "dca_manager" },
@@ -104,7 +106,7 @@ for (const account of ACCOUNTS) {
       tabSessions.push(cookiesFrom(r.headers));
     } else {
       const label = TAB_LABEL[account.role];
-      const expected = `This is ${/^[AEIOU]/.test(label) ? "an" : "a"} ${label} account. Switch to the ${label} tab to sign in.`;
+      const expected = `This is ${/^[AEIOU]/.test(label) ? "an" : "a"} ${label} account. Switch to the ${TAB_NAME[account.role]} tab to sign in.`;
       check(`[tabs] ${account.email} on the ${TAB_LABEL[tab]} tab -> 403 role_mismatch, no cookies`,
         r.status === 403 && r.json?.code === "role_mismatch" && r.json?.error === expected && setCookies.length === 0,
         `status=${r.status} error=${r.json?.error} cookies=${setCookies.length}`);

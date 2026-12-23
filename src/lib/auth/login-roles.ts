@@ -4,7 +4,15 @@
 export const LOGIN_ROLES = ["enterprise_admin", "dca_manager", "dca_agent"] as const;
 export type LoginRole = (typeof LOGIN_ROLES)[number];
 
+// The tab names, in sentence case as on the page.
 export const LOGIN_TAB_LABELS: Record<LoginRole, string> = {
+  enterprise_admin: "Admin",
+  dca_manager: "DCA manager",
+  dca_agent: "DCA agent",
+};
+
+// The account type named in the role-mismatch message.
+const ACCOUNT_LABELS: Record<LoginRole, string> = {
   enterprise_admin: "Admin",
   dca_manager: "DCA Manager",
   dca_agent: "DCA Agent",
@@ -18,7 +26,7 @@ export const ROLE_LABELS: Record<LoginRole, string> = {
 };
 
 export function roleMismatchMessage(accountRole: LoginRole): string {
-  const label = LOGIN_TAB_LABELS[accountRole];
-  const article = /^[AEIOU]/.test(label) ? "an" : "a";
-  return `This is ${article} ${label} account. Switch to the ${label} tab to sign in.`;
+  const account = ACCOUNT_LABELS[accountRole];
+  const article = /^[AEIOU]/.test(account) ? "an" : "a";
+  return `This is ${article} ${account} account. Switch to the ${LOGIN_TAB_LABELS[accountRole]} tab to sign in.`;
 }

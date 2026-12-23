@@ -298,7 +298,7 @@ Transitions the service accepts (anything else returns 409 `invalid_transition`;
 - **Audit log:** `GET /api/activity-logs` adds `offset`, an `entityId` filter and a `total` of matching rows. `GET /api/activity-logs/export` (admin) returns the filtered rows as CSV, up to 10,000 (more: 400, narrow the filters); cells starting with = + - @ are prefixed with ' so spreadsheets do not run them; the export is audited.
 - **Login role tab:** `POST /api/auth/login` requires `role`. The password is checked first:
   - Wrong password: 401 "Invalid email or password", whatever the tab.
-  - Right password, wrong role: 403 `role_mismatch` with "This is a DCA Manager account. Switch to the DCA Manager tab to sign in." No session and no cookies are created.
+  - Right password, wrong role: 403 `role_mismatch` with "This is a DCA Manager account. Switch to the DCA manager tab to sign in." (the tab name in sentence case since v0.8.0). No session and no cookies are created.
 - **Toast-only buttons.** Each one is wired to a real endpoint or removed:
   - SLA Monitoring keeps escalate, legal review, resolve, extend SLA, bulk escalate and extend, alert read, refresh and export. It drops reminders, pause SLA, bulk pause and reassign, and call and email.
   - DCA Performance keeps pause/resume, flag, set target, export and print. It drops reallocate, contact, deadline, remove from rotation, assign priority cases, note and share.
