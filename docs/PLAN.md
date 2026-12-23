@@ -40,7 +40,7 @@ Source: FedEx SMART Hackathon, "Reimagining Debt Collection Agency (DCA) Managem
 ### Stand-out (after core)
 
 1. **Automation rules.** Admin builds rules from dropdowns, e.g. "no contact for 72 hours on a high-priority case → escalate and notify the DCA Manager". Rules run in the daily job.
-2. **Legacy ingestion endpoint.** `POST /api/ingest/cases` secured by a per-org API key, for a legacy system or RPA bot.
+2. **Legacy ingestion endpoint.** `POST /api/v1/ingest/cases` secured by an enterprise API key, for a legacy system or RPA bot.
 3. **Explainable predictions.** The case page shows why the probability is what it is and why a DCA was chosen.
 4. **Prediction accuracy panel.** For resolved cases, predicted probability vs actual outcome by probability band.
 5. **In-app notifications.** Bell with unread count for SLA alerts, new allocations and escalations.
@@ -88,7 +88,7 @@ The existing tables stay. Drizzle migrations are the only schema source.
 
 | Table | Change | Why |
 | --- | --- | --- |
-| `organizations` | New: id, name, type (`enterprise` or `dca`), api_key_hash | The tenant |
+| `organizations` | New: id, name, type (`enterprise` or `dca`) (`api_key_hash` dropped in Phase 8: keys live in `api_keys`) | The tenant |
 | `users` | Add `org_id`; role enum: `enterprise_admin`, `dca_manager`, `dca_agent` | Tenant scoping and RBAC |
 | `dca_agencies` | Add `org_id`, `max_active_cases`, `specializations` (array) | Link to tenant; capacity |
 | `cases` | Add `enterprise_org_id`, `assigned_agent_id`, `priority_score`, `recovery_probability`, `closed_at`; status and stage become enums; drop stored `aging_days`, `time_remaining`, `sla_status` | Ageing and SLA computed from dates |
@@ -99,6 +99,8 @@ The existing tables stay. Drizzle migrations are the only schema source.
 | `automation_rules` | New: name, trigger, conditions (jsonb), actions (jsonb), active | Low-code automation |
 | `import_batches` | New: source (csv or api), file name, rows ok, rows failed, errors (jsonb), by | Intake audit |
 | `notifications` | New: user, type, case, message, read_at | In-app alerts |
+| `api_keys` | New (Phase 8): enterprise, name, prefix, key hash, created by, last used, revoked at and by | Ingestion API keys, several per enterprise, revocable |
+| `cases` (Phase 8) | Add `external_account_id`, unique per enterprise | Idempotent ingestion |
 | `case_notes`, `payment_records`, `sla_alerts`, `activity_logs`, `dca_performance_metrics`, `completed_cases_archive` | Keep; add `org_id` where missing; add APIs that write to them | Already designed |
 
 Status values use one spelling (`payment_plan`, `written_off`), enforced by the enum.
@@ -465,12 +467,24 @@ Branch `fix/v0.8.1-desktop`. Desktop (laptop widths, 1366px and wider) first; th
 
 No styling changes before Phase 7; until then the current visual style stays.
 
-### Phase 8: Integration, deployment and docs — `v1.0.0`
+### Phase 8: Finish — `v1.0.0`
 
-- [ ] API-key ingestion endpoint
-- [ ] Migrations and seed on Supabase; Vercel env vars (cron config ships in `v0.7.0`)
-- [ ] Smoke test both portals on the live URL
-- [ ] README: problem statement, architecture diagram, engine explanation, demo logins, screenshots; a short demo video
+Branch `feat/v1.0-finish`. Showcase quality, no extra features.
+
+- [ ] Ingestion API: admin section (Automation page, Integrations tab) to create and revoke API keys; a key is shown once, stored hashed (SHA-256) and scoped to the enterprise
+- [ ] `POST /api/v1/ingest/cases` with an API key: bulk create or update (at most 500 accounts), zod validation, idempotent on `external_account_id`, a result per account, one import batch (`source: api`) and audit rows; new cases are scored and ranked as in the CSV import
+- [ ] "Reset demo data" (admin only, confirm dialog): restores the demo enterprise to its seeded state and resets the demo passwords from `DEMO_PASSWORD`; audit-logged; safe to run repeatedly
+- [ ] Smoke checks for the ingestion endpoint, key handling and the reset
+- [ ] README: what it does, architecture diagram (Mermaid), stack, three roles, key flows (allocation, SLA and escalation, audit), the engine described as statistical scoring (not ML), API example with curl, local setup, scripts, versions, live link; desktop and phone screenshots from the Playwright setup in `docs/screenshots`
+- [ ] Migrations and env vars on Supabase and Vercel (release steps; done by the maintainer)
+
+Phase 8 decisions (23 Dec 2026):
+- **Demo video removed from scope.**
+- API keys are a table (`api_keys`), not a column on `organizations`: an enterprise can hold several keys, each named, listed by prefix and revoked on its own. The unused `organizations.api_key_hash` column is dropped.
+- Keys are `riq_` + 32 random bytes (base64url). High-entropy keys are hashed with SHA-256 (not bcrypt), so a request is checked with one indexed lookup. Requests send `Authorization: Bearer <key>`. A revoked or unknown key gets 401.
+- Ingestion acts for the admin who created the key: the import batch and audit rows name that admin and the key ("via API key …").
+- An account with a known `external_account_id` updates its case only while the case is open (amounts, due date, notes; the overdue amount may not go below what is paid). A final case, a duplicate ID in the same request, or an invalid row is rejected with reasons; the other rows still go through. Results: `created`, `updated`, `unchanged`, `rejected`.
+- Reset demo data: the demo enterprise's cases, customers, imports, archive, notifications and audit rows are deleted, SLA policies, the four seeded rules and the seeded agencies' settings are restored, agencies added in the app are removed, then the demo seed runs again and the engine recomputes, all under one lock. Passwords are set as `npm run db:seed` sets them: `ADMIN_PASSWORD` and `DCA_PASSWORD` for those two accounts when set, `DEMO_PASSWORD` (required) for everyone else and as the fallback; other users' sessions are revoked. API keys and monthly agency snapshots (rewritten by the daily job) are kept. One audit row records the reset.
 
 ## 8. KPIs
 
@@ -499,7 +513,7 @@ No styling changes before Phase 7; until then the current visual style stays.
 
 - Supabase: pooled connection string for the app, direct one for migrations. The free tier pauses after about a week of inactivity; restore it from the dashboard if the app suddenly can't log in.
 - Vercel: env vars (`DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`), `vercel.json` with one daily cron entry.
-- Demo logins for all three roles in the README; a "Reset demo data" action for admins.
+- Demo logins for all three roles in the README; a "Reset demo data" action for admins (`DEMO_PASSWORD` set on Vercel).
 
 ## 10. Removed or out of scope
 
