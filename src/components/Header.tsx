@@ -51,10 +51,10 @@ export function Header() {
           <LogoMark size={28} />
         </div>
 
-        <div className="ml-auto flex items-center gap-3 sm:gap-[18px]">
+        <div className="ml-auto flex shrink-0 items-center gap-3 sm:gap-[18px]" data-header-right>
           <NotificationBell />
 
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
@@ -74,7 +74,7 @@ export function Header() {
                 <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuContent align="end" collisionPadding={8} className="w-60 max-w-[calc(100vw-1rem)]">
               <DropdownMenuLabel className="font-normal">
                 <span className="block text-sm font-medium text-ink">{user?.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{user?.email}</span>

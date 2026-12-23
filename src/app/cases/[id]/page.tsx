@@ -211,7 +211,7 @@ export default function CaseDetailPage() {
           </div>
 
           {/* Amounts */}
-          <div className="mt-[22px] mb-2.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3.5">
+          <div className="mt-[22px] mb-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] sm:gap-3.5">
             <Amount label="Overdue" value={formatMoney(detail.overdueAmount)} />
             <Amount label="Paid" value={formatMoney(detail.paidAmount)} tone={Number(detail.paidAmount) > 0 ? "text-success" : undefined} />
             <Amount label="Outstanding" value={formatMoney(outstanding)} />
@@ -224,7 +224,7 @@ export default function CaseDetailPage() {
             <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-2.5">
               <StatusActionButtons c={detail} onChanged={onChanged} size="default" />
               {canAllocate(detail, actor) && (
-                <Button variant="outline" className="self-start" onClick={() => setAllocating(true)}>
+                <Button variant="outline" className="max-sm:w-full sm:self-start" onClick={() => setAllocating(true)}>
                   {detail.status === "unassigned" ? "Allocate" : "Re-allocate"}
                 </Button>
               )}
@@ -278,9 +278,9 @@ export default function CaseDetailPage() {
 
 function Amount({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="rounded-[10px] bg-canvas px-4 py-3.5">
+    <div className="min-w-0 rounded-[10px] bg-canvas px-3 py-2.5 sm:px-4 sm:py-3.5">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn("font-serif text-[24px] tabular-nums sm:text-[26px]", tone)}>{value}</p>
+      <p className={cn("font-serif text-[26px] break-words tabular-nums max-sm:text-lg", tone)}>{value}</p>
     </div>
   );
 }

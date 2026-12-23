@@ -98,7 +98,7 @@ export function NotificationBell() {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))] p-0">
+      <PopoverContent align="end" collisionPadding={8} className="w-[min(24rem,calc(100vw-2rem))] p-0">
         <div className="flex items-center justify-between gap-2 border-b border-divider px-4 py-3">
           <div>
             <p className="font-serif text-lg leading-tight text-ink">Notifications</p>
@@ -136,7 +136,7 @@ export function NotificationBell() {
                       className={cn("mt-1.5 size-2 shrink-0 rounded-full", item.readAt ? "bg-transparent" : "bg-gold")}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="eyebrow block text-[11px]">
+                      <span className="eyebrow block text-[11px] max-sm:text-xs">
                         {TYPE_LABEL[item.type] ?? item.type} · {timeAgo(item.createdAt)}
                       </span>
                       <span className="block text-sm text-ink">{item.message}</span>

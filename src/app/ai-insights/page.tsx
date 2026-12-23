@@ -169,7 +169,7 @@ function AccuracyPanel() {
           <LoadingState rows={4} rowClassName="h-9" label="Loading prediction accuracy" />
         ) : (
           <>
-            <div className="-mx-5 overflow-x-auto px-5">
+            <div className="relative -mx-5 overflow-x-auto px-5">
               <table className="w-full min-w-[520px] text-sm">
                 <thead>
                   <tr className="border-b border-divider">
@@ -380,10 +380,10 @@ export default function IntelligencePage() {
         )}
 
         {/* Summary tiles */}
-        <section aria-label="Key figures" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3.5">
+        <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] sm:gap-3.5">
           {firstLoad || loadFailed ? (
             Array.from({ length: 4 }, (_, i) => (
-              <div key={i} className="h-[122px] animate-pulse rounded-lg bg-divider" aria-hidden="true" />
+              <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" aria-hidden="true" />
             ))
           ) : (
             <>

@@ -174,7 +174,44 @@ export default function AuditLogPage() {
               <EmptyState>No audit rows match these filters.</EmptyState>
             </div>
           ) : (
-            <Table className="min-w-[860px]" aria-busy={loading}>
+            <>
+            <ul className={cn("divide-y divide-divider sm:hidden", loading && "opacity-60")} aria-label="Audit entries">
+              {rows.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    className="w-full px-4 py-3 text-left"
+                    aria-expanded={open === r.id}
+                    onClick={() => setOpen(open === r.id ? null : r.id)}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <WorkflowTag>{label(r.action)}</WorkflowTag>
+                      <span className="text-xs text-muted-foreground tabular-nums">{new Date(r.createdAt).toLocaleString()}</span>
+                    </span>
+                    <span className="mt-1.5 block truncate text-sm">{r.userEmail ?? "—"}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {label(r.entityType)}
+                      {r.entityName ? ` · ${r.entityName}` : ""}
+                    </span>
+                    {r.description && <span className="mt-1 block text-[13px] text-ink">{r.description}</span>}
+                  </button>
+                  {open === r.id && (
+                    <div className="mx-4 mb-3 grid gap-3 rounded-md bg-canvas p-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="eyebrow mb-1">Before</p>
+                        <pre className="font-mono break-all whitespace-pre-wrap">{r.oldValues ? JSON.stringify(r.oldValues, null, 2) : "—"}</pre>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="eyebrow mb-1">After</p>
+                        <pre className="font-mono break-all whitespace-pre-wrap">{r.newValues ? JSON.stringify(r.newValues, null, 2) : "—"}</pre>
+                      </div>
+                      {r.entityId && <p className="break-all text-muted-foreground">Record id: <span className="font-mono">{r.entityId}</span></p>}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <Table className="min-w-[860px]" containerClassName="max-sm:hidden" aria-busy={loading}>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="w-12 pl-5"><span className="sr-only">Details</span></TableHead>
@@ -241,6 +278,7 @@ export default function AuditLogPage() {
                 ))}
               </TableBody>
             </Table>
+            </>
           )}
 
           {!loadError && rows.length > 0 && (

@@ -75,6 +75,8 @@ import { AllocationSettings } from "@/components/agencies/allocation-settings";
 import { isOpenStatus } from "@/lib/workflow/case-workflow";
 import { formatInr, formatPercent, round1 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MoreMenu } from "@/components/shared/more-menu";
+import { useIsPhone } from "@/hooks/use-phone";
 
 // Types
 interface DCA {
@@ -211,9 +213,9 @@ function AgencyMark({ name, className }: { name: string; className?: string }) {
 function LoadingSkeleton() {
   return (
     <div className="flex flex-col gap-[22px]" aria-busy="true">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-[122px] animate-pulse rounded-lg bg-divider" />
+          <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" />
         ))}
       </div>
       <div className="h-[42px] animate-pulse rounded-md bg-divider" />
@@ -351,6 +353,8 @@ export default function DCAPerformancePage() {
 
   // View State
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
+  // Phones always get the card view.
+  const isPhone = useIsPhone();
   const [compactMode, setCompactMode] = useState(false);
 
   // Dialog State
@@ -664,7 +668,7 @@ export default function DCAPerformancePage() {
           description={`Comparative analysis · updated ${lastRefresh.toLocaleTimeString()}`}
           actions={
             <>
-              <Button variant="outline" onClick={() => setAutoRefresh(!autoRefresh)} aria-pressed={autoRefresh}>
+              <Button variant="outline" className="max-sm:hidden" onClick={() => setAutoRefresh(!autoRefresh)} aria-pressed={autoRefresh}>
                 {autoRefresh ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
                 {autoRefresh ? "Auto-refresh on" : "Auto-refresh"}
               </Button>
@@ -676,17 +680,25 @@ export default function DCAPerformancePage() {
                 <Trophy aria-hidden="true" />
                 Leaderboard
               </Button>
-              <Button variant="outline" onClick={() => setShowHistorySheet(true)}>
+              <Button variant="outline" className="max-sm:hidden" onClick={() => setShowHistorySheet(true)}>
                 <History aria-hidden="true" />
                 History
               </Button>
-              <Button variant="outline" onClick={() => setShowExportDialog(true)}>
+              <Button variant="outline" className="max-sm:hidden" onClick={() => setShowExportDialog(true)}>
                 <Download aria-hidden="true" />
                 Export
               </Button>
-              <Button variant="outline" size="icon" onClick={handlePrint} aria-label="Print">
+              <Button variant="outline" size="icon" className="max-sm:hidden" onClick={handlePrint} aria-label="Print">
                 <Printer aria-hidden="true" />
               </Button>
+              <MoreMenu
+                items={[
+                  { label: autoRefresh ? "Turn auto-refresh off" : "Turn auto-refresh on", onSelect: () => setAutoRefresh(!autoRefresh) },
+                  { label: "History", onSelect: () => setShowHistorySheet(true) },
+                  { label: "Export", onSelect: () => setShowExportDialog(true) },
+                  { label: "Print", onSelect: handlePrint },
+                ]}
+              />
             </>
           }
         />
@@ -700,7 +712,7 @@ export default function DCAPerformancePage() {
         ) : !loadFailed && (
           <>
             {/* Key figures: click for the breakdown */}
-            <section aria-label="Key figures" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3.5">
+            <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5">
               {tiles.map((tile) => (
                 <button
                   key={tile.key}
@@ -714,8 +726,8 @@ export default function DCAPerformancePage() {
             </section>
 
             {/* Filters */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="relative min-w-[220px] flex-[1_1_260px]">
+            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
+              <div className="relative col-span-2 min-w-[220px] flex-[1_1_260px] max-sm:min-w-0">
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
                   placeholder="Search agencies by name or email"
@@ -726,7 +738,7 @@ export default function DCAPerformancePage() {
                 />
               </div>
               <Select value={tierFilter} onValueChange={setTierFilter}>
-                <SelectTrigger className="w-[190px]" aria-label="Performance">
+                <SelectTrigger className="w-full sm:w-[190px]" aria-label="Performance">
                   <SelectValue placeholder="Performance" />
                 </SelectTrigger>
                 <SelectContent>
@@ -737,7 +749,7 @@ export default function DCAPerformancePage() {
                 </SelectContent>
               </Select>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[140px]" aria-label="Status">
+                <SelectTrigger className="w-full sm:w-[140px]" aria-label="Status">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
@@ -748,7 +760,7 @@ export default function DCAPerformancePage() {
                 </SelectContent>
               </Select>
               <Select value={specializationFilter} onValueChange={setSpecializationFilter}>
-                <SelectTrigger className="w-[150px]" aria-label="Case type">
+                <SelectTrigger className="w-full sm:w-[150px]" aria-label="Case type">
                   <SelectValue placeholder="Case type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -758,7 +770,7 @@ export default function DCAPerformancePage() {
                   <SelectItem value="both">Both</SelectItem>
                 </SelectContent>
               </Select>
-              <div className="flex items-center rounded-md bg-segment p-1" role="group" aria-label="View">
+              <div className="flex items-center rounded-md bg-segment p-1 max-sm:hidden" role="group" aria-label="View">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -780,7 +792,7 @@ export default function DCAPerformancePage() {
                   <LayoutGrid aria-hidden="true" />
                 </Button>
               </div>
-              <Button variant="outline" onClick={() => setCompactMode(!compactMode)} aria-pressed={compactMode}>
+              <Button variant="outline" className="max-sm:hidden" onClick={() => setCompactMode(!compactMode)} aria-pressed={compactMode}>
                 Compact
               </Button>
               {hasFilters && (
@@ -853,7 +865,7 @@ export default function DCAPerformancePage() {
                       {hasFilters ? "No agencies match these filters." : "No agencies yet."}
                     </EmptyState>
                   </div>
-                ) : viewMode === "table" ? (
+                ) : viewMode === "table" && !isPhone ? (
                   <>
                     <Table className="min-w-[760px]">
                       <TableHeader>

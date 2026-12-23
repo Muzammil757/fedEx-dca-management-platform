@@ -67,6 +67,7 @@ import { governanceApi } from "@/lib/data/governance-api";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatInr, formatInrExact, formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MoreMenu } from "@/components/shared/more-menu";
 
 // Helper to map backend stage to UI stage
 const mapStage = (stage: string): SLACase["stage"] => {
@@ -165,9 +166,9 @@ function LoadingSkeleton() {
     <DashboardLayout>
       <div className="flex flex-col gap-[22px]" aria-busy="true">
         <div className="h-[72px] w-64 animate-pulse rounded-md bg-divider" />
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3.5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-[122px] animate-pulse rounded-lg bg-divider" />
+            <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" />
           ))}
         </div>
         <div className="h-[132px] animate-pulse rounded-lg bg-divider" />
@@ -677,7 +678,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
           description={`SLA compliance across the open cases · updated ${lastRefresh.toLocaleTimeString()}`}
           actions={
             <>
-              <Button variant="outline" onClick={() => setAutoRefresh(!autoRefresh)} aria-pressed={autoRefresh}>
+              <Button variant="outline" className="max-sm:hidden" onClick={() => setAutoRefresh(!autoRefresh)} aria-pressed={autoRefresh}>
                 {autoRefresh ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
                 {autoRefresh ? "Auto-refresh on" : "Auto-refresh"}
               </Button>
@@ -698,14 +699,21 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
                   </span>
                 )}
               </Button>
-              <Button variant="outline" onClick={() => setShowHistorySheet(true)}>
+              <Button variant="outline" className="max-sm:hidden" onClick={() => setShowHistorySheet(true)}>
                 <History aria-hidden="true" />
                 History
               </Button>
-              <Button variant="outline" onClick={() => setShowExportDialog(true)}>
+              <Button variant="outline" className="max-sm:hidden" onClick={() => setShowExportDialog(true)}>
                 <Download aria-hidden="true" />
                 Export
               </Button>
+              <MoreMenu
+                items={[
+                  { label: autoRefresh ? "Turn auto-refresh off" : "Turn auto-refresh on", onSelect: () => setAutoRefresh(!autoRefresh) },
+                  { label: "History", onSelect: () => setShowHistorySheet(true) },
+                  { label: "Export", onSelect: () => setShowExportDialog(true) },
+                ]}
+              />
             </>
           }
         />
@@ -763,10 +771,10 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
         )}
 
         {/* Status tiles: click to filter */}
-        <section aria-label="SLA status" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3.5">
+        <section aria-label="SLA status" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5">
           {firstLoad || loadFailed
             ? Array.from({ length: 4 }, (_, i) => (
-                <div key={i} className="h-[122px] animate-pulse rounded-lg bg-divider" aria-hidden="true" />
+                <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" aria-hidden="true" />
               ))
             : tiles.map((tile) => (
                 <button
@@ -815,8 +823,8 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
         </Panel>
 
         {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[220px] flex-[1_1_260px]">
+        <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
+          <div className="relative col-span-2 min-w-[220px] flex-[1_1_260px] max-sm:min-w-0">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
               placeholder="Search cases, debtors or agents"
@@ -827,7 +835,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
             />
           </div>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-[150px]" aria-label="Status">
+            <SelectTrigger className="w-full sm:w-[150px]" aria-label="Status">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
@@ -839,7 +847,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
             </SelectContent>
           </Select>
           <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-            <SelectTrigger className="w-[150px]" aria-label="Priority">
+            <SelectTrigger className="w-full sm:w-[150px]" aria-label="Priority">
               <SelectValue placeholder="Priority" />
             </SelectTrigger>
             <SelectContent>
@@ -851,7 +859,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
             </SelectContent>
           </Select>
           <Select value={stageFilter} onValueChange={setStageFilter}>
-            <SelectTrigger className="w-[160px]" aria-label="Stage">
+            <SelectTrigger className="w-full sm:w-[160px]" aria-label="Stage">
               <SelectValue placeholder="Stage" />
             </SelectTrigger>
             <SelectContent>
@@ -862,7 +870,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
             </SelectContent>
           </Select>
           <Select value={dcaFilter} onValueChange={setDcaFilter}>
-            <SelectTrigger className="w-[170px]" aria-label="Agency">
+            <SelectTrigger className="w-full sm:w-[170px]" aria-label="Agency">
               <SelectValue placeholder="Agency" />
             </SelectTrigger>
             <SelectContent>
@@ -873,7 +881,7 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
             </SelectContent>
           </Select>
           <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
-            <SelectTrigger className="w-[170px]" aria-label="Agent">
+            <SelectTrigger className="w-full sm:w-[170px]" aria-label="Agent">
               <SelectValue placeholder="Agent" />
             </SelectTrigger>
             <SelectContent>
@@ -942,7 +950,45 @@ function SLAMonitoringContent() {  // Get URL search params for pre-filtering
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              <ul className="divide-y divide-divider sm:hidden" aria-label="Cases by SLA">
+                {paginatedCases.map((caseItem) => (
+                  <li key={caseItem.id} className={cn("flex items-start gap-3 px-4 py-3.5", selectedCases.includes(caseItem.id) && "bg-selected")}>
+                    <Checkbox
+                      className="mt-1"
+                      checked={selectedCases.includes(caseItem.id)}
+                      onCheckedChange={() => handleSelectCase(caseItem.id)}
+                      aria-label={`Select ${caseItem.caseNumber}`}
+                    />
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => {
+                        setSelectedCase(caseItem);
+                        setShowCaseDetails(true);
+                      }}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <CaseId>{caseItem.caseNumber}</CaseId>
+                        <PriorityPill priority={caseItem.priority} />
+                      </span>
+                      <span className="mt-1 block truncate text-sm font-medium text-ink">{caseItem.debtorName}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{caseItem.dcaName} · {caseItem.assignedTo}</span>
+                      <span className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]">
+                        {statusCell(caseItem.status)}
+                        <span className={cn("tabular-nums", timeTone(caseItem.timeRemaining))}>{formatTimeRemaining(caseItem.timeRemaining)}</span>
+                        <span className="tabular-nums">{formatInr(caseItem.amount)}</span>
+                      </span>
+                      {(caseItem.isPaused || caseItem.isEscalated) && (
+                        <span className="mt-2 flex gap-1.5">
+                          {caseItem.isPaused && <Tag tone="neutral">Paused</Tag>}
+                          {caseItem.isEscalated && <Tag tone="danger">Escalated</Tag>}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="overflow-x-auto max-sm:hidden">
                 <table className="w-full min-w-[960px] text-sm">
                   <thead>
                     <tr className="border-b border-divider">

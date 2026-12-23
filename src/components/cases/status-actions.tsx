@@ -146,11 +146,12 @@ export function StatusActionButtons({
   const primary = transitions.find((t) => !DESTRUCTIVE.includes(t.to) && t.to !== "closed")?.to;
   return (
     <>
-      <div className="flex flex-wrap gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
         {transitions.map((t) => (
           <Button
             key={t.to}
             size={size}
+            className="max-sm:h-auto max-sm:min-h-11 max-sm:px-2 max-sm:whitespace-normal"
             disabled={busy}
             variant={DESTRUCTIVE.includes(t.to) ? "destructive" : t.to === primary ? "default" : "outline"}
             onClick={() => start(c, t)}

@@ -24,6 +24,7 @@ import {
 } from "@/components/cases/engine-panels";
 import { ImportCasesDialog } from "@/components/cases/import-dialog";
 import { StatusActionButtons, StatusSelect } from "@/components/cases/status-actions";
+import { MoreMenu } from "@/components/shared/more-menu";
 import { CaseId, PageHeader, Panel } from "@/components/shared/page";
 import { SlaStatus, Tag } from "@/components/shared/status";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
@@ -401,11 +402,12 @@ export default function CasesPage() {
             <>
               {isAdmin && (
                 <>
-                  <Button variant="outline" onClick={() => setIsImportDialogOpen(true)}>
+                  <Button variant="outline" className="max-sm:hidden" onClick={() => setIsImportDialogOpen(true)}>
                     <FileUp aria-hidden="true" /> Import CSV
                   </Button>
                   <Button
                     variant="outline"
+                    className="max-sm:hidden"
                     onClick={() => runBatch("all")}
                     disabled={!!batchRunning || unassignedCount === 0}
                     title={unassignedCount === 0 ? "No unassigned cases" : "Allocate every unassigned case to its best-fit agency"}
@@ -414,21 +416,38 @@ export default function CasesPage() {
                   </Button>
                 </>
               )}
-              <Button variant="outline" onClick={exportToCSV} disabled={filteredAndSortedCases.length === 0}>
+              <Button variant="outline" className="max-sm:hidden" onClick={exportToCSV} disabled={filteredAndSortedCases.length === 0}>
                 <Download aria-hidden="true" /> Export ({filteredAndSortedCases.length})
               </Button>
               {isAdmin && (
-                <Button onClick={() => setIsCreateDialogOpen(true)}>
+                <Button className="max-sm:flex-1" onClick={() => setIsCreateDialogOpen(true)}>
                   <Plus aria-hidden="true" /> Create case
                 </Button>
               )}
+              <MoreMenu
+                className={isAdmin ? undefined : "flex-1"}
+                items={[
+                  { label: "Import CSV", onSelect: () => setIsImportDialogOpen(true), hidden: !isAdmin },
+                  {
+                    label: batchRunning === "all" ? "Allocating…" : `Auto-allocate unassigned (${unassignedCount})`,
+                    onSelect: () => void runBatch("all"),
+                    disabled: !!batchRunning || unassignedCount === 0,
+                    hidden: !isAdmin,
+                  },
+                  {
+                    label: `Export (${filteredAndSortedCases.length})`,
+                    onSelect: exportToCSV,
+                    disabled: filteredAndSortedCases.length === 0,
+                  },
+                ]}
+              />
             </>
           }
         />
 
         {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[min(100%,260px)] flex-1">
+        <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
+          <div className="relative col-span-2 min-w-[min(100%,260px)] flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
               type="text"
@@ -439,10 +458,10 @@ export default function CasesPage() {
               className="pl-9"
             />
           </div>
-          <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            Priority
+          <label className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
+            <span className="max-sm:sr-only">Priority</span>
             <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-              <SelectTrigger className="w-[150px]" aria-label="Priority filter">
+              <SelectTrigger className="w-full sm:w-[150px]" aria-label="Priority filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -454,10 +473,10 @@ export default function CasesPage() {
               </SelectContent>
             </Select>
           </label>
-          <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            SLA
+          <label className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
+            <span className="max-sm:sr-only">SLA</span>
             <Select value={slaFilter} onValueChange={setSlaFilter}>
-              <SelectTrigger className="w-[150px]" aria-label="SLA filter">
+              <SelectTrigger className="w-full sm:w-[150px]" aria-label="SLA filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -516,7 +535,24 @@ export default function CasesPage() {
                 <ErrorState message={`Cases could not be loaded. ${dataError}`} onRetry={() => void refresh()} />
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <CaseCards
+                loading={tableLoading}
+                cases={paginatedCases}
+                emptyText={
+                  cases.length === 0
+                    ? user?.role === "dca_agent"
+                      ? "No cases are assigned to you yet."
+                      : isAdmin
+                        ? "No open cases. Create one or import a CSV."
+                        : "Your agency has no open cases yet."
+                    : "No cases match these filters."
+                }
+                selectable={isAdmin}
+                checkedIds={checkedIds}
+                onToggle={toggleChecked}
+              />
+              <div className="overflow-x-auto max-sm:hidden">
                 <table className="w-full min-w-[880px] border-collapse text-sm">
                   <thead>
                     <tr className="eyebrow text-left tracking-[0.04em]">
@@ -616,6 +652,7 @@ export default function CasesPage() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
 
             {!tableLoading && !loadFailed && filteredAndSortedCases.length > 0 && (
@@ -642,7 +679,7 @@ export default function CasesPage() {
           </section>
 
           {/* Selected case */}
-          <aside aria-label="Selected case" className="min-w-0 flex-[1_1_300px] rounded-lg border border-border bg-panel p-5">
+          <aside aria-label="Selected case" className="min-w-0 flex-[1_1_300px] rounded-lg border border-border bg-panel p-5 max-sm:hidden">
             {tableLoading ? (
               <LoadingState rows={4} rowClassName="h-12" label="Loading the selected case" />
             ) : loadFailed ? (
@@ -674,7 +711,7 @@ export default function CasesPage() {
               emptyText="No closed cases yet. A case appears here when an admin closes it after it is resolved."
               onRetry={loadArchive}
             >
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-sm">
                   <thead>
                     <tr className="eyebrow text-left tracking-[0.04em]">
@@ -965,5 +1002,61 @@ function SelectedCasePanel({
         )}
       </div>
     </div>
+  );
+}
+
+// Below 640px the case table becomes stacked cards; a tap opens the case.
+function CaseCards({
+  loading,
+  cases,
+  emptyText,
+  selectable,
+  checkedIds,
+  onToggle,
+}: {
+  loading: boolean;
+  cases: CaseItem[];
+  emptyText: string;
+  selectable: boolean;
+  checkedIds: Set<string>;
+  onToggle: (id: string) => void;
+}) {
+  if (loading) return <LoadingState rows={4} rowClassName="h-[104px]" className="p-3 sm:hidden" label="Loading cases" />;
+  if (cases.length === 0)
+    return (
+      <div className="p-4 sm:hidden">
+        <EmptyState>{emptyText}</EmptyState>
+      </div>
+    );
+  return (
+    <ul className="divide-y divide-divider sm:hidden" aria-label="Open cases">
+      {cases.map((c) => (
+        <li key={c.raw.id} className="flex items-start gap-3 px-4 py-3.5">
+          {selectable && (
+            <Checkbox
+              className="mt-1"
+              checked={checkedIds.has(c.raw.id)}
+              onCheckedChange={() => onToggle(c.raw.id)}
+              aria-label={`Select ${c.id}`}
+            />
+          )}
+          <Link href={`/cases/${c.raw.id}`} className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <CaseId>{c.id}</CaseId>
+              <PriorityBadge priority={c.priority} score={c.priorityScore} />
+            </div>
+            <p className="mt-1 truncate text-sm font-medium text-ink">{c.customer}</p>
+            <p className="truncate text-xs text-muted-foreground">{c.dca}</p>
+            <div className="mt-2 flex items-center justify-between gap-3 text-[13px]">
+              <span className="tabular-nums">
+                {formatInr(c.overdueAmount)} <span className="text-muted-foreground">· {c.agingDays} d</span>
+              </span>
+              <ProbabilityMeter value={c.raw.recoveryProbability} />
+            </div>
+            {c.raw.reviewFlaggedAt && <Tag tone="warning" className="mt-2">Review</Tag>}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

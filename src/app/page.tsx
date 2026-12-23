@@ -40,6 +40,7 @@ import type { Case, CaseStatus, DashboardKpis } from "@/lib/data/types";
 import { formatInr, formatPercent, round1 } from "@/lib/format";
 import { allowedTransitions, canAllocate, isOpenStatus, type WorkflowActor } from "@/lib/workflow/case-workflow";
 import { cn } from "@/lib/utils";
+import { useIsPhone } from "@/hooks/use-phone";
 
 // A chart with nothing to draw says so instead of drawing empty axes.
 function NoChartData({ message = "Not enough history yet", height = 200 }: { message?: string; height?: number }) {
@@ -347,6 +348,7 @@ const ACTIVITY_TONE: Record<ActivityItem["status"], Tone> = {
 export default function HomePage() {
   const router = useRouter();
   const { data, isLoading: isDataLoading, error: dataError, refresh, caseChanged } = useAppData();
+  const isPhone = useIsPhone();
   // Queue buttons follow the case workflow (docs/PLAN.md section 6): each
   // shows only when the server will accept that action from this user.
   const { user } = useAuth();
@@ -609,10 +611,10 @@ export default function HomePage() {
           )}
 
           {/* KPI tiles: click for the breakdown. */}
-          <section aria-label="Key figures" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3.5">
+          <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5">
             {firstLoad || loadFailed
               ? Array.from({ length: 6 }, (_, i) => (
-                  <div key={i} className="h-[122px] animate-pulse rounded-lg bg-divider" aria-hidden="true" />
+                  <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" aria-hidden="true" />
                 ))
               : kpis.map((kpi) => (
                   <Tooltip
@@ -660,8 +662,8 @@ export default function HomePage() {
               }
               className="flex-[2_1_560px]"
             >
-              <div className="flex flex-wrap items-center gap-2 border-b border-divider px-5 py-3">
-                <div className="relative min-w-[200px] flex-1">
+              <div className="flex flex-wrap items-center gap-2 border-b border-divider px-4 py-3 sm:px-5">
+                <div className="relative min-w-[min(100%,200px)] flex-1 max-sm:basis-full">
                   <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                   <Input
                     type="text"
@@ -682,14 +684,14 @@ export default function HomePage() {
                     </button>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2 max-sm:w-full sm:flex-wrap">
                   <Calendar className="size-4 text-muted-foreground" aria-hidden="true" />
                   <Input
                     type="date"
                     aria-label="Created from"
                     value={dateFilter.start}
                     onChange={(e) => setDateFilter(prev => ({ ...prev, start: e.target.value }))}
-                    className="h-10 w-[150px] text-sm"
+                    className="h-10 w-[150px] text-sm max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
                   />
                   <span className="text-sm text-muted-foreground">to</span>
                   <Input
@@ -697,7 +699,7 @@ export default function HomePage() {
                     aria-label="Created until"
                     value={dateFilter.end}
                     onChange={(e) => setDateFilter(prev => ({ ...prev, end: e.target.value }))}
-                    className="h-10 w-[150px] text-sm"
+                    className="h-10 w-[150px] text-sm max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
                   />
                   {(dateFilter.start || dateFilter.end) && (
                     <Button variant="ghost" size="icon" onClick={clearDateFilter} aria-label="Clear dates">
@@ -720,8 +722,8 @@ export default function HomePage() {
                   </EmptyState>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[860px] border-collapse text-sm">
+                <div className="relative overflow-x-auto">
+                  <table className="w-full min-w-[860px] border-collapse text-sm max-sm:[&_td]:whitespace-nowrap">
                     <thead>
                       <tr className="eyebrow text-left">
                         <th scope="col" className="px-5 py-2.5 font-medium">Case</th>
@@ -857,17 +859,17 @@ export default function HomePage() {
               ) : !data?.kpis || !hasTrendHistory(data.kpis) ? (
                 <NoChartData height={220} />
               ) : (
-                <div className="h-[240px] w-full">
+                <div className="h-[220px] w-full sm:h-[240px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={data.kpis.trend} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                    <LineChart data={data.kpis.trend} margin={{ top: 8, right: 8, left: isPhone ? 0 : -12, bottom: 0 }}>
                       <CartesianGrid {...gridProps} />
-                      <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} />
-                      <YAxis domain={[0, 100]} tick={axisTick} unit="%" axisLine={false} tickLine={false} />
+                      <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} interval={isPhone ? 2 : undefined} />
+                      <YAxis domain={[0, 100]} tick={axisTick} unit="%" axisLine={false} tickLine={false} tickCount={isPhone ? 3 : undefined} width={isPhone ? 40 : undefined} />
                       <ChartTooltip
                         {...tooltipProps}
                         formatter={(value) => (typeof value === "number" ? formatPercent(value) : "–")}
                       />
-                      <Legend {...legendProps} verticalAlign="top" align="right" height={28} />
+                      <Legend {...legendProps} verticalAlign={isPhone ? "bottom" : "top"} align={isPhone ? "center" : "right"} height={isPhone ? 40 : 28} />
                       <Line type="monotone" dataKey="recoveryRate" name="Recovery rate" stroke={CHART.gold} strokeWidth={2} dot={false} connectNulls />
                       <Line type="monotone" dataKey="slaCompliance" name="SLA compliance" stroke={CHART.green} strokeWidth={2} dot={false} connectNulls />
                       <Line type="monotone" dataKey="escalationRate" name="Escalation rate" stroke={CHART.brick} strokeWidth={2} dot={false} connectNulls />
@@ -919,8 +921,8 @@ export default function HomePage() {
                     <ResponsiveContainer width="100%" height="100%">
                       <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
                         <PolarGrid stroke={CHART.grid} />
-                        <PolarAngleAxis dataKey="metric" tick={{ ...axisTick, fontSize: 10 }} />
-                        <PolarRadiusAxis angle={30} domain={[0, 100]} tick={{ ...axisTick, fontSize: 9 }} tickCount={4} axisLine={false} />
+                        <PolarAngleAxis dataKey="metric" tick={{ ...axisTick, fontSize: isPhone ? 12 : 10 }} />
+                        <PolarRadiusAxis angle={30} domain={[0, 100]} tick={isPhone ? false : { ...axisTick, fontSize: 9 }} tickCount={4} axisLine={false} />
                         <Radar name="Share" dataKey="value" stroke={CHART.brick} fill={CHART.brick} fillOpacity={0.14} strokeWidth={1.5} />
                       </RadarChart>
                     </ResponsiveContainer>

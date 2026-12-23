@@ -280,7 +280,11 @@ function rowTag(s: AgencyScore, recommendedId?: string | null, chosenId?: string
   return { text: parts.join(" · "), className: s.agencyId === recommendedId ? "text-gold-text" : "text-muted-foreground" };
 }
 
-const SCORE_GRID = "grid grid-cols-[minmax(0,1fr)_70px_56px_44px_60px_120px] items-center gap-2";
+const SCORE_GRID = "sm:grid sm:grid-cols-[minmax(0,1fr)_70px_56px_44px_60px_120px] sm:items-center sm:gap-2";
+// Below 640px each row is a small card: name, then four figures, then fit.
+const SCORE_CARD = "grid grid-cols-4 gap-x-3 gap-y-2 max-sm:items-start";
+const CELL = "flex flex-col text-left sm:block";
+const cellLabel = (text: string) => <span className="text-xs text-muted-foreground sm:hidden">{text}</span>;
 
 export function ScoreTable({
   scores,
@@ -302,8 +306,8 @@ export function ScoreTable({
 
   return (
     <div className="overflow-x-auto rounded-[10px] border border-border">
-      <div className="min-w-[560px]">
-        <div className={cn(SCORE_GRID, "eyebrow bg-canvas px-3.5 py-[9px] tracking-[0.04em]")} aria-hidden={selectable || undefined}>
+      <div className="sm:min-w-[560px]">
+        <div className={cn(SCORE_GRID, "eyebrow hidden bg-canvas px-3.5 py-[9px] tracking-[0.04em]")} aria-hidden={selectable || undefined}>
           <span>Agency</span>
           <span className="text-right" title="Smoothed recovery rate for cases like this one">Recovery</span>
           <span className="text-right" title="Cases closed in the last 90 days without an SLA breach">SLA</span>
@@ -318,7 +322,7 @@ export function ScoreTable({
           const tag = rowTag(s, recommendedId, chosenId);
           const cells = (
             <>
-              <span className="flex min-w-0 items-center gap-2.5">
+              <span className="col-span-4 flex min-w-0 items-center gap-2.5 sm:col-span-1">
                 {selectable && (
                   <input
                     type="radio"
@@ -335,13 +339,15 @@ export function ScoreTable({
                   <span className={cn("block text-xs", tag.className)}>{tag.text}</span>
                 </span>
               </span>
-              <span className="text-right tabular-nums">{pct(s.recoveryRate)}</span>
-              <span className="text-right tabular-nums">{pct(s.slaCompliance)}</span>
-              <span className="text-center">{s.specializationMatch ? "✓" : "—"}</span>
-              <span className="text-right tabular-nums">
+              <span className={cn(CELL, "tabular-nums sm:text-right")}>{cellLabel("Recovery")}{pct(s.recoveryRate)}</span>
+              <span className={cn(CELL, "tabular-nums sm:text-right")}>{cellLabel("SLA")}{pct(s.slaCompliance)}</span>
+              <span className={cn(CELL, "sm:text-center")}>{cellLabel("Spec.")}{s.specializationMatch ? "✓" : "—"}</span>
+              <span className={cn(CELL, "tabular-nums sm:text-right")}>
+                {cellLabel("Load")}
                 {s.load}/{s.capacity}
               </span>
-              <span className="flex items-center gap-2">
+              <span className="col-span-4 flex items-center gap-2 sm:col-span-1">
+                <span className="text-xs text-muted-foreground sm:hidden">Fit</span>
                 <Bar
                   percent={Math.round(s.fit * 100)}
                   height={5}
@@ -353,6 +359,7 @@ export function ScoreTable({
             </>
           );
           const rowClass = cn(
+            SCORE_CARD,
             SCORE_GRID,
             "border-t border-divider px-3.5 py-3 text-sm",
             !s.eligible && "text-muted-foreground",
@@ -607,8 +614,8 @@ export function AllocationDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent className="gap-0 p-0 sm:max-w-[680px]">
-        <DialogHeader className="px-5 pt-6 pr-14 sm:px-7">
-          <DialogTitle className="text-[26px]">
+        <DialogHeader className="px-4 pt-5 pr-14 sm:px-7 sm:pt-6">
+          <DialogTitle className="text-[22px] sm:text-[26px]">
             {isUnassigned ? "Allocate" : "Re-allocate"} {c.caseNumber}
           </DialogTitle>
           <DialogDescription className="text-sm">
@@ -617,7 +624,7 @@ export function AllocationDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-[18px] px-5 pt-[18px] sm:px-7">
+        <div className="flex flex-col gap-[18px] px-4 pt-[18px] sm:px-7">
           {loadError ? (
             <FormError message={loadError} />
           ) : !preview ? (
@@ -681,7 +688,7 @@ export function AllocationDialog({
           <FormError message={error} />
         </div>
 
-        <DialogFooter className="mt-[18px] flex-col-reverse gap-2.5 border-t border-divider px-5 pt-5 pb-6 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+        <DialogFooter className="mt-[18px] flex-col-reverse gap-2.5 border-t border-divider px-4 pt-4 pb-5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:pt-5 sm:pb-6">
           <div className="flex">
             {canUnassign && (
               <Button variant="destructive" disabled={!!busy || !trimmed} onClick={() => run("unassign")}>
