@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { CaseStatus } from "@/lib/workflow/case-workflow";
+import { formatInrExact } from "@/lib/format";
 
 export const STATUS_META: Record<CaseStatus, { label: string; className: string }> = {
   unassigned: { label: "Unassigned", className: "bg-slate-100 text-slate-700 border-slate-200" },
@@ -52,10 +53,8 @@ export const PRIORITY_STYLES: Record<string, string> = {
   low: "bg-emerald-50 text-emerald-600 border-emerald-100",
 };
 
-const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
-
 export function formatMoney(value: string | number | null | undefined): string {
-  return inr.format(Number(value ?? 0));
+  return formatInrExact(Number(value ?? 0));
 }
 
 // Outstanding = overdue - paid, never below zero (exact in cents).
