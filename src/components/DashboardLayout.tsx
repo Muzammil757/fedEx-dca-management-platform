@@ -13,14 +13,11 @@ interface DashboardLayoutProps {
 export function DashboardLayout({ children, requiredRole }: DashboardLayoutProps) {
   return (
     <ProtectedRoute requiredRole={requiredRole}>
-      <div className="min-h-screen bg-background relative overflow-hidden">
-        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/5 blur-[120px] rounded-full" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[30%] h-[30%] bg-primary/5 blur-[100px] rounded-full" />
-        
+      <div className="min-h-screen bg-canvas">
         <Sidebar />
-        <div className="ml-64 relative z-10">
+        <div className="flex min-w-0 flex-col lg:ml-[232px]">
           <Header />
-          <main className="p-6">
+          <main className="w-full max-w-[1280px] min-w-0 px-4 pt-6 pb-10 sm:px-6 lg:px-8 lg:pt-7">
             {children}
           </main>
         </div>

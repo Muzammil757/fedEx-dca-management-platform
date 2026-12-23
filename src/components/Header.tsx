@@ -1,91 +1,92 @@
 "use client";
 
 import { useState } from "react";
-import { Search, ChevronDown, LogOut, Shield, Building2 } from "lucide-react";
+import { ChevronDown, LogOut, Menu } from "lucide-react";
 import { NotificationBell } from "@/components/NotificationBell";
-import { motion, AnimatePresence } from "framer-motion";
+import { NavList } from "@/components/Sidebar";
+import { Logo, LogoMark } from "@/components/shared/logo";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useAuth } from "@/lib/auth/auth-context";
 import { ROLE_LABELS } from "@/lib/auth/login-roles";
 
-export function Header() {
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  const { user, logout, isAdmin, isDca } = useAuth();
+function initials(name: string | undefined) {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
 
-  const handleLogout = async () => {
-    setShowUserMenu(false);
-    await logout();
-  };
+export function Header() {
+  const [navOpen, setNavOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const roleLabel = user ? ROLE_LABELS[user.role] : "Guest";
 
   return (
-    <header className="sticky top-0 z-30 h-16 border-b border-border bg-[#8ABCE8]/90 shadow-sm rounded-bl-xl backdrop-blur-sm">
-      <div className="flex h-full items-center justify-between px-6">
-        <div className="flex items-center gap-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search cases, customers, DCAs..."
-              className="h-10 w-80 rounded-lg border border-border bg-secondary/50 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all"
-            />
-          </div>
+    <header className="sticky top-0 z-30 border-b border-border bg-topbar">
+      <div className="flex min-h-[68px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+        {/* Below lg: menu button and logo mark; the nav opens in a drawer. */}
+        <div className="flex items-center gap-2 lg:hidden">
+          <Sheet open={navOpen} onOpenChange={setNavOpen}>
+            <SheetTrigger asChild>
+              <Button variant="outline" size="icon" aria-label="Open navigation">
+                <Menu className="size-[18px]" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-[264px] border-r-0 bg-sidebar px-3.5 py-6 text-sidebar-text-active [&>button]:text-sidebar-text [&>button:hover]:bg-sidebar-active">
+              <SheetTitle className="sr-only">Navigation</SheetTitle>
+              <div className="mb-[22px] px-2.5">
+                <Logo />
+              </div>
+              <NavList onNavigate={() => setNavOpen(false)} />
+            </SheetContent>
+          </Sheet>
+          <LogoMark size={28} />
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-3 sm:gap-[18px]">
           <NotificationBell />
 
-          <div className="h-8 w-px bg-border" />
-
-          <div className="relative">
-            <button
-              onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-secondary"
-            >
-              <div className={`flex h-8 w-8 items-center justify-center rounded-full ${isAdmin ? "bg-primary/10" : "bg-blue-500/10"}`}>
-                {isAdmin ? (
-                  <Shield className="h-4 w-4 text-primary" />
-                ) : (
-                  <Building2 className="h-4 w-4 text-blue-500" />
-                )}
-              </div>
-              <div className="flex flex-col items-start">
-                <span className="text-sm font-semibold text-foreground">{user?.name || "User"}</span>
-                <span className="text-[10px] text-muted-foreground">{user ? ROLE_LABELS[user.role] : "Guest"}</span>
-              </div>
-              <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${showUserMenu ? "rotate-180" : ""}`} />
-            </button>
-
-            <AnimatePresence>
-              {showUserMenu && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-white border border-border shadow-lg overflow-hidden"
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="flex min-h-11 items-center gap-2.5 rounded-md px-1.5 text-left transition-colors hover:bg-accent"
+                aria-label={`Account menu, ${user?.name ?? "user"}, ${roleLabel}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sidebar-active text-[13px] text-sidebar-text-active"
                 >
-                  {/* User Info */}
-                  <div className="px-4 py-3 border-b border-border">
-                    <p className="text-sm font-medium text-foreground">{user?.name}</p>
-                    <p className="text-xs text-muted-foreground">{user?.email}</p>
-                    <span className={`inline-flex items-center mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                      isAdmin ? "bg-primary/10 text-primary" : "bg-blue-500/10 text-blue-600"
-                    }`}>
-                      {user ? ROLE_LABELS[user.role] : "Guest"}
-                    </span>
-                  </div>
-                  
-                  {/* Logout Button */}
-                  <button
-                    onClick={handleLogout}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-sm text-destructive hover:bg-destructive/10 transition-colors"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    <span>Sign out</span>
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+                  {initials(user?.name)}
+                </span>
+                <span className="hidden leading-tight sm:block">
+                  <span className="block text-sm font-medium text-ink">{user?.name || "User"}</span>
+                  <span className="block text-xs text-muted-foreground">{roleLabel}</span>
+                </span>
+                <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="font-normal">
+                <span className="block text-sm font-medium text-ink">{user?.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{user?.email}</span>
+                <span className="mt-1 block text-xs text-muted-foreground">{roleLabel}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => logout()} className="min-h-10 text-danger-fg focus:bg-danger-bg focus:text-danger-fg">
+                <LogOut className="size-4 text-danger" aria-hidden="true" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </header>
