@@ -55,6 +55,7 @@ describe("formatShare", () => {
 describe("formatInrExact", () => {
   it("shows exact rupees with Indian grouping", () => {
     expect(formatInrExact(123456.5)).toBe("₹1,23,456.50");
-    expect(formatInrExact(0)).toBe("₹0.00");
+    expect(formatInrExact(0)).toBe("₹0");
+    expect(formatInrExact(240000)).toBe("₹2,40,000");
   });
 });

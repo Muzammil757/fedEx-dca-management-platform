@@ -27,9 +27,12 @@ export function formatInr(amount: number | null | undefined): string {
   return MISSING;
 }
 
-// Exact rupees for one case's amounts: ₹1,23,456.50.
-const inrExact = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
-export const formatInrExact = (amount: number): string => inrExact.format(amount);
+// Full rupees for detail panels: ₹2,40,000, with paise only when there are
+// any (₹1,23,456.50).
+const inrWhole = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+const inrPaise = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const formatInrExact = (amount: number): string =>
+  (Math.round(amount * 100) % 100 === 0 ? inrWhole : inrPaise).format(amount);
 
 // A 0–100 value: "71.1%".
 export function formatPercent(value: number | null | undefined): string {
