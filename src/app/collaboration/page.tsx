@@ -2,9 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import {
   MessageSquare,
   FileText,
@@ -85,7 +83,6 @@ export default function CollaborationPage() {
   // Backend data integration
   const { data, isLoading, error, refresh } = useAppData();
   
-  const [newNote, setNewNote] = useState("");
   const [viewRole, setViewRole] = useState("Enterprise");
 
   // Get activities from backend or use default
@@ -156,18 +153,6 @@ export default function CollaborationPage() {
     return Array.from(participantMap.values()).slice(0, 5);
   }, [data?.recentActivities, data?.dcaAgencies]);
 
-  // Documents placeholder - derived from case context
-  const sharedDocuments = useMemo(() => {
-    if (!data?.cases || data.cases.length === 0) return [];
-    
-    // Generate document names from case numbers
-    return data.cases.slice(0, 3).map(c => ({
-      name: `Case_${c.caseNumber}_docs.pdf`,
-      size: `${Math.floor(Math.random() * 900 + 100)} KB`,
-      date: getRelativeTime(new Date(c.updatedAt)),
-    }));
-  }, [data?.cases]);
-
 
   // First load (no data yet) shows skeletons; a failed first load shows Retry.
   const firstLoad = !data && isLoading;
@@ -214,24 +199,6 @@ export default function CollaborationPage() {
           <TabsContent value="notes">
             <div className="grid grid-cols-1 gap-[22px] lg:grid-cols-3">
               <div className="flex min-w-0 flex-col gap-[22px] lg:col-span-2">
-                <Panel title="Add an update">
-                  <div className="space-y-3">
-                    <Textarea
-                      placeholder="Type your note. Everyone on the case can see it."
-                      aria-label="Update"
-                      value={newNote}
-                      onChange={(e) => setNewNote(e.target.value)}
-                      className="min-h-[100px] resize-none"
-                    />
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-xs text-muted-foreground">
-                        Posting as {viewRole === "DCA" ? "agency" : "enterprise"} user
-                      </span>
-                      <Button>Post update</Button>
-                    </div>
-                  </div>
-                </Panel>
-
                 <Panel title="Recent notes" divided>
                   {firstLoad ? (
                     <LoadingState rows={4} rowClassName="h-16" className="p-5" label="Loading notes" />
@@ -289,30 +256,6 @@ export default function CollaborationPage() {
                       ))}
                     </ul>
                   )}
-                </Panel>
-
-                <Panel title="Shared documents">
-                  {firstLoad ? (
-                    <LoadingState rows={3} rowClassName="h-9" label="Loading documents" />
-                  ) : sharedDocuments.length === 0 ? (
-                    <EmptyState>No shared documents.</EmptyState>
-                  ) : (
-                    <ul className="divide-y divide-divider">
-                      {sharedDocuments.map((doc, idx) => (
-                        <li key={idx} className="flex items-center gap-3 py-2.5">
-                          <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm">{doc.name}</p>
-                            <p className="text-xs text-muted-foreground">{doc.size}</p>
-                          </div>
-                          <span className="text-xs whitespace-nowrap text-muted-foreground">{doc.date}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <Button variant="outline" className="mt-3 w-full">
-                    Upload document
-                  </Button>
                 </Panel>
               </div>
             </div>

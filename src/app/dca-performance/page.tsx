@@ -371,7 +371,6 @@ export default function DCAPerformancePage() {
   const [flagReason, setFlagReason] = useState("");
   const [compareDCAs, setCompareDCAs] = useState<string[]>([]);
   const [selectedFunnelStage, setSelectedFunnelStage] = useState<FunnelStage | null>(null);
-  const [funnelDcaFilter, setFunnelDcaFilter] = useState<string>("all");
 
   // Auto-refresh effect
   useEffect(() => {
@@ -1150,19 +1149,6 @@ export default function DCAPerformancePage() {
             <Panel
               title="Recovery funnel by stage"
               description="Open cases by age, with the share already recovered"
-              action={
-                <Select value={funnelDcaFilter} onValueChange={setFunnelDcaFilter}>
-                  <SelectTrigger className="w-[190px]" aria-label="Agency">
-                    <SelectValue placeholder="Agency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All agencies</SelectItem>
-                    {dcas.map((dca) => (
-                      <SelectItem key={dca.id} value={dca.id}>{dca.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              }
             >
               {funnelStages.length === 0 ? (
                 <EmptyState>No cases yet.</EmptyState>
