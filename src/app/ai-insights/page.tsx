@@ -6,15 +6,7 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -22,27 +14,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Brain,
-  TrendingUp,
-  AlertTriangle,
   AlertCircle,
-  Zap,
-  ChevronRight,
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
-  ChevronLeft,
-  Info,
-  Timer,
-  CheckCircle2,
-  Gavel,
-  Target,
-  Phone,
-  Mail,
-  RefreshCw,
   ExternalLink,
-  BarChart3,
+  Gavel,
+  Mail,
+  Phone,
+  RefreshCw,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CaseId, KpiTile, PageHeader, Panel } from "@/components/shared/page";
+import { Bar, PriorityPill, SlaStatus, StatusDot, Tag, WorkflowTag, type Tone } from "@/components/shared/status";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { useAppData } from "@/lib/data/app-data-context";
 import { useAuth } from "@/lib/auth/auth-context";
 import { probabilityPercent } from "@/components/cases/engine-panels";
@@ -51,6 +37,7 @@ import { caseApi } from "@/lib/data/case-api";
 import { governanceApi, type PredictionAccuracy } from "@/lib/data/governance-api";
 import type { Case, CaseStatus } from "@/lib/data/types";
 import { allowedTransitions, type WorkflowActor } from "@/lib/workflow/case-workflow";
+import { cn } from "@/lib/utils";
 
 type InsightCase = {
   id: string;
@@ -62,7 +49,6 @@ type InsightCase = {
   prob: number;
   importance: "healthy" | "attention" | "warning" | "critical";
   riskFactors: { factor: string; severity: string }[];
-  timeLeft: string;
   raw: Case;
 };
 
@@ -88,10 +74,10 @@ function computeSummary(data: ReturnType<typeof useAppData>["data"]) {
   };
 }
 
-// Headline for the insight bar.
+// Headline for the alert strip.
 function computeInsightState(data: ReturnType<typeof useAppData>["data"]) {
   if (!data?.cases) {
-    return { state: "normal" as const, message: "Loading recovery insights..." };
+    return { state: "normal" as const, message: "" };
   }
 
   const scored = data.cases.filter(c => probabilityPercent(c.recoveryProbability) !== null);
@@ -105,13 +91,13 @@ function computeInsightState(data: ReturnType<typeof useAppData>["data"]) {
   if (lowConfidenceCases.length > 0 && lowConfidenceAmount > 100000) {
     return {
       state: "crisis" as const,
-      message: `🚨 ${lowConfidenceCases.length} case(s) below 50% recovery probability. ${formatAmount(lowConfidenceAmount)} at elevated risk.`,
+      message: `${lowConfidenceCases.length} case(s) below 50% recovery probability. ${formatAmount(lowConfidenceAmount)} at elevated risk.`,
     };
   }
   if (criticalCases.length > 0) {
     return {
       state: "risk" as const,
-      message: `⚠ ${criticalCases.length} case(s) critical or past their SLA.`,
+      message: `${criticalCases.length} case(s) critical or past their SLA.`,
     };
   }
   return {
@@ -127,124 +113,110 @@ const getImportanceFromProbability = (prob: number): InsightCase["importance"] =
   return "critical";
 };
 
-const insightStyles = {
-  crisis: { bg: "bg-gradient-to-r from-rose-600 to-rose-500", icon: AlertCircle },
-  risk: { bg: "bg-gradient-to-r from-amber-500 to-amber-400", icon: AlertTriangle },
-  normal: { bg: "bg-gradient-to-r from-blue-600 to-blue-500", icon: Brain },
+const STRIP_STYLE = {
+  crisis: { box: "border-danger-border bg-alert-bg text-alert-fg", icon: "text-danger" },
+  risk: { box: "border-rec-border bg-warning-bg text-warning-fg", icon: "text-warning" },
+} as const;
+
+const IMPORTANCE_META: Record<InsightCase["importance"], { tone: Tone; label: string; prob: string }> = {
+  critical: { tone: "danger", label: "Critical", prob: "text-danger-fg" },
+  warning: { tone: "warning", label: "Needs attention", prob: "text-warning-fg" },
+  attention: { tone: "neutral", label: "Watch", prob: "text-ink" },
+  healthy: { tone: "success", label: "Healthy", prob: "text-success-fg" },
 };
 
-function getImportanceStyles(importance: string) {
-  switch (importance) {
-    case "critical":
-      return { card: "border-l-4 border-l-rose-500 bg-rose-50/30", badge: "bg-rose-100 text-rose-700", prob: "text-rose-600" };
-    case "warning":
-      return { card: "border-l-4 border-l-amber-500 bg-amber-50/20", badge: "bg-amber-100 text-amber-700", prob: "text-amber-600" };
-    case "healthy":
-      return { card: "border-l-2 border-l-emerald-400 bg-emerald-50/10", badge: "bg-emerald-100 text-emerald-700", prob: "text-emerald-600" };
-    default:
-      return { card: "border border-slate-200 bg-white", badge: "bg-slate-100 text-slate-600", prob: "text-slate-600" };
-  }
+function severityTone(severity: string): Tone {
+  if (severity === "critical" || severity === "high") return "danger";
+  if (severity === "medium") return "warning";
+  return "neutral";
 }
 
-function getSeverityColor(severity: string) {
-  switch (severity) {
-    case "critical": return "bg-rose-100 text-rose-700 border-rose-200";
-    case "high": return "bg-rose-50 text-rose-600 border-rose-200";
-    case "medium": return "bg-amber-50 text-amber-700 border-amber-200";
-    default: return "bg-slate-50 text-slate-600 border-slate-200";
-  }
-}
-
-function getProbColor(prob: number) {
-  if (prob >= 70) return "bg-emerald-500";
-  if (prob >= 50) return "bg-amber-500";
-  return "bg-rose-500";
-}
-
-const statusLabel = (status: string) => status.replace(/_/g, " ");
+const statusLabel = (status: string) => {
+  const text = status.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
 // Predicted vs actual recovery by band (admin only).
 function AccuracyPanel() {
   const [accuracy, setAccuracy] = useState<PredictionAccuracy | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
+    setAccuracy(null);
     void governanceApi.accuracy().then((result) => {
       if (result.ok) setAccuracy(result.data.accuracy);
       else setError(result.error);
     });
   }, []);
 
+  useEffect(() => {
+    load();
+  }, [load]);
+
   const pct = formatShare;
 
   return (
-    <Card className="bg-white border-border shadow-sm">
-      <CardHeader className="pb-3 border-b border-border/50 bg-slate-50/50">
-        <CardTitle className="text-lg font-bold flex items-center gap-2">
-          <BarChart3 className="h-5 w-5 text-primary" />
-          Prediction accuracy
-          {accuracy && (
-            <Badge variant="outline" className="ml-2 text-[10px] font-bold">
-              {accuracy.cases} final cases
-            </Badge>
-          )}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="p-4 space-y-4">
+    <Panel
+      title="Prediction accuracy"
+      description={accuracy ? `${accuracy.cases} final cases` : undefined}
+      divided
+    >
+      <div className="space-y-4 p-5">
         {error ? (
-          <p className="text-sm text-rose-600">{error}</p>
+          <ErrorState message={`Prediction accuracy could not be loaded. ${error}`} onRetry={load} />
         ) : !accuracy ? (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <LoadingState rows={4} rowClassName="h-9" label="Loading prediction accuracy" />
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="-mx-5 overflow-x-auto px-5">
+              <table className="w-full min-w-[520px] text-sm">
                 <thead>
-                  <tr className="border-b border-border/50 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                    <th className="text-left p-2">Predicted band</th>
-                    <th className="text-right p-2">Cases</th>
-                    <th className="text-right p-2">Recovered</th>
-                    <th className="text-right p-2">Mean predicted</th>
-                    <th className="text-right p-2">Actual</th>
+                  <tr className="border-b border-divider">
+                    <th className="eyebrow py-2 pr-3 text-left">Predicted band</th>
+                    <th className="eyebrow px-3 py-2 text-right">Cases</th>
+                    <th className="eyebrow px-3 py-2 text-right">Recovered</th>
+                    <th className="eyebrow px-3 py-2 text-right">Mean predicted</th>
+                    <th className="eyebrow py-2 pl-3 text-right">Actual</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/50">
+                <tbody className="divide-y divide-divider">
                   {accuracy.bands.map((band) => (
                     <tr key={band.label}>
-                      <td className="p-2 font-medium">{band.label}</td>
-                      <td className="p-2 text-right">{band.cases}</td>
-                      <td className="p-2 text-right">{band.cases ? band.recovered : "–"}</td>
-                      <td className="p-2 text-right">{pct(band.predicted)}</td>
-                      <td className="p-2 text-right font-bold">{pct(band.actual)}</td>
+                      <td className="py-2.5 pr-3 font-medium">{band.label}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{band.cases}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{band.cases ? band.recovered : "–"}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{pct(band.predicted)}</td>
+                      <td className="py-2.5 pl-3 text-right font-medium tabular-nums">{pct(band.actual)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap gap-4 text-xs">
+            <div className="flex flex-wrap gap-x-6 gap-y-2 text-[13px]">
               <span>
                 <span className="text-muted-foreground">Brier score: </span>
-                <span className="font-bold">{accuracy.brierScore === null ? "–" : accuracy.brierScore.toFixed(4)}</span>
+                <span className="font-medium tabular-nums">{accuracy.brierScore === null ? "–" : accuracy.brierScore.toFixed(4)}</span>
                 <span className="text-muted-foreground"> (lower is better; 0.25 is a coin flip)</span>
               </span>
               <span>
                 <span className="text-muted-foreground">Left out (cold start): </span>
-                <span className="font-bold">{accuracy.excludedColdStart}</span>
+                <span className="font-medium tabular-nums">{accuracy.excludedColdStart}</span>
                 <span className="text-muted-foreground">
                   {" "}predictions made when fewer than {accuracy.minTrainingCases} cases had finished
                 </span>
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground">{accuracy.method}</p>
+            <p className="text-xs text-muted-foreground">{accuracy.method}</p>
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   );
 }
 
 export default function IntelligencePage() {
-  const { data, refresh, caseChanged } = useAppData();
+  const { data, isLoading, error: dataError, refresh, caseChanged } = useAppData();
   // Actions follow the case workflow (docs/PLAN.md section 6): each button
   // shows only when the server will accept it from this user.
   const { user, isAdmin } = useAuth();
@@ -253,8 +225,6 @@ export default function IntelligencePage() {
     : null;
 
   const computedInsight = useMemo(() => computeInsightState(data), [data]);
-  const currentInsightStyle = insightStyles[computedInsight.state];
-  const InsightIcon = currentInsightStyle.icon;
   const summary = useMemo(() => computeSummary(data), [data]);
 
   const [cases, setCases] = useState<InsightCase[]>([]);
@@ -266,6 +236,10 @@ export default function IntelligencePage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRecomputing, setIsRecomputing] = useState(false);
   const [busyCaseId, setBusyCaseId] = useState<string | null>(null);
+
+  // First load (no data yet) shows skeletons; a failed first load shows Retry.
+  const firstLoad = !data && isLoading;
+  const loadFailed = !data && !isLoading && Boolean(dataError);
 
   // Open cases the engine has scored, lowest recovery probability first.
   useEffect(() => {
@@ -286,7 +260,6 @@ export default function IntelligencePage() {
           riskFactors: c.customer?.riskLevel
             ? [{ factor: `Risk level: ${c.customer.riskLevel}`, severity: c.customer.riskLevel === "critical" ? "critical" : c.customer.riskLevel === "high" ? "high" : "medium" }]
             : [{ factor: "Standard risk", severity: "low" }],
-          timeLeft: c.slaStatus === "on-track" ? "On track" : c.slaStatus === "at-risk" ? "⚠ At risk" : "⚠ Breached",
           raw: c,
         };
       })
@@ -355,471 +328,346 @@ export default function IntelligencePage() {
   const criticalCount = cases.filter(c => c.importance === "critical").length;
 
   return (
-    <TooltipProvider>
-      <DashboardLayout>
-        <div className="space-y-6">
-          {/* Header */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
-                <Brain className="h-6 w-6 text-primary" />
-                Recovery Insights
-              </h1>
-              <p className="text-sm text-muted-foreground flex items-center gap-2">
-                Recovery engine predictions and risk analysis
-                <span className="text-xs text-muted-foreground/70">
-                  • Updated {lastUpdated.toLocaleTimeString()}
-                </span>
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => void handleRefresh()} disabled={isRefreshing}>
-                <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
+    <DashboardLayout>
+      <div className="flex flex-col gap-[22px]">
+        <PageHeader
+          eyebrow="Recovery engine"
+          title="Recovery insights"
+          description={
+            data
+              ? `Predictions and risk for ${summary.totalAnalyzed} scored open cases · updated ${lastUpdated.toLocaleTimeString()}`
+              : "Predictions and risk for the open cases"
+          }
+          actions={
+            <>
+              <Button variant="outline" onClick={() => void handleRefresh()} disabled={isRefreshing}>
+                <RefreshCw className={cn(isRefreshing && "animate-spin")} aria-hidden="true" />
                 Refresh
               </Button>
               {isAdmin && (
-                <Button className="bg-primary hover:bg-primary/90" onClick={() => void handleRecompute()} disabled={isRecomputing}>
-                  <Zap className="mr-2 h-4 w-4" />
-                  {isRecomputing ? "Recomputing..." : "Run Prediction Model"}
+                <Button onClick={() => void handleRecompute()} disabled={isRecomputing}>
+                  {isRecomputing ? "Recomputing..." : "Run prediction model"}
                 </Button>
               )}
-            </div>
-          </div>
+            </>
+          }
+        />
 
-          {/* Insight Bar */}
-          <section className={`${currentInsightStyle.bg} rounded-xl p-4 shadow-lg`}>
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm">
-                <InsightIcon className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <p className="text-white font-bold text-lg">{computedInsight.message}</p>
-                <p className="text-white/80 text-sm">Based on {summary.totalAnalyzed} scored open cases</p>
-              </div>
-            </div>
-          </section>
+        {loadFailed && (
+          <ErrorState message={`Recovery insights could not be loaded. ${dataError}`} onRetry={() => void refresh()} />
+        )}
 
-          {/* Summary Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Card className="bg-white border-border hover:shadow-md transition-all">
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                        <CheckCircle2 className="h-4 w-4" />
-                      </div>
-                      <span className="text-[10px] font-bold text-muted-foreground uppercase">High Confidence</span>
-                    </div>
-                    <p className="text-2xl font-extrabold text-foreground">{summary.highConfidence.toLocaleString()}</p>
-                    <p className="text-[10px] text-emerald-600 font-semibold">{share(summary.highConfidence, summary.totalAnalyzed)}</p>
-                  </CardContent>
-                </Card>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p className="text-xs">Cases with 80% or higher recovery probability</p>
-              </TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Card className="bg-white border-border hover:shadow-md transition-all">
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                        <AlertTriangle className="h-4 w-4" />
-                      </div>
-                      <span className="text-[10px] font-bold text-muted-foreground uppercase">Medium Confidence</span>
-                    </div>
-                    <p className="text-2xl font-extrabold text-foreground">{summary.mediumConfidence.toLocaleString()}</p>
-                    <p className="text-[10px] text-amber-600 font-semibold">{share(summary.mediumConfidence, summary.totalAnalyzed)}</p>
-                  </CardContent>
-                </Card>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p className="text-xs">Cases with 50–80% recovery probability</p>
-              </TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Card className="border-l-4 border-l-rose-500 bg-rose-50/30 hover:shadow-md transition-all">
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
-                        <AlertCircle className="h-4 w-4" />
-                      </div>
-                      <span className="text-[10px] font-bold text-muted-foreground uppercase">Low Confidence</span>
-                    </div>
-                    <p className="text-2xl font-extrabold text-rose-700">{summary.lowConfidence.toLocaleString()}</p>
-                    <p className="text-[10px] text-rose-600 font-semibold">{share(summary.lowConfidence, summary.totalAnalyzed)}</p>
-                  </CardContent>
-                </Card>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p className="text-xs">Cases below 50% recovery probability</p>
-              </TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Card className="bg-white border-border hover:shadow-md transition-all">
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                        <Target className="h-4 w-4" />
-                      </div>
-                      <span className="text-[10px] font-bold text-muted-foreground uppercase">Predicted Recovery</span>
-                    </div>
-                    <p className="text-2xl font-extrabold text-foreground">{formatAmount(summary.predictedRecovery)}</p>
-                    <p className="text-[10px] text-primary font-semibold">{formatPercent(summary.avgRecoveryProb)} avg probability</p>
-                  </CardContent>
-                </Card>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p className="text-xs">Overdue amount of each open case times its recovery probability</p>
-              </TooltipContent>
-            </Tooltip>
-          </div>
-
-          {isAdmin && <AccuracyPanel />}
-
-          {/* Prioritized insights */}
-          <Card className="bg-white border-border shadow-sm">
-            <CardHeader className="pb-3 border-b border-border/50 bg-slate-50/50">
-              <CardTitle className="text-lg font-bold flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-primary" />
-                Cases by recovery probability
-                <Badge variant="outline" className="ml-2 text-[10px] font-bold bg-rose-50 text-rose-600 border-rose-200">
-                  {criticalCount} Critical
-                </Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              {cases.length === 0 ? (
-                <div className="p-12 text-center">
-                  <CheckCircle2 className="h-12 w-12 text-emerald-500 mx-auto mb-4" />
-                  <p className="text-lg font-bold text-foreground">No scored cases</p>
-                  <p className="text-sm text-muted-foreground">The engine has not scored any open case yet</p>
-                </div>
+        {/* Alert strip: only when cases are at risk. */}
+        {firstLoad ? (
+          <div className="h-[50px] animate-pulse rounded-[10px] bg-divider" aria-hidden="true" />
+        ) : (
+          computedInsight.state !== "normal" && (
+            <div
+              role="status"
+              className={cn(
+                "flex items-center gap-3 rounded-[10px] border px-[18px] py-3.5 text-sm",
+                STRIP_STYLE[computedInsight.state].box
+              )}
+            >
+              {computedInsight.state === "crisis" ? (
+                <AlertCircle className={cn("size-[18px] shrink-0", STRIP_STYLE.crisis.icon)} strokeWidth={1.8} aria-hidden="true" />
               ) : (
-                <div className="divide-y divide-border/50">
-                  {paginatedCases.map((item) => {
-                    const styles = getImportanceStyles(item.importance);
-                    const isCritical = item.importance === "critical";
-                    const isExpanded = expandedCards.has(item.id);
-                    const targets = targetsOf(item.raw);
-                    const busy = busyCaseId === item.id;
+                <AlertTriangle className={cn("size-[18px] shrink-0", STRIP_STYLE.risk.icon)} strokeWidth={1.8} aria-hidden="true" />
+              )}
+              <span className="font-medium">{computedInsight.message}</span>
+            </div>
+          )
+        )}
 
-                    return (
-                      <div key={item.id} className={`p-5 transition-colors ${styles.card}`}>
-                        <div className="flex items-start justify-between mb-4">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span>{isCritical ? "🔴" : item.importance === "warning" ? "🟠" : "🟢"}</span>
-                              <span className="font-bold text-foreground">{item.customer}</span>
-                              <Badge variant="outline" className="text-[10px] font-mono">
-                                {item.caseNumber}
-                              </Badge>
-                              <Badge variant="outline" className="text-[10px] capitalize">
-                                {statusLabel(item.raw.status)}
-                              </Badge>
-                            </div>
-                            <p className="text-2xl font-extrabold text-foreground">
-                              {formatInr(item.amount)}
-                            </p>
-                            <div className="flex items-center gap-2 pt-1">
-                              {item.customerPhone && (
-                                <a
-                                  href={`tel:${item.customerPhone}`}
-                                  className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-100 text-emerald-700 hover:bg-emerald-200 text-[10px] font-bold"
-                                >
-                                  <Phone className="h-3 w-3" /> Call
-                                </a>
-                              )}
-                              {item.customerEmail && (
-                                <a
-                                  href={`mailto:${item.customerEmail}?subject=Regarding Case ${item.caseNumber}`}
-                                  className="flex items-center gap-1 px-2 py-1 rounded bg-blue-100 text-blue-700 hover:bg-blue-200 text-[10px] font-bold"
-                                >
-                                  <Mail className="h-3 w-3" /> Email
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                          <div className="text-right space-y-2">
-                            <div className="flex items-center gap-2 justify-end">
-                              <span className="text-[10px] font-bold text-muted-foreground uppercase">
-                                Recovery Probability
-                              </span>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button className="focus:outline-none">
-                                    <Info className="h-3.5 w-3.5 text-muted-foreground hover:text-primary transition-colors" />
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  <p className="text-xs">
-                                    From the recovery engine, trained on this enterprise&apos;s final cases. The case page shows the factors.
-                                  </p>
-                                </TooltipContent>
-                              </Tooltip>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <div className="w-24 h-2.5 rounded-full overflow-hidden bg-slate-100">
-                                <div className={`h-full ${getProbColor(item.prob)}`} style={{ width: `${item.prob}%` }} />
-                              </div>
-                              <span className={`text-lg font-extrabold ${styles.prob}`}>{formatPercent(item.prob)}</span>
-                            </div>
-                            <Badge className={`text-[9px] font-bold ${styles.badge}`}>{item.timeLeft}</Badge>
-                          </div>
+        {/* Summary tiles */}
+        <section aria-label="Key figures" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3.5">
+          {firstLoad || loadFailed ? (
+            Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="h-[122px] animate-pulse rounded-lg bg-divider" aria-hidden="true" />
+            ))
+          ) : (
+            <>
+              <KpiTile
+                label="High confidence (80% or more)"
+                value={summary.highConfidence.toLocaleString()}
+                note={share(summary.highConfidence, summary.totalAnalyzed)}
+              />
+              <KpiTile
+                label="Medium confidence (50–80%)"
+                value={summary.mediumConfidence.toLocaleString()}
+                note={share(summary.mediumConfidence, summary.totalAnalyzed)}
+              />
+              <KpiTile
+                label="Low confidence (below 50%)"
+                value={summary.lowConfidence.toLocaleString()}
+                note={share(summary.lowConfidence, summary.totalAnalyzed)}
+                tone={summary.lowConfidence > 0 ? "negative" : "muted"}
+              />
+              <KpiTile
+                label="Predicted recovery"
+                value={formatAmount(summary.predictedRecovery)}
+                note={`${formatPercent(summary.avgRecoveryProb)} average probability`}
+              />
+            </>
+          )}
+        </section>
+
+        {isAdmin && <AccuracyPanel />}
+
+        {/* Cases, lowest recovery probability first */}
+        <Panel
+          title="Cases by recovery probability"
+          description="Lowest probability first. Probabilities come from the recovery engine, trained on this enterprise's final cases; the case page shows the factors."
+          action={criticalCount > 0 ? <Tag tone="danger">{criticalCount} critical</Tag> : undefined}
+          divided
+        >
+          {firstLoad ? (
+            <LoadingState rows={4} rowClassName="h-24" className="p-5" label="Loading cases" />
+          ) : loadFailed ? (
+            <div className="p-5">
+              <ErrorState message="The cases could not be loaded." onRetry={() => void refresh()} />
+            </div>
+          ) : cases.length === 0 ? (
+            <div className="p-5">
+              <EmptyState>The engine has not scored any open case yet.</EmptyState>
+            </div>
+          ) : (
+            <ul className="divide-y divide-divider">
+              {paginatedCases.map((item) => {
+                const meta = IMPORTANCE_META[item.importance];
+                const isExpanded = expandedCards.has(item.id);
+                const targets = targetsOf(item.raw);
+                const busy = busyCaseId === item.id;
+
+                return (
+                  <li key={item.id} className={cn("px-5 py-[18px]", item.importance === "critical" && "bg-selected")}>
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusDot tone={meta.tone}>
+                            <span className="font-medium text-ink">{item.customer}</span>
+                          </StatusDot>
+                          <CaseId>{item.caseNumber}</CaseId>
+                          <WorkflowTag>{statusLabel(item.raw.status)}</WorkflowTag>
                         </div>
-
-                        {/* Expandable content */}
-                        <div className={`overflow-hidden transition-all ${isExpanded ? "max-h-[500px]" : "max-h-0"}`}>
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-border/50">
-                            <div className="space-y-2">
-                              <p className="text-[10px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-amber-500" />
-                                Risk Factors
-                              </p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {item.riskFactors.map((rf) => (
-                                  <Badge key={rf.factor} variant="outline" className={`text-[10px] font-medium ${getSeverityColor(rf.severity)}`}>
-                                    {rf.factor}
-                                  </Badge>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="space-y-2">
-                              <p className="text-[10px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                                <Target className="h-3 w-3 text-primary" />
-                                Priority
-                              </p>
-                              <p className="text-sm font-semibold text-foreground capitalize">
-                                {item.raw.priority}
-                                {item.raw.priorityScore !== null && ` · score ${item.raw.priorityScore}`}
-                              </p>
-                            </div>
-                            <div className="space-y-2">
-                              <p className="text-[10px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                                <Timer className="h-3 w-3 text-primary" />
-                                Ageing
-                              </p>
-                              <p className="text-sm font-semibold text-foreground">
-                                {item.raw.agingDays} days past due
-                                {item.raw.dcaAgency && ` · ${item.raw.dcaAgency.agencyName}`}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Action Buttons */}
-                        <div className="mt-4 flex items-center justify-between">
-                          <Button variant="ghost" size="sm" className="text-xs h-8" onClick={() => toggleExpand(item.id)}>
-                            {isExpanded ? (
-                              <><ChevronUp className="h-3 w-3 mr-1" /> Less</>
-                            ) : (
-                              <><ChevronDown className="h-3 w-3 mr-1" /> More</>
-                            )}
-                          </Button>
-
-                          <div className="flex gap-2">
-                            <Button variant="outline" size="sm" className="text-xs h-8" onClick={() => openDetails(item)}>
-                              View Details
-                            </Button>
-                            <Button variant="outline" size="sm" className="text-xs h-8" asChild>
-                              <Link href={`/cases/${item.id}`}>
-                                Open case <ExternalLink className="ml-1 h-3 w-3" />
-                              </Link>
-                            </Button>
-                            {targets.includes("legal_review") && (
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                className="text-xs h-8 font-bold"
-                                disabled={busy}
-                                onClick={() => void changeStatus(item, "legal_review", "sent to legal review")}
-                              >
-                                <Gavel className="h-3 w-3 mr-1" />
-                                Legal Action
+                        <p className="font-serif text-[26px] leading-tight tabular-nums">{formatInr(item.amount)}</p>
+                        {(item.customerPhone || item.customerEmail) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {item.customerPhone && (
+                              <Button variant="outline" size="sm" asChild>
+                                <a href={`tel:${item.customerPhone}`}>
+                                  <Phone aria-hidden="true" /> Call
+                                </a>
                               </Button>
                             )}
-                            {targets.includes("escalated") && (
-                              <Button
-                                size="sm"
-                                className="text-xs h-8 font-bold bg-amber-500 hover:bg-amber-600"
-                                disabled={busy}
-                                onClick={() => void changeStatus(item, "escalated", "escalated")}
-                              >
-                                <Zap className="h-3 w-3 mr-1" />
-                                Escalate
+                            {item.customerEmail && (
+                              <Button variant="outline" size="sm" asChild>
+                                <a href={`mailto:${item.customerEmail}?subject=Regarding Case ${item.caseNumber}`}>
+                                  <Mail aria-hidden="true" /> Email
+                                </a>
                               </Button>
                             )}
                           </div>
+                        )}
+                      </div>
+                      <div className="w-full max-w-[220px] space-y-2 sm:text-right">
+                        <p className="eyebrow">Recovery probability</p>
+                        <div className="flex items-center gap-3">
+                          <Bar percent={item.prob} className="flex-1" />
+                          <span className={cn("font-serif text-xl tabular-nums", meta.prob)}>{formatPercent(item.prob)}</span>
+                        </div>
+                        <SlaStatus status={item.raw.slaStatus} />
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="mt-4 grid grid-cols-1 gap-4 border-t border-divider pt-4 md:grid-cols-3">
+                        <div className="space-y-2">
+                          <p className="eyebrow">Risk factors</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {item.riskFactors.map((rf) => (
+                              <Tag key={rf.factor} tone={severityTone(rf.severity)}>{rf.factor}</Tag>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <p className="eyebrow">Priority</p>
+                          <PriorityPill priority={item.raw.priority} score={item.raw.priorityScore} />
+                        </div>
+                        <div className="space-y-2">
+                          <p className="eyebrow">Ageing</p>
+                          <p className="text-sm">
+                            {item.raw.agingDays} days past due
+                            {item.raw.dcaAgency && ` · ${item.raw.dcaAgency.agencyName}`}
+                          </p>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    )}
 
-              {/* Pagination */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-slate-50/50">
-                  <p className="text-xs text-muted-foreground">
-                    Showing {(currentPage - 1) * ITEMS_PER_PAGE + 1} to {Math.min(currentPage * ITEMS_PER_PAGE, cases.length)} of {cases.length}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={currentPage === 1}
-                      onClick={() => setCurrentPage(p => p - 1)}
-                      className="h-8 px-2"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                      Prev
-                    </Button>
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                        <Button
-                          key={page}
-                          variant={currentPage === page ? "default" : "outline"}
-                          size="sm"
-                          onClick={() => setCurrentPage(page)}
-                          className="h-8 w-8 p-0"
-                        >
-                          {page}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => toggleExpand(item.id)} aria-expanded={isExpanded}>
+                        {isExpanded ? (
+                          <><ChevronUp aria-hidden="true" /> Less</>
+                        ) : (
+                          <><ChevronDown aria-hidden="true" /> More</>
+                        )}
+                      </Button>
+
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" size="sm" onClick={() => openDetails(item)}>
+                          View details
                         </Button>
-                      ))}
+                        <Button variant="outline" size="sm" asChild>
+                          <Link href={`/cases/${item.id}`}>
+                            Open case <ExternalLink aria-hidden="true" />
+                          </Link>
+                        </Button>
+                        {targets.includes("legal_review") && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={busy}
+                            onClick={() => void changeStatus(item, "legal_review", "sent to legal review")}
+                          >
+                            <Gavel aria-hidden="true" />
+                            Legal action
+                          </Button>
+                        )}
+                        {targets.includes("escalated") && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={busy}
+                            onClick={() => void changeStatus(item, "escalated", "escalated")}
+                          >
+                            <Zap aria-hidden="true" />
+                            Escalate
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={currentPage === totalPages}
-                      onClick={() => setCurrentPage(p => p + 1)}
-                      className="h-8 px-2"
-                    >
-                      Next
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                  </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {!firstLoad && !loadFailed && cases.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider px-[18px] py-3 text-[13px] text-muted-foreground">
+              <span>
+                Showing {(currentPage - 1) * ITEMS_PER_PAGE + 1}–{Math.min(currentPage * ITEMS_PER_PAGE, cases.length)} of {cases.length}
+              </span>
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>
+                    Previous
+                  </Button>
+                  <span className="px-2 tabular-nums">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <Button variant="outline" size="sm" disabled={currentPage === totalPages} onClick={() => setCurrentPage(p => p + 1)}>
+                    Next
+                  </Button>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          )}
+        </Panel>
 
-          {/* View Details Dialog */}
-          <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
-            <DialogContent className="sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle className="text-lg font-bold flex items-center gap-2">
-                  <Brain className="h-5 w-5 text-primary" />
-                  Case Details
-                  {selectedCase && (
-                    <Badge variant="outline" className="ml-2 font-mono text-xs">
-                      {selectedCase.caseNumber}
-                    </Badge>
+        {/* View details dialog */}
+        <Dialog open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Case details</DialogTitle>
+              {selectedCase && <CaseId>{selectedCase.caseNumber}</CaseId>}
+            </DialogHeader>
+            {selectedCase && (
+              <div className="space-y-4">
+                <div className="rounded-md border border-divider bg-canvas p-4">
+                  <p className="eyebrow mb-2">Customer</p>
+                  <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Name</dt>
+                      <dd className="text-sm font-medium">{selectedCase.customer}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Amount</dt>
+                      <dd className="text-sm font-medium tabular-nums">{formatInr(selectedCase.amount)}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">Email</dt>
+                      <dd className="truncate text-sm">{selectedCase.customerEmail || "–"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Phone</dt>
+                      <dd className="text-sm">{selectedCase.customerPhone || "–"}</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="rounded-md border border-divider bg-canvas p-4">
+                  <p className="eyebrow mb-2">Recovery engine</p>
+                  <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Recovery probability</dt>
+                      <dd className="flex items-center gap-2">
+                        <Bar percent={selectedCase.prob} className="flex-1" />
+                        <span className="text-sm font-medium tabular-nums">{formatPercent(selectedCase.prob)}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Priority</dt>
+                      <dd><PriorityPill priority={selectedCase.raw.priority} score={selectedCase.raw.priorityScore} /></dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Status</dt>
+                      <dd><WorkflowTag>{statusLabel(selectedCase.raw.status)}</WorkflowTag></dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">SLA</dt>
+                      <dd><SlaStatus status={selectedCase.raw.slaStatus} /></dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div>
+                  <p className="eyebrow mb-2">Risk factors</p>
+                  <ul className="space-y-2">
+                    {selectedCase.riskFactors.map((rf, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2 rounded-md border border-divider px-3 py-2">
+                        <span className="text-sm">{rf.factor}</span>
+                        <Tag tone={severityTone(rf.severity)}>{statusLabel(rf.severity)}</Tag>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {selectedCase.customerPhone && (
+                    <Button variant="outline" className="flex-1" asChild>
+                      <a href={`tel:${selectedCase.customerPhone}`}>
+                        <Phone aria-hidden="true" /> Call
+                      </a>
+                    </Button>
                   )}
-                </DialogTitle>
-              </DialogHeader>
-              {selectedCase && (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-lg bg-slate-50 border border-border">
-                    <p className="text-xs font-bold text-muted-foreground uppercase mb-2">Customer Information</p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Name</p>
-                        <p className="text-sm font-bold">{selectedCase.customer}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Amount</p>
-                        <p className="text-sm font-bold text-rose-600">{formatInr(selectedCase.amount)}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Email</p>
-                        <p className="text-sm font-medium">{selectedCase.customerEmail || "–"}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Phone</p>
-                        <p className="text-sm font-medium">{selectedCase.customerPhone || "–"}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-lg bg-primary/5 border border-primary/20">
-                    <p className="text-xs font-bold text-muted-foreground uppercase mb-2">Recovery engine</p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Recovery Probability</p>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-2 rounded-full bg-slate-200">
-                            <div
-                              className={`h-full rounded-full ${getProbColor(selectedCase.prob)}`}
-                              style={{ width: `${selectedCase.prob}%` }}
-                            />
-                          </div>
-                          <span className="text-sm font-bold">{formatPercent(selectedCase.prob)}</span>
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Priority</p>
-                        <p className="text-sm font-bold capitalize">
-                          {selectedCase.raw.priority}
-                          {selectedCase.raw.priorityScore !== null && ` · score ${selectedCase.raw.priorityScore}`}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Status</p>
-                        <p className="text-sm font-bold capitalize">{statusLabel(selectedCase.raw.status)}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">SLA</p>
-                        <p className="text-sm font-bold">{selectedCase.timeLeft}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground uppercase mb-2">Risk Factors</p>
-                    <div className="space-y-2">
-                      {selectedCase.riskFactors.map((rf, i) => (
-                        <div key={i} className="flex items-center justify-between p-2 rounded bg-slate-50 border border-border">
-                          <span className="text-sm">{rf.factor}</span>
-                          <Badge className={`text-[10px] ${getSeverityColor(rf.severity)}`}>{rf.severity}</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2 pt-2">
-                    {selectedCase.customerPhone && (
-                      <Button variant="outline" className="flex-1" asChild>
-                        <a href={`tel:${selectedCase.customerPhone}`}>
-                          <Phone className="h-4 w-4 mr-2" /> Call
-                        </a>
-                      </Button>
-                    )}
-                    {selectedCase.customerEmail && (
-                      <Button variant="outline" className="flex-1" asChild>
-                        <a href={`mailto:${selectedCase.customerEmail}?subject=Regarding Case ${selectedCase.caseNumber}`}>
-                          <Mail className="h-4 w-4 mr-2" /> Email
-                        </a>
-                      </Button>
-                    )}
-                    <Button className="flex-1" asChild>
-                      <Link href={`/cases/${selectedCase.id}`}>
-                        Open case <ExternalLink className="h-4 w-4 ml-2" />
-                      </Link>
+                  {selectedCase.customerEmail && (
+                    <Button variant="outline" className="flex-1" asChild>
+                      <a href={`mailto:${selectedCase.customerEmail}?subject=Regarding Case ${selectedCase.caseNumber}`}>
+                        <Mail aria-hidden="true" /> Email
+                      </a>
                     </Button>
-                  </div>
+                  )}
+                  <Button className="flex-1" asChild>
+                    <Link href={`/cases/${selectedCase.id}`}>
+                      Open case <ExternalLink aria-hidden="true" />
+                    </Link>
+                  </Button>
                 </div>
-              )}
-            </DialogContent>
-          </Dialog>
-        </div>
-      </DashboardLayout>
-    </TooltipProvider>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      </div>
+    </DashboardLayout>
   );
 }
