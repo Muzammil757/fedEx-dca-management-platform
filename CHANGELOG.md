@@ -8,6 +8,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Removed
 - Collaboration: the "Post update" box and "Upload document" button (neither did anything), and the shared-documents list, which was generated from case numbers with random file sizes.
+- Collaboration: the "Enterprise view / Agency view" switch, which only changed the label of the removed update box.
 - Agencies: the agency selector on the recovery funnel, which did not filter it.
 
 ## [0.7.0] - 2026-12-23
