@@ -10,17 +10,17 @@ type GlobalErrorProps = {
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
+      <body className="flex min-h-screen items-center justify-center bg-canvas p-4 font-sans text-ink">
         <div className="max-w-md w-full text-center space-y-6">
           <div className="space-y-2">
-            <h1 className="text-2xl font-bold text-destructive">Something went wrong</h1>
+            <h1 className="font-serif text-[28px] font-normal text-ink">Something went wrong</h1>
             <p className="text-muted-foreground">
               An unexpected error occurred. Please try again.
             </p>
           </div>
           <button
             onClick={reset}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex h-[42px] items-center justify-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-sidebar-active"
           >
             Try again
           </button>
@@ -29,7 +29,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
                 Error details
               </summary>
-              <pre className="mt-2 text-xs bg-muted p-2 rounded overflow-auto">
+              <pre className="mt-2 overflow-auto rounded-md bg-divider p-3 font-mono text-xs">
                 {error.message}
                 {error.stack && <div className="mt-2 text-muted-foreground">{error.stack}</div>}
                 {error.digest && <div className="mt-2 text-muted-foreground">Digest: {error.digest}</div>}
