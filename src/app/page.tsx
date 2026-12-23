@@ -613,7 +613,7 @@ export default function HomePage() {
           )}
 
           {/* KPI tiles: click for the breakdown. */}
-          <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5 lg:grid-cols-3 2xl:grid-cols-6">
+          <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] sm:gap-3.5 lg:grid-cols-3 min-[1440px]:grid-cols-6">
             {firstLoad || loadFailed
               ? Array.from({ length: 6 }, (_, i) => (
                   <div key={i} className="h-[92px] animate-pulse rounded-lg bg-divider sm:h-[122px]" aria-hidden="true" />

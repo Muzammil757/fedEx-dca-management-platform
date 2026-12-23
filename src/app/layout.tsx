@@ -5,9 +5,11 @@ import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/auth-context";
 import { AppDataProvider } from "@/lib/data/app-data-context";
 
+// Variable font with the optical-size axis, as the design screens load it:
+// large headings use the display cut, which is narrower than the text cut.
 const sourceSerif = Source_Serif_4({
   subsets: ["latin"],
-  weight: ["400", "600"],
+  axes: ["opsz"],
   variable: "--font-source-serif",
   display: "swap",
 });

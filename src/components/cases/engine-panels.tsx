@@ -613,7 +613,7 @@ export function AllocationDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="gap-0 p-0 sm:max-w-[680px]">
+      <DialogContent className="gap-0 p-0 sm:max-w-[680px] sm:p-0">
         <DialogHeader className="px-4 pt-5 pr-14 sm:px-7 sm:pt-6">
           <DialogTitle className="text-[22px] sm:text-[26px]">
             {isUnassigned ? "Allocate" : "Re-allocate"} {c.caseNumber}
