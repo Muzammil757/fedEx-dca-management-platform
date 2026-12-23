@@ -409,6 +409,11 @@ Also in this release:
 - Step 2 (all APIs) is done: migrations `0005` and `0006` are applied to dev and `npm run smoke` passes (765 checks).
   - First SLA job run on dev: 5 open cases checked; 1 at-risk warning (DCA-2026-005) and 1 breach (DCA-2026-003, already escalated; admin and DCA Manager notified). Rule 1 escalated DCA-2026-005 and notified its manager. Rules 2–4 changed nothing. No agency was flagged: 30-day compliance was Ridgeview 80% (10 cases), Partner 73.7% (18), Northstar 76.9% (13). 2 alerts and 3 notifications in all; 36 snapshot rows.
   - A second run created no alerts, notifications or changes.
+- Step 3 (UI) is done, waiting for the browser check (23 Dec 2026). `npm run check` and `npm run smoke` pass (771 checks).
+  - Notification bell, Automation (rule builder, SLA policies, run now) and the Audit Log viewer.
+  - SLA Monitoring, DCA Performance, Dashboard and Recovery Insights: every button calls the API or is removed.
+  - Dashboard: section 8 KPIs, 12-month trend, ageing buckets, cost of collection. Recovery Insights: the accuracy panel (admin).
+  - Case list: a "Review" filter for the DCA Manager (rule 2).
 
 ### Phase 7: Interface polish — `v0.8.0`
 
