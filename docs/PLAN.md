@@ -471,11 +471,11 @@ No styling changes before Phase 7; until then the current visual style stays.
 
 Branch `feat/v1.0-finish`. Showcase quality, no extra features.
 
-- [ ] Ingestion API: admin section (Automation page, Integrations tab) to create and revoke API keys; a key is shown once, stored hashed (SHA-256) and scoped to the enterprise
-- [ ] `POST /api/v1/ingest/cases` with an API key: bulk create or update (at most 500 accounts), zod validation, idempotent on `external_account_id`, a result per account, one import batch (`source: api`) and audit rows; new cases are scored and ranked as in the CSV import
-- [ ] "Reset demo data" (admin only, confirm dialog): restores the demo enterprise to its seeded state and resets the demo passwords from `DEMO_PASSWORD`; audit-logged; safe to run repeatedly
-- [ ] Smoke checks for the ingestion endpoint, key handling and the reset
-- [ ] README: what it does, architecture diagram (Mermaid), stack, three roles, key flows (allocation, SLA and escalation, audit), the engine described as statistical scoring (not ML), API example with curl, local setup, scripts, versions, live link; desktop and phone screenshots from the Playwright setup in `docs/screenshots`
+- [x] Ingestion API: admin section (Automation page, Integrations tab) to create and revoke API keys; a key is shown once, stored hashed (SHA-256) and scoped to the enterprise
+- [x] `POST /api/v1/ingest/cases` with an API key: bulk create or update (at most 500 accounts), zod validation, idempotent on `external_account_id`, a result per account, one import batch (`source: api`) and audit rows; new cases are scored and ranked as in the CSV import
+- [x] "Reset demo data" (admin only, confirm dialog): restores the demo enterprise to its seeded state and resets the demo passwords from `DEMO_PASSWORD`; audit-logged; safe to run repeatedly
+- [x] Smoke checks for the ingestion endpoint, key handling and the reset
+- [x] README: what it does, architecture diagram (Mermaid), stack, three roles, key flows (allocation, SLA and escalation, audit), the engine described as statistical scoring (not ML), API example with curl, local setup, scripts, versions, live link; desktop and phone screenshots from the Playwright setup in `docs/screenshots`
 - [ ] Migrations and env vars on Supabase and Vercel (release steps; done by the maintainer)
 
 Phase 8 decisions (23 Dec 2026):
@@ -485,6 +485,7 @@ Phase 8 decisions (23 Dec 2026):
 - Ingestion acts for the admin who created the key: the import batch and audit rows name that admin and the key ("via API key …").
 - An account with a known `external_account_id` updates its case only while the case is open (amounts, due date, notes; the overdue amount may not go below what is paid). A final case, a duplicate ID in the same request, or an invalid row is rejected with reasons; the other rows still go through. Results: `created`, `updated`, `unchanged`, `rejected`.
 - Reset demo data: the demo enterprise's cases, customers, imports, archive, notifications and audit rows are deleted, SLA policies, the four seeded rules and the seeded agencies' settings are restored, agencies added in the app are removed, then the demo seed runs again and the engine recomputes, all under one lock. Passwords are set as `npm run db:seed` sets them: `ADMIN_PASSWORD` and `DCA_PASSWORD` for those two accounts when set, `DEMO_PASSWORD` (required) for everyone else and as the fallback; other users' sessions are revoked. Active API keys and monthly agency snapshots (rewritten by the daily job) are kept; revoked keys are removed with the audit log that mentions them. One audit row records the reset.
+- Released as `v1.0.0`.
 
 ## 8. KPIs
 
