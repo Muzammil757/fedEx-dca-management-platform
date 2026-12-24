@@ -141,24 +141,28 @@ curl -X POST https://fed-ex-dca-managment.vercel.app/api/v1/ingest/cases \
 
 ## Demo logins
 
-`npm run db:seed` creates the enterprise (FedEx) and three agencies:
+Try it at **https://fed-ex-dca-managment.vercel.app** with any of these:
 
 | Role | Email | Password |
 |---|---|---|
-| Enterprise admin | `ADMIN_EMAIL` (`admin@yourcompany.com` by default) | `ADMIN_PASSWORD` |
-| DCA manager, Partner Collection Agency | `DCA_EMAIL` (`dca@partner.com` by default) | `DCA_PASSWORD` |
-| DCA manager, Ridgeview Recovery Partners | `manager@ridgeview.example` | `DEMO_PASSWORD` |
-| DCA manager, Northstar Collections | `manager@northstar.example` | `DEMO_PASSWORD` |
-| DCA agents | `agent1@partner.example`, `agent2@partner.example`, `agent@ridgeview.example` | `DEMO_PASSWORD` |
+| Enterprise admin (FedEx) | `admin@yourcompany.com` | `admin@123` |
+| DCA manager, Partner Collection Agency | `dca@partner.com` | `manager@123` |
+| DCA agent, Partner Collection Agency | `agent1@partner.example` | `agent@123` |
+| Other agents | `agent2@partner.example`, `agent@ridgeview.example` | `agent@123` |
+| Other DCA managers | `manager@ridgeview.example` (Ridgeview Recovery Partners), `manager@northstar.example` (Northstar Collections) | `agent@123` |
 
-Passwords come from your environment and are not published here. Ask the maintainer for the live demo's.
+The live demo is shared, so other visitors may have changed the data. **It resets automatically every day** at 05:00 UTC, right after the daily SLA job, and everyone is signed out then.
+
+Locally, `npm run db:seed` creates the same enterprise and three agencies, and the passwords come from your environment: `ADMIN_PASSWORD` for the admin, `DCA_PASSWORD` for the first manager and `DEMO_PASSWORD` for everyone else.
 
 **Reset demo data** (Automation → Integrations, admin only, with a confirm step) puts the demo enterprise back to its seeded state:
 - cases, customers, imports, notifications and the audit log are replaced by the seed;
-- SLA policies, default rules and agencies are restored, and agencies added in the app are removed;
+- SLA policies, default rules and agencies are restored, including agency names, and agencies added in the app are removed;
 - passwords are set as the seed sets them, and every other user is signed out.
 
 Active API keys are kept (revoked ones go with the old audit log). It runs in one locked transaction, takes about half a minute, and is safe to run repeatedly. The reset itself is the first row of the new audit log.
+
+The daily cron (`/api/cron/daily`) runs the same reset after the SLA job on any deployment where `DEMO_PASSWORD` is set. That scheduled run is logged as "daily cron", removes all API keys and signs everyone out.
 
 ![Agent on a phone](docs/screenshots/agent-phone.png)
 
@@ -195,7 +199,7 @@ npm run dev                     # http://localhost:3000
 | `CRON_SECRET` | Bearer secret Vercel Cron sends to `/api/cron/daily` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Enterprise admin created by `db:seed` |
 | `DCA_EMAIL`, `DCA_PASSWORD`, `DCA_NAME`, `DCA_AGENCY_NAME` | Manager and name of the first agency |
-| `DEMO_PASSWORD` | The other demo users. Also required by Reset demo data (at least 8 characters), which uses it for every account whose own variable is not set |
+| `DEMO_PASSWORD` | The other demo users. Also required by Reset demo data (at least 8 characters), which uses it for every account whose own variable is not set. When set, the daily cron also resets the demo data |
 | `NEXT_PUBLIC_APP_URL` | Public URL of the app |
 
 The seeds are idempotent: a second run adds only what is missing and never changes an existing user's password.
@@ -223,6 +227,7 @@ Every release is tagged and described in [CHANGELOG.md](CHANGELOG.md). The scope
 
 | Version | Release |
 |---|---|
+| `v1.0.1` | Open live demo: published demo logins, daily automatic reset |
 | `v1.0.0` | Ingestion API with enterprise API keys, Reset demo data, this README |
 | `v0.8.1` | Desktop layout fix for laptop and wide screens |
 | `v0.8.0` | Interface polish: the "Private Bank" design, phone layout for all roles |
