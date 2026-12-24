@@ -1,4 +1,4 @@
-import { and, desc, eq, notInArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { cases, type NewCase } from "@/lib/db/schema";
 import { FINISHED_STATUSES } from "@/lib/workflow/case-workflow";
@@ -109,6 +109,24 @@ export async function findCaseForUpdate(scope: Scope, id: string, tx: Tx) {
   return row;
 }
 
+// One ingestion request per enterprise at a time, so two requests with the
+// same new account ID cannot both create it.
+export async function lockEnterpriseIngestion(enterpriseOrgId: string, tx: Tx) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"ingest:" + enterpriseOrgId}))`);
+}
+
+// Inside a transaction: the cases with these external account IDs
+// (ingestion API), locked until commit, in id order.
+export async function findCasesByExternalIdsForUpdate(scope: Scope, externalIds: string[], tx: Tx) {
+  if (externalIds.length === 0) return [];
+  return tx
+    .select()
+    .from(cases)
+    .where(and(scope.cases(), inArray(cases.externalAccountId, externalIds)))
+    .orderBy(asc(cases.id))
+    .for("update");
+}
+
 // New cases are created by the service for the caller's own enterprise.
 export async function insertCase(values: NewCase, executor: Executor = db) {
   const [created] = await executor.insert(cases).values(values).returning();
@@ -117,7 +135,7 @@ export async function insertCase(values: NewCase, executor: Executor = db) {
 
 export async function insertCases(values: NewCase[], executor: Executor = db) {
   if (values.length === 0) return [];
-  return executor.insert(cases).values(values).returning({ id: cases.id });
+  return executor.insert(cases).values(values).returning({ id: cases.id, caseNumber: cases.caseNumber });
 }
 
 export async function updateCaseById(

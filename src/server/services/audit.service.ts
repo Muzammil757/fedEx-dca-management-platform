@@ -39,7 +39,12 @@ export type ActivityAction =
   | "sla_run"
   | "rule_action"
   | "flag_review"
-  | "flag_agency";
+  | "flag_agency"
+  // Phase 8: an API key revoked, accounts pushed through the ingestion
+  // API, and the demo data reset.
+  | "revoke"
+  | "ingest"
+  | "demo_reset";
 
 export type EntityType =
   | "customer"
@@ -55,7 +60,9 @@ export type EntityType =
   | "sla_policy"
   | "sla_alert"
   | "automation_rule"
-  | "activity_log";
+  | "activity_log"
+  | "api_key"
+  | "demo_data";
 
 export interface RecordActivityParams {
   user: Pick<AuthUser, "id" | "email" | "role" | "orgId" | "orgType">;

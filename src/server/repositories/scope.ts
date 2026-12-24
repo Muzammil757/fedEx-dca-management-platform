@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import {
   activityLogs,
   allocationDecisions,
+  apiKeys,
   automationRules,
   caseNotes,
   completedCasesArchive,
@@ -102,6 +103,11 @@ export function scoped(user: ScopeUser) {
     // admin-only, since the score table shows every agency.
     allocationDecisions(): SQL {
       return caseChild(allocationDecisions.caseId);
+    },
+
+    // Ingestion API keys belong to their enterprise; only its admin sees them.
+    apiKeys(): SQL {
+      return isAdmin ? eq(apiKeys.enterpriseOrgId, user.orgId) : none;
     },
 
     // Import batches belong to the enterprise that imported them.
