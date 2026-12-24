@@ -12,6 +12,7 @@ export type ErrorCode =
   | "conflict"
   | "invalid_transition"
   | "role_mismatch"
+  | "unavailable"
   | "internal";
 
 export class AppError extends Error {
@@ -48,6 +49,10 @@ export const invalidTransition = (message: string) =>
 // Right password, wrong sign-in tab (POST /api/auth/login).
 export const roleMismatch = (message: string) =>
   new AppError(403, "role_mismatch", message);
+
+// The server is missing configuration the action needs (e.g. an env var).
+export const unavailable = (message: string) =>
+  new AppError(503, "unavailable", message);
 
 // ============================================
 // ERROR -> HTTP RESPONSE (the only place errors are mapped)
