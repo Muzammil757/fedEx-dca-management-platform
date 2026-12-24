@@ -4,10 +4,9 @@
 // coverage KPI (docs/PLAN.md section 8) cover seeded data like any other.
 // Idempotent: a record that already has an audit row is skipped.
 import { sql } from "drizzle-orm";
-import type { drizzle } from "drizzle-orm/postgres-js";
-import type * as schema from "./schema";
+import type { SeedDb } from "./seed-history";
 
-type Db = ReturnType<typeof drizzle<typeof schema>>;
+type Db = SeedDb;
 
 const ACTOR = "demo seed";
 
