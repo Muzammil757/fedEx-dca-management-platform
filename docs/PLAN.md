@@ -476,7 +476,7 @@ Branch `feat/v1.0-finish`. Showcase quality, no extra features.
 - [x] "Reset demo data" (admin only, confirm dialog): restores the demo enterprise to its seeded state and resets the demo passwords from `DEMO_PASSWORD`; audit-logged; safe to run repeatedly
 - [x] Smoke checks for the ingestion endpoint, key handling and the reset
 - [x] README: what it does, architecture diagram (Mermaid), stack, three roles, key flows (allocation, SLA and escalation, audit), the engine described as statistical scoring (not ML), API example with curl, local setup, scripts, versions, live link; desktop and phone screenshots from the Playwright setup in `docs/screenshots`
-- [ ] Migrations and env vars on Supabase and Vercel (release steps; done by the maintainer)
+- [x] Migrations and env vars on Supabase and Vercel (release steps; done by the maintainer)
 
 Phase 8 decisions (23 Dec 2026):
 - **Demo video removed from scope.**
