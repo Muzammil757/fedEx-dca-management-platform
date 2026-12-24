@@ -1,7 +1,8 @@
 "use client";
 
 // Automation (admin only): the "if X then Y" rules the daily SLA job runs,
-// the SLA policies per priority, and a button to run the job now.
+// the SLA policies per priority, a button to run the job now, and the
+// Integrations tab (ingestion API keys, reset demo data).
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +10,7 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { formatDateTime } from "@/components/cases/case-display";
 import { RuleBuilderDialog } from "@/components/automation/rule-builder";
 import { SlaPoliciesEditor } from "@/components/automation/sla-policies";
+import { IntegrationsTab } from "@/components/automation/integrations";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -137,6 +139,7 @@ export default function AutomationPage() {
           <TabsList variant="underline">
             <TabsTrigger value="rules">Rules</TabsTrigger>
             <TabsTrigger value="policies">SLA policies</TabsTrigger>
+            <TabsTrigger value="integrations">Integrations</TabsTrigger>
           </TabsList>
 
           <TabsContent value="rules">
@@ -204,6 +207,10 @@ export default function AutomationPage() {
             <Panel title="SLA policies" description="Deadlines per priority.">
               <SlaPoliciesEditor />
             </Panel>
+          </TabsContent>
+
+          <TabsContent value="integrations">
+            <IntegrationsTab />
           </TabsContent>
         </Tabs>
       </div>

@@ -11,6 +11,8 @@ import type { listScorecards } from "@/server/services/scorecards.service";
 import type { listAlerts, toPolicyDto } from "@/server/services/sla.service";
 import type { DailyRunSummary } from "@/server/services/daily-job.service";
 import type { RecomputeSummary } from "@/server/services/scoring.service";
+import type { toApiKeyDto } from "@/server/services/api-keys.service";
+import type { resetDemoData } from "@/server/services/demo-reset.service";
 import { call, json, type CaseDetail } from "./case-api";
 
 export type { DashboardKpis, DailyRunSummary, RecomputeSummary };
@@ -19,6 +21,8 @@ export type NotificationItem = NotificationList["notifications"][number];
 export type SlaPolicyDto = ReturnType<typeof toPolicyDto>;
 export type SlaAlertDto = Awaited<ReturnType<typeof listAlerts>>[number];
 export type RuleDto = ReturnType<typeof toRuleDto>;
+export type ApiKeyDto = ReturnType<typeof toApiKeyDto>;
+export type DemoResetResult = Awaited<ReturnType<typeof resetDemoData>>;
 export type RuleList = Awaited<ReturnType<typeof listRules>>;
 export type Scorecard = Awaited<ReturnType<typeof listScorecards>>[number];
 export type PredictionAccuracy = Awaited<ReturnType<typeof getPredictionAccuracy>>;
@@ -93,6 +97,11 @@ export const governanceApi = {
   accuracy: () => call<{ accuracy: PredictionAccuracy }>("/api/engine/accuracy"),
   // Existing v0.5 endpoint: rescore every open case (admin).
   recomputeEngine: () => call<{ summary: RecomputeSummary }>("/api/engine/recompute", json("POST", {})),
+
+  apiKeys: () => call<{ apiKeys: ApiKeyDto[] }>("/api/api-keys"),
+  createApiKey: (name: string) => call<{ key: string; apiKey: ApiKeyDto }>("/api/api-keys", json("POST", { name })),
+  revokeApiKey: (id: string) => call<{ apiKey: ApiKeyDto }>(`/api/api-keys/${id}`, { method: "DELETE" }),
+  resetDemoData: () => call<{ result: DemoResetResult }>("/api/demo/reset", { method: "POST" }),
 
   auditLogs: (filters: AuditFilters & { limit?: number; offset?: number }) =>
     call<{ logs: AuditRow[]; total: number; limit: number; offset: number }>(`/api/activity-logs${query(filters)}`),
