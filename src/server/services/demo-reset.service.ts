@@ -6,6 +6,7 @@ import type { CustomerSegment, NewAutomationRule, NewSlaPolicy } from "@/lib/db/
 import { forbidden, unavailable } from "@/server/errors";
 import {
   deleteActivityLogs,
+  deleteAllApiKeys,
   deleteEnterpriseData,
   deleteNotifications,
   deleteOtherAgencies,
@@ -16,13 +17,14 @@ import {
   listUsersOfOrgs,
   lockDemoReset,
   restoreAgency,
+  restoreDcaNames,
   restoreSeededRules,
   setPasswords,
   upsertSlaPolicies,
 } from "@/server/repositories/demo-reset.repository";
-import { scoped } from "@/server/repositories/scope";
+import { enterpriseScope, scoped } from "@/server/repositories/scope";
 import type { AuthUser } from "./auth.service";
-import { recordActivity } from "./audit.service";
+import { recordActivity, recordSystemActivity } from "./audit.service";
 import { recomputeEnterprise } from "./scoring.service";
 
 // SLA policies and automation rules as migration 0004 seeds them.
@@ -83,6 +85,9 @@ const agencyDefaults = (specialization: string, maxActiveCases = 50) => ({
   commissionRate: "10.00",
 });
 
+// As npm run db:seed names the first agency when DCA_AGENCY_NAME is unset.
+const FIRST_AGENCY_DEFAULT_NAME = "Partner Collection Agency";
+
 const MIN_PASSWORD = 8;
 function password(name: string, required: boolean): string | undefined {
   const value = process.env[name];
@@ -91,65 +96,93 @@ function password(name: string, required: boolean): string | undefined {
   return undefined;
 }
 
+// Who runs a reset: an admin of the demo enterprise from the app, or the
+// daily cron with no signed-in user (v1.0.1).
+type ResetRun = { kind: "admin"; admin: AuthUser } | { kind: "schedule" };
+const SCHEDULE_LABEL = "daily cron";
+
 // ============================================
-// RESET DEMO DATA (admin of the demo enterprise). One transaction under a
-// lock, so it is safe to run repeatedly or twice at once: the enterprise's
-// data and audit trail are deleted, settings and seeded agencies restored,
-// agencies added in the app removed, passwords set as npm run db:seed sets
-// them, other users signed out, and the demo seed run again. One audit row
-// records the reset; the engine recompute follows after commit. Active API
-// keys and monthly agency snapshots are kept; revoked keys are removed.
-// docs/PLAN.md, "Phase 8 decisions".
+// RESET DEMO DATA. One transaction under a lock, so it is safe to run
+// repeatedly or twice at once: the enterprise's data and audit trail are
+// deleted, settings and seeded agencies restored (names included), agencies
+// added in the app removed, passwords set as npm run db:seed sets them,
+// users signed out, and the demo seed run again. One audit row records the
+// reset; the engine recompute follows after commit. Monthly agency
+// snapshots are kept. From the app, active API keys are kept and the admin
+// stays signed in; on the schedule, every key goes and everyone signs in
+// again. docs/PLAN.md, "Phase 8 decisions" and "v1.0.1".
 // ============================================
-export async function resetDemoData(admin: AuthUser) {
+export function resetDemoData(admin: AuthUser) {
+  return runReset({ kind: "admin", admin });
+}
+
+export function resetDemoDataOnSchedule() {
+  return runReset({ kind: "schedule" });
+}
+
+async function runReset(run: ResetRun) {
   const demoPassword = password("DEMO_PASSWORD", true)!;
   const adminPassword = password("ADMIN_PASSWORD", false) ?? demoPassword;
   const managerPassword = password("DCA_PASSWORD", false) ?? demoPassword;
-  const scope = scoped(admin);
   const startedAt = Date.now();
 
   const report = await db.transaction(async (tx) => {
-    await lockDemoReset(admin.orgId, tx);
-
     const enterprise = await findOrgByName(demo.enterpriseOrgName, tx);
-    if (!enterprise || enterprise.id !== admin.orgId) {
+    if (run.kind === "admin" && enterprise?.id !== run.admin.orgId) {
       throw forbidden(`Reset demo data is only for the demo enterprise (${demo.enterpriseOrgName})`);
     }
-    // The seeded DCA organizations: the first is the one its demo agents
-    // belong to (its name comes from DCA_AGENCY_NAME at seed time).
+    if (!enterprise) throw unavailable(`The demo enterprise (${demo.enterpriseOrgName}) is missing. Run npm run db:seed first.`);
+    await lockDemoReset(enterprise.id, tx);
+    // The admin's own scope; on the schedule, the same reach for the demo
+    // enterprise (enterpriseScope), used only inside this reset.
+    const scope = run.kind === "admin" ? scoped(run.admin) : enterpriseScope(enterprise.id);
+
+    // The seeded DCA organizations, found through their seeded users: an
+    // admin can rename an agency (and its organization), but not a user.
     const firstAgent = await findUserWithOrgByEmail(demo.firstAgency.agents[0].email, tx);
-    const second = await findOrgByName(demo.secondAgency.name, tx);
-    const third = await findOrgByName(demo.thirdAgency.name, tx);
-    if (!firstAgent || !second || !third) {
+    const secondManager = await findUserWithOrgByEmail(demo.secondAgency.manager.email, tx);
+    const thirdManager = await findUserWithOrgByEmail(demo.thirdAgency.manager.email, tx);
+    if (!firstAgent || !secondManager || !thirdManager) {
       throw unavailable("The demo organizations are missing. Run npm run db:seed first.");
     }
-    const dcaOrgIds = [firstAgent.orgId, second.id, third.id];
-    const people = await listUsersOfOrgs([admin.orgId, ...dcaOrgIds], tx);
+    const dcaOrgIds = [firstAgent.orgId, secondManager.orgId, thirdManager.orgId];
+    const people = await listUsersOfOrgs([enterprise.id, ...dcaOrgIds], tx);
     const firstManager = people.find((u) => u.orgId === firstAgent.orgId && u.role === "dca_manager");
     if (!firstManager) throw unavailable("The first demo agency has no manager. Run npm run db:seed first.");
 
     const deleted = await deleteEnterpriseData(scope, tx);
-    await deleteNotifications(admin.orgId, people.map((u) => u.id), tx);
+    await deleteNotifications(enterprise.id, people.map((u) => u.id), tx);
     const auditRows = await deleteActivityLogs(scope, dcaOrgIds, tx);
-    await deleteRevokedApiKeys(scope, tx);
+    if (run.kind === "admin") await deleteRevokedApiKeys(scope, tx);
+    else await deleteAllApiKeys(scope, tx);
 
     await upsertSlaPolicies(
-      SEEDED_POLICIES.map((p) => ({ ...p, notifyRoles: [...p.notifyRoles], atRiskPercent: 80, enterpriseOrgId: admin.orgId })),
+      SEEDED_POLICIES.map((p) => ({ ...p, notifyRoles: [...p.notifyRoles], atRiskPercent: 80, enterpriseOrgId: enterprise.id })),
       tx
     );
-    await restoreSeededRules(scope, SEEDED_RULES.map((r) => ({ ...r, enterpriseOrgId: admin.orgId, active: true })), tx);
-    await restoreAgency(firstAgent.orgId, agencyDefaults("both"), tx);
-    await restoreAgency(second.id, agencyDefaults(demo.secondAgency.specialization), tx);
-    await restoreAgency(third.id, agencyDefaults(demo.thirdAgency.specialization, demo.thirdAgency.maxActiveCases), tx);
+    await restoreSeededRules(scope, SEEDED_RULES.map((r) => ({ ...r, enterpriseOrgId: enterprise.id, active: true })), tx);
+    // Agencies added in the app go first, which frees any seeded name one
+    // of them took; then the seeded names and settings come back.
     const agenciesRemoved = await deleteOtherAgencies(scope, dcaOrgIds, tx);
+    await restoreDcaNames(
+      [
+        { orgId: firstAgent.orgId, name: process.env.DCA_AGENCY_NAME || FIRST_AGENCY_DEFAULT_NAME },
+        { orgId: secondManager.orgId, name: demo.secondAgency.name },
+        { orgId: thirdManager.orgId, name: demo.thirdAgency.name },
+      ],
+      tx
+    );
+    await restoreAgency(firstAgent.orgId, agencyDefaults("both"), tx);
+    await restoreAgency(secondManager.orgId, agencyDefaults(demo.secondAgency.specialization), tx);
+    await restoreAgency(thirdManager.orgId, agencyDefaults(demo.thirdAgency.specialization, demo.thirdAgency.maxActiveCases), tx);
 
     // Three hashes, not one per user (bcrypt is slow on purpose).
-    const admins = people.filter((u) => u.orgId === admin.orgId && u.role === "enterprise_admin").map((u) => u.id);
+    const admins = people.filter((u) => u.orgId === enterprise.id && u.role === "enterprise_admin").map((u) => u.id);
     const rest = people.filter((u) => !admins.includes(u.id) && u.id !== firstManager.id).map((u) => u.id);
     await setPasswords(admins, await bcrypt.hash(adminPassword, 12), tx);
     await setPasswords([firstManager.id], await bcrypt.hash(managerPassword, 12), tx);
     await setPasswords(rest, await bcrypt.hash(demoPassword, 12), tx);
-    await deleteSessionsExcept(people.map((u) => u.id), admin.id, tx);
+    await deleteSessionsExcept(people.map((u) => u.id), run.kind === "admin" ? run.admin.id : null, tx);
 
     await seedDemoBusinessData(tx, firstManager.email);
 
@@ -160,20 +193,23 @@ export async function resetDemoData(admin: AuthUser) {
       agenciesRemoved,
       passwordsReset: people.length,
     };
-    await recordActivity(
-      {
-        user: admin,
-        action: "demo_reset",
-        entityType: "demo_data",
-        entityName: demo.enterpriseOrgName,
-        description: `Reset the demo data: ${deleted.cases} case(s) and ${auditRows} audit row(s) replaced by the seeded data; ${people.length} demo password(s) reset`,
-        newValues: summary,
-      },
-      tx
-    );
-    return summary;
+    const audit = {
+      action: "demo_reset" as const,
+      entityType: "demo_data" as const,
+      entityName: demo.enterpriseOrgName,
+      description:
+        `Reset the demo data${run.kind === "schedule" ? " (daily)" : ""}: ${deleted.cases} case(s) and ` +
+        `${auditRows} audit row(s) replaced by the seeded data; ${people.length} demo password(s) reset`,
+      newValues: summary,
+    };
+    if (run.kind === "admin") await recordActivity({ user: run.admin, ...audit }, tx);
+    else await recordSystemActivity({ ...audit, enterpriseOrgId: enterprise.id, actorLabel: SCHEDULE_LABEL }, tx);
+    return { enterpriseOrgId: enterprise.id, summary };
   });
 
-  const recompute = await recomputeEnterprise(admin.orgId, admin);
-  return { ...report, openCases: recompute.openCases, seconds: Math.round((Date.now() - startedAt) / 100) / 10 };
+  const recompute =
+    run.kind === "admin"
+      ? await recomputeEnterprise(report.enterpriseOrgId, run.admin)
+      : await recomputeEnterprise(report.enterpriseOrgId, null, new Date(), SCHEDULE_LABEL);
+  return { ...report.summary, openCases: recompute.openCases, seconds: Math.round((Date.now() - startedAt) / 100) / 10 };
 }
