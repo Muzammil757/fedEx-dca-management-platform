@@ -215,7 +215,9 @@ export type RecomputeSummary = {
 export async function recomputeEnterprise(
   enterpriseOrgId: string,
   actor: AuthUser | null,
-  now = new Date()
+  now = new Date(),
+  // Who the audit row names when there is no signed-in actor.
+  systemLabel = "npm run engine:recompute"
 ): Promise<RecomputeSummary> {
   return db.transaction(async (tx) => {
     await lockEnterpriseRanking(enterpriseOrgId, tx);
@@ -263,7 +265,7 @@ export async function recomputeEnterprise(
       await recordActivity({ user: actor, ...audit }, tx);
     } else {
       await recordSystemActivity(
-        { ...audit, enterpriseOrgId, actorLabel: "npm run engine:recompute" },
+        { ...audit, enterpriseOrgId, actorLabel: systemLabel },
         tx
       );
     }

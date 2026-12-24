@@ -487,6 +487,23 @@ Phase 8 decisions (23 Dec 2026):
 - Reset demo data: the demo enterprise's cases, customers, imports, archive, notifications and audit rows are deleted, SLA policies, the four seeded rules and the seeded agencies' settings are restored, agencies added in the app are removed, then the demo seed runs again and the engine recomputes, all under one lock. Passwords are set as `npm run db:seed` sets them: `ADMIN_PASSWORD` and `DCA_PASSWORD` for those two accounts when set, `DEMO_PASSWORD` (required) for everyone else and as the fallback; other users' sessions are revoked. Active API keys and monthly agency snapshots (rewritten by the daily job) are kept; revoked keys are removed with the audit log that mentions them. One audit row records the reset.
 - Released as `v1.0.0`.
 
+#### v1.0.1: open live demo
+
+Branch `fix/v1.0.1-open-demo`. The live demo is open to anyone with the README's logins and is reset every day.
+
+- [x] README "Demo logins": the live link and the demo logins with their passwords; a note that the demo resets every day
+- [x] Daily cron (`/api/cron/daily`): after the SLA job, the demo reset runs, so the live demo starts each day from the seeded state; under 60 s, safe to run twice
+- [x] No demo or password hint on the login page or anywhere in the app
+
+Decisions (v1.0.1, 24 Dec 2026):
+- The reset runs after the SLA job, so each day starts from the seeded state with no alerts yet, and a visitor can still run the SLA job and watch alerts fire (demo flow, step 6).
+- The cron skips the reset, and says so in its response, when `DEMO_PASSWORD` is not set (a deployment that is not the demo). With no signed-in admin, the scheduled reset is recorded as a system action ("daily cron"), removes all API keys (visitors' keys must not pile up to the cap of 10), and signs every demo user out.
+- With public admin access, a visitor can rename an agency, which renames its organization. The reset now finds the seeded DCA organizations through their seeded users, not by name, and restores the agency and organization names before it seeds.
+- Live passwords come from Vercel: `ADMIN_PASSWORD`, `DCA_PASSWORD` and `DEMO_PASSWORD` set to the README's values; the next reset applies them.
+- Timing: from a local machine (about 180 ms per database round trip) the SLA job and the reset together take about 62 s, almost all of it waiting on round trips. A Vercel function is much closer to the database (Supabase eu-west-1), so the same work takes well under 60 s there. The route keeps `maxDuration = 300` as a margin and reports `seconds` in its response. Two overlapping calls: the second gets 409 from the SLA job's lock and changes nothing; a second call after the first ends on the same seeded state.
+
+Released as `v1.0.1`.
+
 ## 8. KPIs
 
 | KPI | Formula | Outcome it tracks |

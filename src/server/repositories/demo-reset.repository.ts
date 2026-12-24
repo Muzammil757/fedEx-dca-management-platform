@@ -72,6 +72,24 @@ export async function deleteRevokedApiKeys(scope: Scope, tx: Tx) {
   await tx.delete(apiKeys).where(and(scope.apiKeys(), isNotNull(apiKeys.revokedAt)));
 }
 
+// The scheduled reset of the public demo removes every key.
+export async function deleteAllApiKeys(scope: Scope, tx: Tx) {
+  await tx.delete(apiKeys).where(scope.apiKeys());
+}
+
+// Seeded names back on the seeded DCA organizations and their agencies.
+// Organization names are unique, and agencies may have swapped names, so
+// every organization first gets a placeholder, then its seeded name.
+export async function restoreDcaNames(orgs: { orgId: string; name: string }[], tx: Tx) {
+  for (const { orgId } of orgs) {
+    await tx.update(organizations).set({ name: `reset:${orgId}` }).where(eq(organizations.id, orgId));
+  }
+  for (const { orgId, name } of orgs) {
+    await tx.update(organizations).set({ name, updatedAt: new Date() }).where(eq(organizations.id, orgId));
+    await tx.update(dcaAgencies).set({ agencyName: name }).where(eq(dcaAgencies.orgId, orgId));
+  }
+}
+
 export async function upsertSlaPolicies(values: NewSlaPolicy[], tx: Tx) {
   for (const v of values) {
     await tx
@@ -135,9 +153,13 @@ export async function setPasswords(userIds: string[], passwordHash: string, tx: 
     .where(inArray(users.id, userIds));
 }
 
-// Everyone but the admin who ran the reset signs in again.
-export async function deleteSessionsExcept(userIds: string[], keepUserId: string, tx: Tx) {
+// Everyone but the admin who ran the reset (if any) signs in again.
+export async function deleteSessionsExcept(userIds: string[], keepUserId: string | null, tx: Tx) {
   await tx
     .delete(authSessions)
-    .where(and(inArray(authSessions.userId, userIds), ne(authSessions.userId, keepUserId)));
+    .where(
+      keepUserId
+        ? and(inArray(authSessions.userId, userIds), ne(authSessions.userId, keepUserId))
+        : inArray(authSessions.userId, userIds)
+    );
 }

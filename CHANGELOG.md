@@ -6,6 +6,20 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-24
+
+The live demo is open: the README publishes the demo logins, and the demo data resets itself every day.
+
+### Changed
+- README "Demo logins" lists the live demo link and its logins, and notes the daily reset. The login page and the app show no demo or password hints.
+- The daily cron (`/api/cron/daily`) runs the demo reset after the SLA job when `DEMO_PASSWORD` is set, and reports the reset and the total `seconds`. Elsewhere it reports the reset as skipped. The scheduled reset is logged as the system actor "daily cron", removes all API keys and signs every user out.
+
+### Fixed
+- The demo reset now finds the seeded agencies through their seeded users and restores their agency and organization names, so an agency renamed in the app no longer breaks the reset.
+
+### Deployment
+- Set `ADMIN_PASSWORD=admin@123`, `DCA_PASSWORD=manager@123` and `DEMO_PASSWORD=agent@123` on Vercel and redeploy. They take effect at the next reset (daily at 05:00 UTC, or Automation → Integrations → Reset demo data). No migration is needed.
+
 ## [1.0.0] - 2026-12-24
 
 Phase 8, finish: enterprise systems can push overdue accounts through an API, admins can reset the demo to its seeded state, and the README describes the platform as built. The demo video is out of scope.
@@ -373,7 +387,9 @@ Phase 0: clean-up. No feature behaviour changes.
 
 Hackathon prototype as submitted to the FedEx SMART Hackathon (Top 15 finalist, IIT Madras).
 
-[Unreleased]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.8.1...v1.0.0
 [0.8.1]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Muzammil757/fedEx-dca-management-platform/compare/v0.6.0...v0.7.0
