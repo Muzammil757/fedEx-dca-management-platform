@@ -22,8 +22,10 @@
  *   - one allocation decision per history case, with the probability a
  *     model trained only on earlier final cases gave it (no leakage).
  */
-import { and, eq, inArray } from "drizzle-orm";
-import type { drizzle } from "drizzle-orm/postgres-js";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { ExtractTablesWithRelations } from "drizzle-orm";
+import type { PgDatabase } from "drizzle-orm/pg-core";
+import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { buildModel, type HistoricalCase } from "@/server/engine/model";
 import { predictRecovery } from "@/server/engine/probability";
 import { daysBetween } from "@/server/engine/segments";
@@ -41,7 +43,9 @@ import {
 } from "@/server/engine/sla";
 import * as schema from "./schema";
 
-type Db = ReturnType<typeof drizzle<typeof schema>>;
+// The database or an open transaction (seed scripts and the demo reset).
+export type SeedDb = PgDatabase<PostgresJsQueryResultHKT, typeof schema, ExtractTablesWithRelations<typeof schema>>;
+type Db = SeedDb;
 type AgencyKey = "first" | "second" | "third";
 
 export type HistoryContext = {
@@ -509,8 +513,8 @@ async function writeSlaFacts(tx: Tx, ctx: HistoryContext, planned: readonly Plan
       )
     );
   const breachedOf = new Map(planned.map((p) => [p.caseNumber, p.breached]));
-  for (const row of rows) {
-    if (!row.assignedAt || (row.status !== "closed" && row.status !== "written_off")) continue;
+  const updates = rows.flatMap((row) => {
+    if (!row.assignedAt || (row.status !== "closed" && row.status !== "written_off")) return [];
     const facts = slaFactsFor(row.caseNumber, breachedOf.get(row.caseNumber) ?? false, {
       assignedAt: row.assignedAt,
       closedAt: row.closedAt,
@@ -518,7 +522,23 @@ async function writeSlaFacts(tx: Tx, ctx: HistoryContext, planned: readonly Plan
       status: row.status,
       lastContact: row.lastContact,
     });
-    await tx.update(schema.cases).set(facts).where(eq(schema.cases.id, row.id));
+    return [{ id: row.id, ...facts }];
+  });
+  // One statement per 200 cases instead of one per case (the demo reset
+  // runs this against a remote database).
+  const ts = (d: Date | null) => (d ? d.toISOString() : null);
+  for (let i = 0; i < updates.length; i += 200) {
+    const values = sql.join(
+      updates.slice(i, i + 200).map(
+        (u) => sql`(${u.id}::uuid, ${ts(u.firstContactAt)}::timestamptz, ${ts(u.resolvedAt)}::timestamptz, ${ts(u.statusChangedAt)}::timestamptz, ${ts(u.lastContact)}::timestamptz)`
+      ),
+      sql`, `
+    );
+    await tx.execute(sql`
+      update cases set first_contact_at = v.first_contact_at, resolved_at = v.resolved_at,
+        status_changed_at = v.status_changed_at, last_contact = v.last_contact
+      from (values ${values}) as v(id, first_contact_at, resolved_at, status_changed_at, last_contact)
+      where cases.id = v.id and cases.enterprise_org_id = ${ctx.enterpriseId}`);
   }
 }
 

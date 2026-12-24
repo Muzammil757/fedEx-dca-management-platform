@@ -12,6 +12,7 @@
         "smoke": "node scripts/smoke.mjs",
         "mobile-check": "node scripts/mobile-check.mjs",
         "layout-check": "node scripts/layout-check.mjs",
+        "screenshots": "node scripts/screenshots.mjs",
         "test": "vitest run",
         "db:generate": "drizzle-kit generate",
         "db:migrate": "drizzle-kit migrate",

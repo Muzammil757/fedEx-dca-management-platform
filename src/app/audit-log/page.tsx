@@ -26,11 +26,12 @@ const ACTIONS = [
   "create", "update", "delete", "assign", "unassign", "assign_agent", "status_change", "escalate", "resolve",
   "write_off", "close", "reopen", "contact", "payment", "import", "batch_allocate", "allocation_skipped",
   "recompute", "pause", "resume", "sla_extend", "sla_run", "rule_action", "flag_review", "flag_agency",
-  "login", "logout", "export",
+  "ingest", "revoke", "demo_reset", "login", "logout", "export",
 ];
 const ENTITY_TYPES = [
   "case", "customer", "dca_agency", "user", "payment", "note", "contact_attempt", "import_batch",
-  "allocation_batch", "engine", "sla_policy", "sla_alert", "automation_rule", "activity_log",
+  "allocation_batch", "engine", "sla_policy", "sla_alert", "automation_rule", "activity_log", "api_key",
+  "demo_data",
 ];
 const label = (s: string) => s.replace(/_/g, " ");
 

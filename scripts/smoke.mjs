@@ -7,7 +7,9 @@
 // DCA users and checks that each sees exactly its tenant's cases, customers,
 // agencies and activity, and gets 404 for everything else. Of the 250
 // historical cases (HIST-*) only a sample is probed per user. The engine
-// section checks scoring, allocation, batch allocation and recompute.
+// section checks scoring, allocation, batch allocation and recompute. The
+// ingestion section creates an API key, pushes accounts and revokes it. The
+// last section resets the demo data, so the run ends on the seeded state.
 import { readFileSync } from "node:fs";
 import { config } from "dotenv";
 
@@ -1137,6 +1139,87 @@ for (const [who, cookie] of [["dca", dc], ["agent", agentCookie]]) {
 }
 check("CSV export without a session -> 401", (await req("GET", "/api/activity-logs/export")).status === 401);
 
+// ---------- Phase 8: API keys and the ingestion API ----------
+console.log("== ingestion API");
+const ingest = (key, body) => fetch(BASE + "/api/v1/ingest/cases", {
+  method: "POST",
+  headers: { "content-type": "application/json", ...(key && { authorization: `Bearer ${key}` }) },
+  body: typeof body === "string" ? body : JSON.stringify(body),
+}).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+const createdKey = await req("POST", "/api/api-keys", { cookie: ac, body: { name: "Smoke billing system" } });
+const apiKey = createdKey.json?.key;
+check("[admin] create API key -> 201, key shown once with a riq_ prefix", createdKey.status === 201 && /^riq_[A-Za-z0-9_-]{43}$/.test(apiKey ?? "")
+  && createdKey.json?.apiKey?.prefix === apiKey?.slice(0, 12), `status=${createdKey.status}`);
+const keyList = await req("GET", "/api/api-keys", { cookie: ac });
+const listed = keyList.json?.apiKeys?.find((k) => k.id === createdKey.json?.apiKey?.id);
+check("[admin] key list shows the key by prefix, never the key or its hash", keyList.status === 200 && !!listed && !listed.revokedAt
+  && !keyList.text.includes(apiKey) && !/keyHash|key_hash/.test(keyList.text), `listed=${!!listed}`);
+check("create API key without a name -> 400", (await req("POST", "/api/api-keys", { cookie: ac, body: { name: " " } })).status === 400);
+for (const [label, cookie] of [["manager A", mgrA.cookie], ["agent A1", agentA1.cookie]]) {
+  check(`[${label}] API keys -> 403 (list, create, revoke)`, (await req("GET", "/api/api-keys", { cookie })).status === 403
+    && (await req("POST", "/api/api-keys", { cookie, body: { name: "x" } })).status === 403
+    && (await req("DELETE", `/api/api-keys/${listed?.id}`, { cookie })).status === 403);
+}
+check("API keys without a session -> 401", (await req("GET", "/api/api-keys")).status === 401);
+const keyLog = ((await req("GET", `/api/activity-logs?entityId=${listed?.id}`, { cookie: ac })).json?.logs ?? [])[0];
+check("key creation is audited (prefix, no key)", keyLog?.action === "create" && keyLog?.entityType === "api_key"
+  && !JSON.stringify(keyLog).includes(apiKey), `log=${keyLog?.description}`);
+
+for (const [label, key] of [["no key", null], ["unknown key", "riq_" + "x".repeat(43)], ["session-style token", "not-a-key"]]) {
+  const r = await ingest(key, { accounts: [] });
+  check(`ingest with ${label} -> 401`, r.status === 401 && r.json?.code === "unauthorized", `status=${r.status}`);
+}
+const extId = `SMOKE-${Date.now()}`;
+const account = { external_account_id: extId, customer_name: "Smoke Ingest Ltd", customer_email: `${extId.toLowerCase()}@example.test`,
+  segment: "commercial", original_amount: 50000, overdue_amount: "42000.50", due_date: "2026-10-01", notes: "Pushed by the smoke test" };
+const firstIngest = await ingest(apiKey, { accounts: [
+  account,
+  { ...account, customer_name: "Duplicate in the request" },
+  { external_account_id: `${extId}-BAD`, customer_name: "", original_amount: -5, overdue_amount: 10, colour: "red" },
+  "not an object",
+] });
+const res = firstIngest.json?.results ?? [];
+check("ingest -> 200 with a summary: 1 created, 3 rejected", firstIngest.status === 200 && JSON.stringify(firstIngest.json?.summary) === JSON.stringify({ received: 4, created: 1, updated: 0, unchanged: 0, rejected: 3 }),
+  `status=${firstIngest.status} summary=${JSON.stringify(firstIngest.json?.summary)} error=${firstIngest.json?.error}`);
+check("ingest: one result per account, in request order", res.map((r) => `${r.index}:${r.status}`).join(",") === "0:created,1:rejected,2:rejected,3:rejected", res.map((r) => r.status).join(","));
+check("ingest: rejected accounts name their reasons", res[1]?.errors?.[0]?.includes("more than once")
+  && ["customer_name", "original_amount", "colour"].every((w) => res[2]?.errors?.some((e) => e.includes(w))), JSON.stringify(res.slice(1, 3).map((r) => r.errors)));
+const ingested = (await req("GET", `/api/cases/${res[0]?.caseId}`, { cookie: ac })).json?.case;
+if (ingested?.id) { smokeCases.push(ingested.id); smokeCustomers.push(ingested.customerId); }
+check("ingested case: unassigned, scored and ranked like a CSV import", ingested?.status === "unassigned" && ingested?.overdueAmount === "42000.50"
+  && ingested?.recoveryProbability !== null && Number.isInteger(ingested?.priorityScore) && ingested?.caseNumber === res[0]?.caseNumber,
+  `status=${ingested?.status} p=${ingested?.recoveryProbability} rank=${ingested?.priorityScore}`);
+const same = await ingest(apiKey, { accounts: [account] });
+check("ingest the same account again -> unchanged (idempotent)", same.status === 200 && same.json?.results?.[0]?.status === "unchanged"
+  && same.json?.results?.[0]?.caseId === ingested?.id && same.json?.summary?.created === 0, JSON.stringify(same.json?.summary));
+const changed = await ingest(apiKey, { accounts: [{ ...account, overdue_amount: 40000, notes: "  " }] });
+const afterUpdate = (await req("GET", `/api/cases/${ingested?.id}`, { cookie: ac })).json?.case;
+check("ingest a changed account -> updated in place", changed.json?.results?.[0]?.status === "updated" && afterUpdate?.overdueAmount === "40000.00"
+  && afterUpdate?.notes === null, `result=${changed.json?.results?.[0]?.status} overdue=${afterUpdate?.overdueAmount}`);
+const updateLog = ((await req("GET", `/api/activity-logs?entityId=${ingested?.id}&action=update`, { cookie: ac })).json?.logs ?? [])[0];
+check("the update is audited with old and new values and the key", updateLog?.oldValues?.overdueAmount === "42000.50"
+  && updateLog?.newValues?.overdueAmount === "40000" && updateLog?.newValues?.apiKeyId === listed?.id && updateLog?.description?.includes("via API key"),
+  `log=${updateLog?.description}`);
+const apiBatch = ((await req("GET", "/api/import-batches", { cookie: ac })).json?.batches ?? []).find((b) => b.source === "api");
+check("each request is an import batch (source api) with the rejected accounts", apiBatch?.fileName?.includes("Smoke billing system") && apiBatch?.rowsOk === 1 && apiBatch?.rowsFailed === 0,
+  `batch=${JSON.stringify(apiBatch && { f: apiBatch.fileName, ok: apiBatch.rowsOk, failed: apiBatch.rowsFailed })}`);
+const ingestLog = ((await req("GET", "/api/activity-logs?action=ingest&limit=3", { cookie: ac })).json?.logs ?? []);
+check("each request is audited (action ingest, by the key's admin)", ingestLog.length >= 3 && ingestLog.every((l) => l.userEmail === process.env.ADMIN_EMAIL?.toLowerCase()),
+  `rows=${ingestLog.length} by=${ingestLog[0]?.userEmail}`);
+check("[manager A] cannot see the ingested (unassigned) case", (await req("GET", `/api/cases/${ingested?.id}`, { cookie: mgrA.cookie })).status === 404);
+for (const [label, body] of [["not JSON", "nope"], ["no accounts", {}], ["empty accounts", { accounts: [] }],
+  ["501 accounts", { accounts: Array.from({ length: 501 }, () => account) }]]) {
+  const r = await ingest(apiKey, body);
+  check(`ingest 400: ${label}`, r.status === 400 && r.json?.code === "bad_request", `status=${r.status}`);
+}
+const revoked = await req("DELETE", `/api/api-keys/${listed?.id}`, { cookie: ac });
+check("[admin] revoke API key -> 200", revoked.status === 200 && !!revoked.json?.apiKey?.revokedAt, `status=${revoked.status}`);
+check("revoke again -> 409", (await req("DELETE", `/api/api-keys/${listed?.id}`, { cookie: ac })).status === 409);
+check("revoke an unknown key -> 404", (await req("DELETE", "/api/api-keys/00000000-0000-0000-0000-000000000000", { cookie: ac })).status === 404);
+check("ingest with a revoked key -> 401", (await ingest(apiKey, { accounts: [account] })).status === 401);
+const revokeLog = ((await req("GET", `/api/activity-logs?entityId=${listed?.id}&action=revoke`, { cookie: ac })).json?.logs ?? [])[0];
+check("revocation is audited", revokeLog?.entityType === "api_key", `log=${revokeLog?.description}`);
+
 // ---------- cleanup ----------
 console.log("== cleanup");
 for (const id of smokeCases) {
@@ -1160,6 +1243,49 @@ for (const [role, cookie] of [["admin", ac], ["dca", dc], ["agent", agent.cookie
   check(`[${role}] logout`, out.status === 200);
   check(`[${role}] session revoked`, (await req("GET", "/api/auth/me", { cookie })).status === 401);
 }
+
+// ---------- Phase 8: reset demo data (last: it replaces all demo data) ----------
+console.log("== reset demo data");
+const resetAdmin = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD, "enterprise_admin");
+const resetManager = await login(process.env.DCA_EMAIL, process.env.DCA_PASSWORD, "dca_manager");
+const resetAgent = await login(demo.firstAgency.agents[0].email, process.env.DEMO_PASSWORD, "dca_agent");
+check("[manager] reset demo data -> 403", (await req("POST", "/api/demo/reset", { cookie: resetManager.cookie })).status === 403);
+check("[agent] reset demo data -> 403", (await req("POST", "/api/demo/reset", { cookie: resetAgent.cookie })).status === 403);
+check("reset demo data without a session -> 401", (await req("POST", "/api/demo/reset")).status === 401);
+const seededCustomer = (await req("GET", "/api/customers", { cookie: resetAdmin.cookie })).json?.customers?.[0]?.id;
+const leftover = await req("POST", "/api/cases", { cookie: resetAdmin.cookie, body: { customerId: seededCustomer, originalAmount: "1", overdueAmount: "1" } });
+check("a case made before the reset", leftover.status === 201 && !!leftover.json?.case?.id, `status=${leftover.status}`);
+const keptKey = (await req("POST", "/api/api-keys", { cookie: resetAdmin.cookie, body: { name: "Smoke key kept by the reset" } })).json?.apiKey;
+const started = Date.now();
+const reset = await req("POST", "/api/demo/reset", { cookie: resetAdmin.cookie });
+const resetSeconds = Math.round((Date.now() - started) / 1000);
+check("[admin] reset demo data -> 200 with a summary", reset.status === 200 && reset.json?.result?.casesDeleted > 0 && reset.json?.result?.passwordsReset >= 7,
+  `status=${reset.status} ${resetSeconds}s result=${JSON.stringify(reset.json?.result)} error=${reset.json?.error}`);
+check("reset finishes within Vercel's 60 s limit", resetSeconds < 60, `${resetSeconds}s`);
+check("[admin] the session that ran the reset still works", (await req("GET", "/api/auth/me", { cookie: resetAdmin.cookie })).status === 200);
+check("[manager, agent] other sessions are signed out", (await req("GET", "/api/auth/me", { cookie: resetManager.cookie })).status === 401
+  && (await req("GET", "/api/auth/me", { cookie: resetAgent.cookie })).status === 401);
+const afterReset = (await req("GET", "/api/cases", { cookie: resetAdmin.cookie })).json?.cases ?? [];
+const demoNumbers = afterReset.map((c) => c.caseNumber).filter((n) => /^DCA-2026-00\d$/.test(n)).sort();
+check("the seeded demo cases are back", JSON.stringify(demoNumbers) === JSON.stringify(["DCA-2026-001", "DCA-2026-002", "DCA-2026-003", "DCA-2026-004", "DCA-2026-005", "DCA-2026-006"]),
+  demoNumbers.join(","));
+check("cases made since the last seed are gone", (await req("GET", `/api/cases/${leftover.json?.case?.id}`, { cookie: resetAdmin.cookie })).status === 404);
+check("import history is empty again", ((await req("GET", "/api/import-batches", { cookie: resetAdmin.cookie })).json?.batches ?? []).length === 0);
+const resetLogs = (await req("GET", "/api/activity-logs?action=demo_reset", { cookie: resetAdmin.cookie })).json;
+check("the reset is audited, once, in the fresh audit log", resetLogs?.total === 1 && resetLogs?.logs?.[0]?.userEmail === process.env.ADMIN_EMAIL?.toLowerCase(),
+  `total=${resetLogs?.total}`);
+const keysAfter = (await req("GET", "/api/api-keys", { cookie: resetAdmin.cookie })).json?.apiKeys ?? [];
+check("active API keys survive the reset, revoked ones are removed", keysAfter.some((k) => k.id === keptKey?.id) && keysAfter.every((k) => !k.revokedAt),
+  `keys=${keysAfter.length} revoked=${keysAfter.filter((k) => k.revokedAt).length}`);
+await req("DELETE", `/api/api-keys/${keptKey?.id}`, { cookie: resetAdmin.cookie });
+const rulesAfter = (await req("GET", "/api/automation-rules", { cookie: resetAdmin.cookie })).json?.rules ?? [];
+check("the four default rules, on and never run", rulesAfter.length === 4 && rulesAfter.every((r) => r.seeded && r.active && !r.lastRunAt), `rules=${rulesAfter.length}`);
+for (const account of ACCOUNTS) {
+  const r = await login(account.email, account.password, account.role);
+  check(`[reset] ${account.email} signs in with the seeded password`, r.r.status === 200, `status=${r.r.status}`);
+  if (r.cookie) await req("POST", "/api/auth/logout", { cookie: r.cookie });
+}
+await req("POST", "/api/auth/logout", { cookie: resetAdmin.cookie });
 
 console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
 process.exitCode = failures ? 1 : 0;

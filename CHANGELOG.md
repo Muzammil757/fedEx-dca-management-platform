@@ -6,6 +6,44 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-24
+
+Phase 8, finish: enterprise systems can push overdue accounts through an API, admins can reset the demo to its seeded state, and the README describes the platform as built. The demo video is out of scope.
+
+### Added
+- **Ingestion API**, `POST /api/v1/ingest/cases`, authenticated with `Authorization: Bearer <key>`:
+  - takes up to 500 accounts per request, each with the CSV import's fields and rules plus `external_account_id`;
+  - idempotent on that ID: a new ID creates an unassigned case, a known one updates its open case (amounts, due date, notes) or reports it unchanged, and final cases are never changed;
+  - returns a summary and one result per account (`created`, `updated`, `unchanged`, `rejected` with reasons); invalid accounts and duplicate IDs in a request are rejected without failing the others;
+  - runs each request in one transaction with an import batch (`source: api`) and audit rows, which name the admin who created the key and the key itself; new and changed cases are scored and re-ranked as in the CSV import.
+- **API keys** on Automation → Integrations (admin), backed by `GET/POST /api/api-keys` and `DELETE /api/api-keys/:id`:
+  - `riq_` keys, shown once with a copy button and stored only as a SHA-256 hash;
+  - listed by name and prefix with creator, last use and status; revocable with a confirm step;
+  - at most 10 active keys per enterprise; creation and revocation are audited.
+- **Reset demo data** on Automation → Integrations (admin of the demo enterprise, confirm dialog), `POST /api/demo/reset`:
+  - deletes the enterprise's cases, customers, imports, archive, notifications and audit log;
+  - restores the SLA policies, the four default rules and the seeded agencies, and removes agencies added in the app;
+  - sets the demo passwords as `npm run db:seed` does (`DEMO_PASSWORD` required), signs every other user out and runs the demo seed again, all in one transaction under an advisory lock, so it is safe to repeat;
+  - records one audit row, then recomputes the engine. Active API keys and monthly agency snapshots are kept; revoked keys are removed. It takes about half a minute.
+- Audit log filters for the new actions (`ingest`, `revoke`, `demo_reset`) and entities (`api_key`, `demo_data`).
+- `npm run screenshots`: Playwright captures the README screenshots (1440×900 and a 390×844 phone view) into `docs/screenshots/`.
+- Smoke checks for API keys, ingestion and the reset. `npm run smoke` now ends on the freshly reset demo data.
+
+### Changed
+- The README is rewritten. It covers what the platform does, the three roles, a Mermaid architecture diagram, the allocation, SLA and audit flows, the engine (statistical scoring, not ML), an API example with curl, local setup, scripts and versions, with new screenshots in `docs/screenshots/`.
+- The body of `npm run db:seed-demo` moved to `src/lib/db/demo-data.ts`, which takes the database or an open transaction so the reset can reuse it. Its per-row queries are batched: against Supabase the seed takes about half a minute instead of two. The data and its idempotence are unchanged.
+- The CSV import's customer matching and new-case values are shared helpers, also used by the ingestion API.
+
+### Removed
+- `organizations.api_key_hash` (never used; keys live in `api_keys`).
+- The prototype screenshots in `screenshots/`, replaced by `docs/screenshots/`.
+
+### Database
+- Migration `0007_api_keys_ingestion`: new table `api_keys`; `cases.external_account_id` with a unique index per enterprise; drops `organizations.api_key_hash`.
+
+### Deployment
+- Set `DEMO_PASSWORD` (at least 8 characters) in Vercel for Reset demo data. Optionally set `ADMIN_PASSWORD` and `DCA_PASSWORD` too, so those two accounts get their own passwords after a reset.
+
 ## [0.8.1] - 2026-12-23
 
 Desktop layout fix for laptop and wide screens (1366px and wider). The phone layout is unchanged and `npm run mobile-check` still passes; no API changes.

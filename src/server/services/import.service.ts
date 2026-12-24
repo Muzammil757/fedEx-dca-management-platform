@@ -21,6 +21,7 @@ import {
   type ImportColumn,
   type ImportRow,
 } from "@/server/validation/import";
+import type { Tx } from "@/server/repositories/types";
 import type { AuthUser } from "./auth.service";
 import { recordActivity } from "./audit.service";
 import { generateCaseNumber } from "./cases.service";
@@ -73,6 +74,63 @@ function validateRow(header: ImportColumn[], fields: string[]):
 }
 
 // ============================================
+// CUSTOMERS FOR IMPORTED ROWS (CSV import and the ingestion API): each
+// row's customer is matched by email within the enterprise
+// (case-insensitive), otherwise created once per email, or once per row
+// without an email. Returns the customer id for each row, in order.
+// ============================================
+export async function resolveCustomers(admin: AuthUser, rows: readonly ImportRow[], tx: Tx) {
+  const emails = [...new Set(rows.map((r) => r.customer_email?.toLowerCase()).filter((e): e is string => !!e))];
+  const existing = await findCustomersByEmails(scoped(admin), emails);
+  const idByEmail = new Map(existing.map((c) => [c.email!.toLowerCase(), c.id]));
+
+  const toCreate: { key: string; values: NewCustomer }[] = [];
+  const seen = new Set<string>();
+  const keyOf = (row: ImportRow, i: number) => row.customer_email?.toLowerCase() ?? `row:${i}`;
+  rows.forEach((row, i) => {
+    const key = keyOf(row, i);
+    if (idByEmail.has(key) || seen.has(key)) return;
+    seen.add(key);
+    toCreate.push({
+      key,
+      values: {
+        enterpriseOrgId: admin.orgId,
+        name: row.customer_name,
+        email: row.customer_email ?? null,
+        phone: row.customer_phone ?? null,
+        city: row.city ?? null,
+        state: row.state ?? null,
+        riskLevel: row.risk_level ?? null,
+        segment: row.segment ?? "consumer",
+        createdBy: admin.id,
+      },
+    });
+  });
+  const created = await insertCustomers(toCreate.map((c) => c.values), tx);
+  toCreate.forEach((c, i) => idByEmail.set(c.key, created[i].id));
+  return { customerIds: rows.map((row, i) => idByEmail.get(keyOf(row, i))!), created: created.length };
+}
+
+// A new, unassigned case from an imported row. Ageing and SLA are computed
+// from the due date and allocation.
+export function newCaseValues(admin: AuthUser, row: ImportRow, customerId: string, now: Date): NewCase {
+  return {
+    caseNumber: generateCaseNumber(),
+    enterpriseOrgId: admin.orgId,
+    customerId,
+    originalAmount: row.original_amount,
+    overdueAmount: row.overdue_amount,
+    paidAmount: "0",
+    status: "unassigned",
+    statusChangedAt: now,
+    dueDate: row.due_date ?? null,
+    stage: "initial_contact",
+    notes: row.notes ?? null,
+    tags: [],
+  };
+}
+
+// ============================================
 // IMPORT CASES FROM CSV (admin). Valid rows are imported together in one
 // transaction with the import batch and its audit row; invalid rows are
 // listed in the report with their line number and reasons. Customers are
@@ -107,66 +165,19 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
     else rejected.push({ line: record.line, errors: result.errors });
   }
 
-  const scope = scoped(admin);
-  const emails = [...new Set(valid.map((v) => v.row.customer_email?.toLowerCase()).filter((e): e is string => !!e))];
-  const existing = await findCustomersByEmails(scope, emails);
-  const customerIdByEmail = new Map(existing.map((c) => [c.email!.toLowerCase(), c.id]));
-
   // Header columns the import accepts but does not read, with why.
   const notes = header
     .filter((column): column is keyof typeof IMPORT_IGNORED_COLUMNS => column in IMPORT_IGNORED_COLUMNS)
     .map((column) => IMPORT_IGNORED_COLUMNS[column]);
 
   const result = await db.transaction(async (tx) => {
-    // New customers: one per unknown email, one per row without an email.
-    const toCreate: { key: string; values: NewCustomer }[] = [];
-    const seen = new Set<string>();
-    valid.forEach(({ row }, i) => {
-      const email = row.customer_email?.toLowerCase();
-      const key = email ?? `row:${i}`;
-      if ((email && customerIdByEmail.has(email)) || seen.has(key)) return;
-      seen.add(key);
-      toCreate.push({
-        key,
-        values: {
-          enterpriseOrgId: admin.orgId,
-          name: row.customer_name,
-          email: row.customer_email ?? null,
-          phone: row.customer_phone ?? null,
-          city: row.city ?? null,
-          state: row.state ?? null,
-          riskLevel: row.risk_level ?? null,
-          segment: row.segment ?? "consumer",
-          createdBy: admin.id,
-        },
-      });
-    });
-    const created = await insertCustomers(toCreate.map((c) => c.values), tx);
-    const customerIdByKey = new Map(toCreate.map((c, i) => [c.key, created[i].id]));
-
+    const rows = valid.map((v) => v.row);
+    const { customerIds, created } = await resolveCustomers(admin, rows, tx);
     const now = new Date();
-    const caseValues: NewCase[] = valid.map(({ row }, i) => {
-      const email = row.customer_email?.toLowerCase();
-      const customerId = email
-        ? (customerIdByEmail.get(email) ?? customerIdByKey.get(email)!)
-        : customerIdByKey.get(`row:${i}`)!;
-      // Ageing and SLA are computed from the due date and allocation.
-      return {
-        caseNumber: generateCaseNumber(),
-        enterpriseOrgId: admin.orgId,
-        customerId,
-        originalAmount: row.original_amount,
-        overdueAmount: row.overdue_amount,
-        paidAmount: "0",
-        status: "unassigned",
-        statusChangedAt: now,
-        dueDate: row.due_date ?? null,
-        stage: "initial_contact",
-        notes: row.notes ?? null,
-        tags: [],
-      };
-    });
-    const cases = await insertCases(caseValues, tx);
+    const cases = await insertCases(
+      rows.map((row, i) => newCaseValues(admin, row, customerIds[i], now)),
+      tx
+    );
     await scoreCasesInTx(admin.orgId, cases.map((c) => c.id), tx);
 
     const batch = await insertImportBatch(
@@ -193,7 +204,7 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
         newValues: {
           rowsOk: cases.length,
           rowsFailed: rejected.length,
-          customersCreated: created.length,
+          customersCreated: created,
         },
       },
       tx
@@ -202,7 +213,7 @@ export async function importCasesFromCsv(admin: AuthUser, fileName: string, text
     return {
       batch: toImportBatchDto({ ...batch, createdByUser: admin }),
       caseIds: cases.map((c) => c.id),
-      customersCreated: created.length,
+      customersCreated: created,
       notes,
     };
   });

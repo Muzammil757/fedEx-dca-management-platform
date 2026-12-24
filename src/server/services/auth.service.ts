@@ -59,7 +59,7 @@ function generateToken(): string {
   return `${crypto.randomUUID()}-${crypto.randomUUID()}-${Date.now()}`;
 }
 
-function toAuthUser(
+export function toAuthUser(
   user: User & { org: Organization & { dcaAgency: DcaAgency | null } }
 ): AuthUser {
   return {

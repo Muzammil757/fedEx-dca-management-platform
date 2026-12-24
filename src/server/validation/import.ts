@@ -9,7 +9,7 @@ export {
   type ImportColumn,
 } from "@/lib/import/columns";
 
-const amount = z
+export const amount = z
   .string({ error: "is required" })
   .regex(/^\d+(\.\d{1,2})?$/, "must be a number with at most two decimals, without separators")
   .refine((value) => Number(value) > 0, "must be above zero");
