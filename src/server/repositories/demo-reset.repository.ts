@@ -2,9 +2,10 @@
 // transaction. Tenant rows are deleted through the admin's scope; the demo
 // DCA organizations' own rows (their users, logins and notifications) are
 // matched by the org and user ids the service resolved from the seed.
-import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import {
   activityLogs,
+  apiKeys,
   authSessions,
   automationRules,
   cases,
@@ -64,6 +65,11 @@ export async function deleteActivityLogs(scope: Scope, dcaOrgIds: string[], tx: 
     .where(or(scope.activityLogs(), inArray(activityLogs.orgId, dcaOrgIds)))
     .returning({ id: activityLogs.id });
   return result.length;
+}
+
+// Revoked keys go with the audit log that mentions them; active keys stay.
+export async function deleteRevokedApiKeys(scope: Scope, tx: Tx) {
+  await tx.delete(apiKeys).where(and(scope.apiKeys(), isNotNull(apiKeys.revokedAt)));
 }
 
 export async function upsertSlaPolicies(values: NewSlaPolicy[], tx: Tx) {

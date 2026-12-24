@@ -9,6 +9,7 @@ import {
   deleteEnterpriseData,
   deleteNotifications,
   deleteOtherAgencies,
+  deleteRevokedApiKeys,
   deleteSessionsExcept,
   findOrgByName,
   findUserWithOrgByEmail,
@@ -96,8 +97,9 @@ function password(name: string, required: boolean): string | undefined {
 // data and audit trail are deleted, settings and seeded agencies restored,
 // agencies added in the app removed, passwords set as npm run db:seed sets
 // them, other users signed out, and the demo seed run again. One audit row
-// records the reset; the engine recompute follows after commit. API keys
-// and monthly agency snapshots are kept. docs/PLAN.md, "Phase 8 decisions".
+// records the reset; the engine recompute follows after commit. Active API
+// keys and monthly agency snapshots are kept; revoked keys are removed.
+// docs/PLAN.md, "Phase 8 decisions".
 // ============================================
 export async function resetDemoData(admin: AuthUser) {
   const demoPassword = password("DEMO_PASSWORD", true)!;
@@ -129,6 +131,7 @@ export async function resetDemoData(admin: AuthUser) {
     const deleted = await deleteEnterpriseData(scope, tx);
     await deleteNotifications(admin.orgId, people.map((u) => u.id), tx);
     const auditRows = await deleteActivityLogs(scope, dcaOrgIds, tx);
+    await deleteRevokedApiKeys(scope, tx);
 
     await upsertSlaPolicies(
       SEEDED_POLICIES.map((p) => ({ ...p, notifyRoles: [...p.notifyRoles], atRiskPercent: 80, enterpriseOrgId: admin.orgId })),

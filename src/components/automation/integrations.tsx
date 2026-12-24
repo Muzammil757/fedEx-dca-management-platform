@@ -254,7 +254,7 @@ function DemoDataPanel() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="max-w-prose text-sm text-muted-foreground">
           Replaces every case, customer, import, notification and audit row with the seeded demo data, restores the SLA
-          policies, default rules and agencies, and resets the demo passwords. API keys are kept. Takes about half a minute.
+          policies, default rules and agencies, and resets the demo passwords. Active API keys are kept. Takes about half a minute.
         </p>
         <Button variant="outline" onClick={() => setConfirming(true)} disabled={resetting}>
           <RotateCcw aria-hidden="true" className={resetting ? "animate-spin [animation-direction:reverse]" : undefined} />

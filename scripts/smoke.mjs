@@ -1255,6 +1255,7 @@ check("reset demo data without a session -> 401", (await req("POST", "/api/demo/
 const seededCustomer = (await req("GET", "/api/customers", { cookie: resetAdmin.cookie })).json?.customers?.[0]?.id;
 const leftover = await req("POST", "/api/cases", { cookie: resetAdmin.cookie, body: { customerId: seededCustomer, originalAmount: "1", overdueAmount: "1" } });
 check("a case made before the reset", leftover.status === 201 && !!leftover.json?.case?.id, `status=${leftover.status}`);
+const keptKey = (await req("POST", "/api/api-keys", { cookie: resetAdmin.cookie, body: { name: "Smoke key kept by the reset" } })).json?.apiKey;
 const started = Date.now();
 const reset = await req("POST", "/api/demo/reset", { cookie: resetAdmin.cookie });
 const resetSeconds = Math.round((Date.now() - started) / 1000);
@@ -1273,6 +1274,10 @@ check("import history is empty again", ((await req("GET", "/api/import-batches",
 const resetLogs = (await req("GET", "/api/activity-logs?action=demo_reset", { cookie: resetAdmin.cookie })).json;
 check("the reset is audited, once, in the fresh audit log", resetLogs?.total === 1 && resetLogs?.logs?.[0]?.userEmail === process.env.ADMIN_EMAIL?.toLowerCase(),
   `total=${resetLogs?.total}`);
+const keysAfter = (await req("GET", "/api/api-keys", { cookie: resetAdmin.cookie })).json?.apiKeys ?? [];
+check("active API keys survive the reset, revoked ones are removed", keysAfter.some((k) => k.id === keptKey?.id) && keysAfter.every((k) => !k.revokedAt),
+  `keys=${keysAfter.length} revoked=${keysAfter.filter((k) => k.revokedAt).length}`);
+await req("DELETE", `/api/api-keys/${keptKey?.id}`, { cookie: resetAdmin.cookie });
 const rulesAfter = (await req("GET", "/api/automation-rules", { cookie: resetAdmin.cookie })).json?.rules ?? [];
 check("the four default rules, on and never run", rulesAfter.length === 4 && rulesAfter.every((r) => r.seeded && r.active && !r.lastRunAt), `rules=${rulesAfter.length}`);
 for (const account of ACCOUNTS) {
