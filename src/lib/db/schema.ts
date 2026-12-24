@@ -119,7 +119,6 @@ export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 255 }).unique().notNull(),
   type: orgTypeEnum("type").notNull(),
-  apiKeyHash: varchar("api_key_hash", { length: 255 }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 });
@@ -264,6 +263,10 @@ export const cases = pgTable(
     enterpriseOrgId: uuid("enterprise_org_id")
       .references(() => organizations.id)
       .notNull(),
+    // The account ID in the enterprise's own system, sent by the ingestion
+    // API (POST /api/v1/ingest/cases); unique per enterprise, null for cases
+    // created in the app or by CSV.
+    externalAccountId: varchar("external_account_id", { length: 100 }),
     customerId: uuid("customer_id")
       .references(() => customers.id, { onDelete: "cascade" })
       .notNull(),
@@ -347,6 +350,10 @@ export const cases = pgTable(
     index("idx_cases_enterprise_org").on(table.enterpriseOrgId),
     index("idx_cases_agent").on(table.assignedAgentId),
     index("idx_cases_priority_score").on(table.priorityScore),
+    uniqueIndex("uq_cases_enterprise_external_account").on(
+      table.enterpriseOrgId,
+      table.externalAccountId
+    ),
   ]
 );
 
@@ -720,6 +727,33 @@ export const notifications = pgTable(
 );
 
 // ============================================
+// API KEYS TABLE (ingestion API; several per enterprise, revocable)
+// Only the SHA-256 hash of a key is stored; the key is shown once.
+// ============================================
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    enterpriseOrgId: uuid("enterprise_org_id")
+      .references(() => organizations.id)
+      .notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    // The first characters of the key, so an admin can tell keys apart.
+    prefix: varchar("prefix", { length: 16 }).notNull(),
+    keyHash: varchar("key_hash", { length: 64 }).unique().notNull(),
+    // Ingestion acts for this admin (audit rows and import batches).
+    createdBy: uuid("created_by")
+      .references(() => users.id)
+      .notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: uuid("revoked_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [index("idx_api_keys_enterprise_org").on(table.enterpriseOrgId)]
+);
+
+// ============================================
 // COMPLETED CASES ARCHIVE TABLE
 // ============================================
 export const completedCasesArchive = pgTable("completed_cases_archive", {
@@ -891,6 +925,13 @@ export const contactAttemptsRelations = relations(
   })
 );
 
+export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
+  createdByUser: one(users, {
+    fields: [apiKeys.createdBy],
+    references: [users.id],
+  }),
+}));
+
 export const importBatchesRelations = relations(importBatches, ({ one }) => ({
   createdByUser: one(users, {
     fields: [importBatches.createdBy],
@@ -952,6 +993,9 @@ export type ContactOutcome = (typeof contactOutcomeEnum.enumValues)[number];
 
 export type CompletedCaseArchive = typeof completedCasesArchive.$inferSelect;
 export type NewCompletedCaseArchive = typeof completedCasesArchive.$inferInsert;
+
+export type ApiKey = typeof apiKeys.$inferSelect;
+export type NewApiKey = typeof apiKeys.$inferInsert;
 
 export type ImportBatch = typeof importBatches.$inferSelect;
 export type NewImportBatch = typeof importBatches.$inferInsert;
